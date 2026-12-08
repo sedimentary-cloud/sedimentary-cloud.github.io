@@ -6,7 +6,6 @@
 
 - `index.html` — 首页，卡片列表（条目写在文件底部的 `NOTES` 数组里）
 - `divergent_halo.html` — 发散光冰晕（有限距离光源）
-- `ice_halo.html` — 平行光冰晕（太阳）
 - `.nojekyll` — 关闭 Jekyll，避免下划线开头的文件被忽略
 
 ## 新增一篇随笔

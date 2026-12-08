@@ -59,6 +59,9 @@ button.danger{background:#2a1618;border-color:#5a2a30;color:#ffb3ba}
 button.ghost{background:transparent}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .card{border:1px solid var(--line);border-radius:8px;padding:3px 8px 6px;margin:6px 0;background:#0b1117}
+.credits{font-size:10.5px;color:#6e8296;margin:-6px 0 10px;line-height:1.5}
+    .credits a{color:#8fb3c4;text-decoration:none;border-bottom:1px dotted #3a5568}
+    .credits b{color:#b9c8d6;font-weight:600}
 .cardT{font-size:9px;letter-spacing:.06em;color:var(--dim);margin:0 0 2px}
 #srcList{display:flex;flex-direction:column;gap:6px}
 .nm2{font-size:12px;color:var(--txt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -101,6 +104,7 @@ button.ghost{background:transparent}
   <aside>
     <h1>Divergent Halo</h1>
     <div class="sub">有限距离光源 · 光锥 · 单散射冰晕</div>
+    <div class="credits">致谢：<b>Lumice</b>（C++ 冰晕引擎的几何与物理参考） · <a href="https://github.com/GalliumBoride" target="_blank" rel="noopener">GalliumBoride</a></div>
     <div class="btns" style="margin-top:10px">
       <button id="btnExportScene">导出场景 JSON</button>
       <button id="btnImportScene">导入场景 JSON</button>
