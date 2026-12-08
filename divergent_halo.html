@@ -15,20 +15,9 @@
   --accent:#3fd0c0; --accent2:#ffb454; --danger:#e0606a; --radius:10px;
 }
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);
   font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
-#app{display:grid;grid-template-columns:1fr 380px;height:100vh;overflow:hidden}
-  /* 竖屏/窄屏：侧栏改为底部面板，上方留 3D/渲染区域 */
-  @media (max-aspect-ratio: 1/1), (max-width: 760px){
-    #app{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 46vh}
-    aside{height:46vh;min-height:0;border-left:none;border-top:1px solid var(--line);padding:10px 12px 18px}
-    aside h1{font-size:14px}
-    .sub{font-size:11px;margin-bottom:8px}
-    .credits{font-size:10px;margin:-4px 0 8px}
-    #srcList{max-height:132px}
-    #crystalList{max-height:96px}
-    .card{padding:2px 8px 4px}
-  }
+#app{display:grid;grid-template-columns:1fr 380px;height:100vh;height:100dvh;overflow:hidden}
 #stage{position:relative;min-width:0;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;background:
   radial-gradient(1200px 700px at 35% 0%, #14202c 0%, #0b1016 60%)}
 canvas#view3d,canvas#viewimg,canvas#viewgpu{width:100%;height:100%;object-fit:contain;display:block;outline:none}
@@ -41,7 +30,7 @@ canvas#viewgpu{display:none}
   border:1px solid var(--line);border-radius:9px;padding:4px}
 #tabs button{border:0;background:transparent;color:var(--dim);padding:5px 12px;border-radius:6px;cursor:pointer;font-size:12px}
 #tabs button.on{background:#1b2a38;color:var(--text)}
-aside{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;height:100vh;min-height:0;padding:16px 16px 40px}
+aside{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;height:100vh;height:100dvh;min-height:0;padding:16px 16px 40px;overscroll-behavior:contain}
 aside::-webkit-scrollbar{width:8px}
 aside::-webkit-scrollbar-thumb{background:#22303f;border-radius:4px}
 h1{font-size:15px;margin:0 0 2px;letter-spacing:.4px}
@@ -99,6 +88,18 @@ button.ghost{background:transparent}
 .stat{font:11px/1.6 ui-monospace,monospace;color:#8fa3b8;margin-top:6px}
 .stat b{color:var(--text)}
 .sep{height:1px;background:var(--line);margin:10px 0}
+  /* 竖屏/窄屏：侧栏改为底部面板，上方留 3D/渲染区域 */
+  @media (max-aspect-ratio: 1/1), (max-width: 760px){
+    #app{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 46dvh}
+    aside{height:100%;min-height:0;border-left:none;border-top:1px solid var(--line);padding:10px 12px calc(26px + env(safe-area-inset-bottom,0px))}
+    aside h1{font-size:14px}
+    .sub{font-size:11px;margin-bottom:8px}
+    .credits{font-size:10px;margin:-4px 0 8px}
+    #srcList{max-height:132px}
+    #crystalList{max-height:96px}
+    .card{padding:2px 8px 4px}
+  }
+
 </style>
 </head>
 <body>
@@ -2583,6 +2584,7 @@ renderAll();
     }, 120);
   }
   if(qs.get('scroll')){ requestAnimationFrame(()=>{ const a=document.querySelector('aside'); if(a) a.scrollTop=parseFloat(qs.get('scroll'))||0; }); }
+  if(qs.get('scrollend')==='1'){ setTimeout(()=>{ const a=document.querySelector('aside'); if(a){ a.scrollTop=a.scrollHeight; document.title='SCROLL h='+a.clientHeight+' sh='+a.scrollHeight+' top='+a.scrollTop; } }, 350); }
   if(qs.get('selftest')==='1'){
     const d=sceneData();
     const j=JSON.parse(JSON.stringify(d));
