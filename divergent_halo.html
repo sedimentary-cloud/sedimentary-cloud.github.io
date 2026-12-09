@@ -3258,6 +3258,9 @@ function gpuReadPixels(gl, fbo, w, h){
 function gpuMedianChain(gl, res, medN){
   let out={tex:gpuR.getAccum(), fbo:gpuR.getFbo()};
   if(!medN) return out;
+  // 中值链是覆盖写：必须关掉累加用的加性混合，否则会叠加到上一次的结果上
+  gl.disable(gl.BLEND);
+  gl.viewport(0,0,res,res);
   gpuR.ensureMed(res,res);
   gl.useProgram(gpuR.medProg);
   gl.uniform1i(gpuR.ml.uSrc,0); gl.uniform1i(gpuR.ml.uK,1);
@@ -3818,6 +3821,21 @@ if(qs.get('srcs')){
   renderAll();
 }
 if(qs.get('auto')==='1') startRender();
+if(qs.get('twotest')==='1'){
+  // 同一配置连跑两次，两次结果必须一致（检查累加缓冲/中值纹理有没有跨次残留）
+  const P=ms=>new Promise(r=>setTimeout(r,ms));
+  const sumOf=a=>{ let s=0; for(let i=0;i<a.length;i+=4) s+=a[i]+a[i+1]+a[i+2]; return s; };
+  (async()=>{
+    state.render.mode='gpu'; state.render.rays=400000; state.cam.res=96;
+    startRender(); while(rendering) await P(60);
+    const s1=sumOf(state.lastFloat.data);
+    startRender(); while(rendering) await P(60);
+    const s2=sumOf(state.lastFloat.data);
+    const ok=Math.abs(s2/s1-1)<1e-6;
+    $('hud').textContent='TWOTEST 两次渲染 sum='+s1.toExponential(4)+' / '+s2.toExponential(4)
+      +' 比='+(s2/s1).toFixed(4)+(ok?' ✓':' ✗ 有残留');
+  })();
+}
 if(qs.get('camtest')==='1'){
   // 回归自检：只改 state.cam（不调用 buildScene），主循环应当靠输入指纹发现并重建 3D 场景
   setTimeout(()=>{
