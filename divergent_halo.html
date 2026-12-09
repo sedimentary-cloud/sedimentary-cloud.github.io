@@ -712,7 +712,7 @@ const state = {
     Object.assign({id:2, name:'片状 plate',  weight:0.5}, ORIENT_PRESETS.plate),
   ],
   selCrystal: 0,
-  layer: { x0:-500, x1:500, y0:-500, y1:500, z0:0, z1:80, ext:0 },
+  layer: { x0:-500, x1:500, y0:-500, y1:500, z0:0, z1:200, ext:0 },
   cam: { alt:90, az:0, fov:180, lens:1, res:512 },
   render: { rays: 300e6, seed: 12345, mode: 'gpu' },
 };
@@ -2712,7 +2712,7 @@ renderAll();
   }
   if(qs.get('big')==='1'){
     state.sources=defaultSources(10);
-    state.layer={x0:-500,x1:500,y0:-500,y1:500,z0:0,z1:80,ext:0};
+    state.layer={x0:-500,x1:500,y0:-500,y1:500,z0:0,z1:200,ext:0};
     buildCrystal(); renderAll();
   }
   if(qs.get('tiny')==='1'){
