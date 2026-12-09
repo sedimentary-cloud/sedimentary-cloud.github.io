@@ -1261,10 +1261,8 @@ function updateLabels(R){
   }
   state.sources.forEach((s,i)=>{
     const p=[s.x,s.y,s.z];
-    const d=Math.hypot(p[0],p[1],p[2]);
-    const hor=Math.hypot(p[0],p[1]);
-    const alt=Math.atan2(p[2], Math.max(1e-9,hor))*180/Math.PI;
-    const az=Math.atan2(p[1],p[0])*180/Math.PI;
+    const q2=srcSph({x:p[0],y:p[1],z:p[2]});
+    const d=q2.r, alt=q2.alt, az=q2.az;
     const q=view.project(p); if(!q) return;
     const el=document.createElement('div'); el.className='lbl'+(i===state.sel?' sel':'');
     const short=s.name.replace(/^灯\s*/,'').split('·')[0].trim();
@@ -1511,6 +1509,21 @@ function buildPreview(){
 
 // ================= GUI =================
 function fmt(v,d=1){ return (+v).toFixed(d); }
+// 观察者眼睛的世界坐标；光源面板/列表/标签显示的「距离·高度角·方位角」都以它为原点
+function eyePos(){ return {x:+state.cam.x||0, y:+state.cam.y||0, z:(+state.cam.z||0)+1.6}; }
+function srcSph(o){
+  const E=eyePos();
+  const dx=o.x-E.x, dy=o.y-E.y, dz=(o.z===undefined?15:o.z)-E.z;
+  const hor=Math.hypot(dx,dy), r=Math.hypot(hor,dz);
+  return {r, alt:Math.atan2(dz, Math.max(1e-9,hor))*180/Math.PI, az:Math.atan2(dy,dx)*180/Math.PI};
+}
+function srcSetSph(o,r,alt,az){
+  const E=eyePos();
+  const ra=alt*DEG, aa=az*DEG;
+  o.x=E.x+r*Math.cos(ra)*Math.cos(aa);
+  o.y=E.y+r*Math.cos(ra)*Math.sin(aa);
+  o.z=E.z+r*Math.sin(ra);
+}
 function slider(parent, label, key, min, max, step, obj, onChange, fmtFn){
   const row=document.createElement('div'); row.className='row';
   const l=document.createElement('label'); l.textContent=label;
@@ -1545,10 +1558,8 @@ function renderSourceList(){
     const nm=document.createElement('div'); nm.className='nm'; nm.textContent=s.name;
     const pos=document.createElement('div'); pos.className='pos';
     {
-      const r=Math.hypot(s.x,s.y,s.z);
-      const alt=Math.atan2(s.z, Math.max(1e-9,Math.hypot(s.x,s.y)))*180/Math.PI;
-      const az=Math.atan2(s.y,s.x)*180/Math.PI;
-      pos.textContent=`${fmt(r,0)}m · alt ${fmt(alt,1)}° · az ${fmt(az,1)}°`;
+      const q=srcSph(s);
+      pos.textContent=`${fmt(q.r,0)}m · alt ${fmt(q.alt,1)}° · az ${fmt(q.az,1)}°`;
     }
     row.append(en,sw,nm,pos);
     row.addEventListener('click', ()=>{ state.sel=i; renderSourceList(); renderSourceEditor(); buildScene(); });
@@ -1581,19 +1592,8 @@ function renderSourceEditor(){
   ni.addEventListener('input', ()=>{ s.name=ni.value; renderSourceList(); });
   nameRow.append(nl,ni); box.append(nameRow);
 
-  // 球坐标编辑：方位角 / 高度角 / 距离（以观察者脚下地面为原点）
-  const sphOf=(o)=>{
-    const r=Math.hypot(o.x,o.y,o.z);
-    const alt=Math.atan2(o.z, Math.max(1e-9,Math.hypot(o.x,o.y)))*180/Math.PI;
-    const az=Math.atan2(o.y,o.x)*180/Math.PI;
-    return {r,alt,az};
-  };
-  const setSph=(o,r,alt,az)=>{
-    const ra=alt*DEG, aa=az*DEG;
-    o.x=r*Math.cos(ra)*Math.cos(aa);
-    o.y=r*Math.cos(ra)*Math.sin(aa);
-    o.z=r*Math.sin(ra);
-  };
+  // 球坐标编辑：方位角 / 高度角 / 距离，都相对观察者眼睛（相机移动后重新计算）
+  const sphOf=srcSph, setSph=srcSetSph;
   const cur=sphOf(s);
   const posRow=document.createElement('div'); posRow.className='row3';
   const mkNum=(label,val,step,apply)=>{
@@ -1848,9 +1848,10 @@ function renderGroundEditor(){
 function renderCamEditor(){
   const box=$('camEditor'); box.innerHTML='';
   const c=state.cam;
-  numberField(box,'位置 X（m）', ()=>+c.x||0, v=>{ c.x=v; }, 10);
-  numberField(box,'位置 Y（m）', ()=>+c.y||0, v=>{ c.y=v; }, 10);
-  numberField(box,'离地高度（m）', ()=>+c.z||0, v=>{ c.z=v; }, 5);
+  const afterMove=()=>{ renderSourceList(); renderSourceEditor(); buildScene(); };
+  numberField(box,'位置 X（m）', ()=>+c.x||0, v=>{ c.x=v; afterMove(); }, 10);
+  numberField(box,'位置 Y（m）', ()=>+c.y||0, v=>{ c.y=v; afterMove(); }, 10);
+  numberField(box,'离地高度（m）', ()=>+c.z||0, v=>{ c.z=v; afterMove(); }, 5);
   slider(box,'视线高度','alt',-20,90,0.5,c,()=>{}, v=>fmt(v,1)+'°');
   slider(box,'视线方位','az',-180,180,1,c,()=>{}, v=>fmt(v,1)+'°');
   slider(box,'视场角','fov',30,180,1,c,()=>{}, v=>fmt(v,0)+'°');
