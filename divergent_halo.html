@@ -839,8 +839,12 @@ function defaultSources(n){
   return out;
 }
 
+// 全应用唯一的状态源。约定：
+//   sources/layer/ground 一律用**绝对世界坐标**（米）；cam.x/y 是观察者的绝对坐标，
+//   cam.z 是脚下高度，眼睛在 cam.z+EYE_HEIGHT 处。
+//   界面里显示的「距离/高度角/方位角」都是由绝对坐标相对眼睛临时换算的（srcSph）。
 const state = {
-  sources: defaultSources(10),
+  sources: defaultSources(10),   // {id,name,x,y,z,half,tilt,az,temp,intensity,radius,points,ext,on,tint?,spec?}
   sel: 0,
   crystals: [
     Object.assign({id:1, name:'柱状 column', weight:1.5}, ORIENT_PRESETS.column),
@@ -848,11 +852,14 @@ const state = {
     Object.assign({id:3, name:'随机', weight:0.5}, ORIENT_PRESETS.random, {height:1.0}),
   ],
   selCrystal: 0,
-  layer: { x0:-500, x1:500, y0:-500, y1:500, z0:0, z1:200, ext:0.003 },
+  layer: { x0:-500, x1:500, y0:-500, y1:500, z0:0, z1:200, ext:0.003 },   // 冰晶层矩形盒 + 消光系数
+  // 地面：绝对 x/y 矩形域；depth=四叉树层数上限，cap=叶子格点预算，relErr=误差是否除掉本格均值
   ground: { on:true, alb:0.9, x0:-500, x1:500, y0:-500, y1:500, prob:0.15, depth:4, show3d:true, relErr:false, cap:4096 },
-  bounces: 3,   // 冰晶内反射次数（决定每次命中的出口数 = bounces+1）
-  cam: { alt:90, az:0, fov:180, lens:1, res:512, x:0, y:0, z:0 },   // x/y/z = 观察者世界坐标（米）
-  render: { rays: 300e6, seed: 12345, mode: 'gpu', mwin:1, frameRays: 32768 },   // frameRays = 每帧光线数（画面刷新粒度）
+  bounces: 3,   // 冰晶内反射次数（决定每次命中的出口数 = bounces+1，也就是出口槽数）
+  // cam.alt/az/fov 单位是度；lens 0=等积鱼眼 1=等距鱼眼 2=直线；x/y/z = 观察者世界坐标（米）
+  cam: { alt:90, az:0, fov:180, lens:1, res:512, x:0, y:0, z:0 },
+  // frameRays = 每帧光线数（画面刷新粒度）；mwin = 中值滤波窗口（像素半径），0 = 关闭
+  render: { rays: 300e6, seed: 12345, mode: 'gpu', mwin:1, frameRays: 32768 },
 };
 function curCrystal(){ return state.crystals[state.selCrystal] || state.crystals[0]; }
 // 设备相关默认：竖屏/窄屏把预算降到 2M；没有 GPU 时只用 CPU
@@ -2141,16 +2148,47 @@ function spectrumCum(temp){
   return out;
 }
 
+// 渲染配置：CPU Worker 与 GPU 管线共用同一份（两边必须看到完全相同的输入）
 function workerConfig(){
-  buildCrystal();
-  const d=crystalData;
-  const bands={r:[],g:[],b:[],n:[]};
+  const ex=+state.cam.x||0, ey=+state.cam.y||0, ez=+state.cam.z||0;
+  return {
+    W:state.cam.res, H:state.cam.res,
+    crystals: configCrystals(),
+    hits: Math.max(1,Math.min(5,state.bounces|0||3)), k: traceKMax(), wmin:1e-4,
+    ...configBands(),
+    camAlt:state.cam.alt*DEG, camAz:state.cam.az*DEG, fov:state.cam.fov*DEG, lens:state.cam.lens,
+    lensBlur:0,
+    mwin:state.render.mwin===undefined?0.9:state.render.mwin,
+    mcore:state.render.mcore===undefined?0.3:state.render.mcore,
+    // 观察者位置：整个发散光求解都在「以眼为原点」的坐标系里做，
+    // 所以把光源与冰晶层盒子整体平移 −eye 即可，算法本身不用改。
+    boxMin:[state.layer.x0-ex,state.layer.y0-ey,state.layer.z0-ez],
+    boxMax:[state.layer.x1-ex,state.layer.y1-ey,state.layer.z1-ez],
+    ext:state.layer.ext||0,
+    jeps:1e-4,
+    sources: configSources(ex,ey,ez),
+    seed:state.render.seed, budget:state.render.rays, frameRays:state.render.frameRays,
+    ground: configGround(),
+  };
+}
+
+// 9 个波段的颜色（线性 sRGB）与折射率
+function configBands(){
   const bc=bandColors();
-  for(let i=0;i<9;i++){ bands.r.push(bc[i][0]); bands.g.push(bc[i][1]); bands.b.push(bc[i][2]);
+  const r=[], g=[], b=[], n=[];
+  for(let i=0;i<9;i++){
+    r.push(bc[i][0]); g.push(bc[i][1]); b.push(bc[i][2]);
     const lam=400+i*(300/8), l2=(lam/1000)*(lam/1000);
     const n2=1+0.701777/(1-0.008844e-2/l2)+1.091144/(1-0.79695e2/l2);
-    bands.n.push(Math.sqrt(n2)); }
-  const crystals=state.crystals.map((c,i)=>{
+    n.push(Math.sqrt(n2));
+  }
+  return {bandR:r, bandG:g, bandB:b, bandN:n};
+}
+
+// 每个冰晶的几何 + 取向分布（天顶/滚转 LUT 用角度制输入，弧度制下发）
+function configCrystals(){
+  buildCrystal();
+  return state.crystals.map((c,i)=>{
     const dd=crystalSets[i] || buildCrystalData(c);
     const zen=buildZenLut(c.zenMean, c.zenStd);
     return { planes:Array.from(dd.planes), areas:Array.from(dd.areas), faceCount:dd.faceCount,
@@ -2159,43 +2197,37 @@ function workerConfig(){
       rollMode:c.rollMode||0, rollMean:(c.rollMean||0)*DEG, rollStd:(c.rollStd||0)*DEG,
       zenLut:Array.from(zen.cdf), zenTheta:Array.from(zen.theta), weight:c.weight??1 };
   });
-  // 观察者位置：整个发散光求解都在「以眼为原点」的坐标系里做，
-  // 所以把光源与冰晶层盒子整体平移 −eye 即可，算法本身不用改。
-  const ex=+state.cam.x||0, ey=+state.cam.y||0, ez=+state.cam.z||0;
+}
+
+// 光源：全部改成「相对观察者」的距离/高度/方位（求解器只认这个）
+function configSources(ex,ey,ez){
   const sources=state.sources.filter(s=>s.on!==false).map(s=>({
     name:s.name,
     lamp_d:Math.hypot(s.x-ex,s.y-ey), lamp_h:(s.z===undefined?15:s.z)-ez,
     az:Math.atan2(s.y-ey,s.x-ex),
     cone_on:true, cone_cos:Math.cos(Math.min(s.half||180,180)*DEG),
     cone_ax:sourceAxis(s),
-    ext:0,
-    n:1.31,
+    ext:0, n:1.31,
     lamp_r:s.radius||0, lamp_k:Math.max(1,Math.min(16,s.points|0||4)),
     wcum:s.spec?specCum(sourceWeights(s)):spectrumCum(s.temp),
     intensity:s.intensity||1,
     tint:s.tint||[1,1,1],
   }));
-  if(!sources.length){ sources.push({name:'(空)',lamp_d:6,lamp_h:3,az:0,cone_on:false,cone_cos:-1,cone_ax:[0,0,-1],ext:0,wcum:[1,1,1,1,1,1,1,1,1],intensity:0}); }
-  return {
-    W:state.cam.res, H:state.cam.res,
-    crystals,
-    hits: Math.max(1,Math.min(5,state.bounces|0||3)), k: traceKMax(), wmin:1e-4,
-    bandR:bands.r, bandG:bands.g, bandB:bands.b, bandN:bands.n,
-    camAlt:state.cam.alt*DEG, camAz:state.cam.az*DEG, fov:state.cam.fov*DEG, lens:state.cam.lens,
-    lensBlur:0, mwin:state.render.mwin===undefined?0.9:state.render.mwin, mcore:state.render.mcore===undefined?0.3:state.render.mcore,
-    boxMin:[state.layer.x0-ex,state.layer.y0-ey,state.layer.z0-ez],
-    boxMax:[state.layer.x1-ex,state.layer.y1-ey,state.layer.z1-ez],
-    ext:state.layer.ext||0,
-    jeps:1e-4,
-    sources, seed:state.render.seed, budget:state.render.rays, frameRays:state.render.frameRays,
-    ground: (state.ground && state.ground.on) ? (()=>{
-      const gsig=groundSig(state.ground);
-      const g=(_gc.table && _gc.builtSig===gsig) ? _gc.table : buildGround(state.ground);
-      return {prob:g.prob, I:g.I, NR:g.NR, ex:g.ex||0, ey:g.ey||0, ez:g.ez||0, cdf:g.cdf, spec:g.spec,
-              lx:g.lx, ly:g.ly, lhx:g.lhx, lhy:g.lhy,
-              flux:g.flux, ratio:g.ratio, alb:g.alb, R:g.R};
-    })() : null,
-  };
+  if(!sources.length){
+    sources.push({name:'(空)',lamp_d:6,lamp_h:3,az:0,cone_on:false,cone_cos:-1,
+      cone_ax:[0,0,-1],ext:0,wcum:[1,1,1,1,1,1,1,1,1],intensity:0});
+  }
+  return sources;
+}
+
+// 地面：优先用防抖缓存里的表，避免拖滑块时在主线程重复构建
+function configGround(){
+  if(!(state.ground && state.ground.on)) return null;
+  const gsig=groundSig(state.ground);
+  const g=(_gc.table && _gc.builtSig===gsig) ? _gc.table : buildGround(state.ground);
+  return {prob:g.prob, I:g.I, NR:g.NR, ex:g.ex||0, ey:g.ey||0, ez:g.ez||0,
+          cdf:g.cdf, spec:g.spec, lx:g.lx, ly:g.ly, lhx:g.lhx, lhy:g.lhy,
+          flux:g.flux, ratio:g.ratio, alb:g.alb, R:g.R};
 }
 // ---- CPU/GPU 一致性校验（?gpucheck=1）----
 function gchkStats(acc, W, H, flip, ch=4){
