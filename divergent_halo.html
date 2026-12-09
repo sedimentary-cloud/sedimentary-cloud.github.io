@@ -167,7 +167,7 @@ function meridianMedian(buf, W, H, ch){
       if(ch>1){ vs[1].push(src[i+1]); vs[2].push(src[i+2]); }
     }
     const o=(y*W+x)*ch;
-    for(let c=0;c<ch;c++) if(vs[c].length>3){ vs[c].sort((p,q)=>p-q); buf[o+c]=vs[c][vs[c].length>>1]; }
+    for(let c=0;c<Math.min(ch,3);c++) if(vs[c].length>3){ vs[c].sort((p,q)=>p-q); buf[o+c]=vs[c][vs[c].length>>1]; }
   }
 }
 
@@ -553,7 +553,7 @@ function meridianMedian(buf, W, H, ch){
       if(ch>1){ vs[1].push(src[i+1]); vs[2].push(src[i+2]); }
     }
     const o=(y*W+x)*ch;
-    for(let c=0;c<ch;c++) if(vs[c].length>3){ vs[c].sort((p,q)=>p-q); buf[o+c]=vs[c][vs[c].length>>1]; }
+    for(let c=0;c<Math.min(ch,3);c++) if(vs[c].length>3){ vs[c].sort((p,q)=>p-q); buf[o+c]=vs[c][vs[c].length>>1]; }
   }
 }
 
@@ -572,7 +572,7 @@ function meridianMedian(buf, W, H, ch){
       if(ch>1){ vs[1].push(src[i+1]); vs[2].push(src[i+2]); }
     }
     const o=(y*W+x)*ch;
-    for(let c=0;c<ch;c++) if(vs[c].length>3){ vs[c].sort((p,q)=>p-q); buf[o+c]=vs[c][vs[c].length>>1]; }
+    for(let c=0;c<Math.min(ch,3);c++) if(vs[c].length>3){ vs[c].sort((p,q)=>p-q); buf[o+c]=vs[c][vs[c].length>>1]; }
   }
 }
 let lensBlur = 0;   // 镜头方向高斯扰动（弧度），0 = 关闭
@@ -2670,7 +2670,7 @@ function meridianMedian(buf, W, H, ch){
       if(ch>1){ vs[1].push(src[i+1]); vs[2].push(src[i+2]); }
     }
     const o=(y*W+x)*ch;
-    for(let c=0;c<ch;c++) if(vs[c].length>3){ vs[c].sort((p,q)=>p-q); buf[o+c]=vs[c][vs[c].length>>1]; }
+    for(let c=0;c<Math.min(ch,3);c++) if(vs[c].length>3){ vs[c].sort((p,q)=>p-q); buf[o+c]=vs[c][vs[c].length>>1]; }
   }
 }
 function gpuFinish(){
