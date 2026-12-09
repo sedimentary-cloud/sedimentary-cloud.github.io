@@ -690,13 +690,16 @@ function defaultSources(n){
   }
   // ---- 社区暗彩灯（两条马路之间，低杆，全球面） ----
   const hues=[[0.10,0.35,1.0],[0.2,1.0,0.4],[1.0,0.25,0.2],[0.4,0.6,1.0],[1.0,0.7,0.2],[0.8,0.3,1.0],[0.3,1.0,0.9],[1.0,0.5,0.6]];
-  const NC=12;
-  for(let i=0;i<NC;i++){
-    const az=i*(Math.PI*2/NC) + (rnd()-0.5)*0.25;
-    const r=90+rnd()*330;
-    const x=r*Math.cos(az), y=r*Math.sin(az), z=3+rnd()*3;
-    const tint=hues[i%hues.length];
-    push('社区彩灯', x, y, z, 2000+Math.round(rnd()*8000), 0.5+rnd()*0.8, {half:180, tint});
+  // 全部放在 +x/+y 象限，分成 3 个小簇，稍微集中
+  const clusters=[[120,100],[250,170],[160,300]];
+  for(let c=0;c<clusters.length;c++){
+    for(let k=0;k<4;k++){
+      const x=Math.max(20, clusters[c][0] + (rnd()-0.5)*70);
+      const y=Math.max(20, clusters[c][1] + (rnd()-0.5)*70);
+      const z=3+rnd()*3;
+      const tint=hues[(c*4+k)%hues.length];
+      push('社区彩灯', x, y, z, 2000+Math.round(rnd()*8000), 0.5+rnd()*0.8, {half:180, tint});
+    }
   }
   return out;
 }
