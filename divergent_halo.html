@@ -733,7 +733,7 @@ const state = {
   ],
   selCrystal: 0,
   layer: { x0:-500, x1:500, y0:-500, y1:500, z0:0, z1:200, ext:0.003 },
-  cam: { alt:90, az:0, fov:180, lens:1, res:512, blur:0.05 },
+  cam: { alt:90, az:0, fov:180, lens:1, res:512 },
   render: { rays: 300e6, seed: 12345, mode: 'gpu' },
 };
 function curCrystal(){ return state.crystals[state.selCrystal] || state.crystals[0]; }
@@ -1571,7 +1571,6 @@ function renderCamEditor(){
   sel.value=String(c.lens);
   sel.addEventListener('change', ()=>{ c.lens=parseInt(sel.value); });
   row.append(l,sel); box.append(row);
-  slider(box,'镜头方向模糊 σ','blur',0,0.3,0.01,c,()=>{},
          v=>{ const e=+v||0; return e<=0 ? '关闭' : e.toFixed(2)+'°'; });
   const btn=document.createElement('button'); btn.textContent='看向选中光源'; btn.style.marginTop='8px'; btn.style.width='100%';
   btn.addEventListener('click', ()=>{
@@ -1602,6 +1601,8 @@ function renderRenderEditor(){
   const lg={lg:Math.log10(r.rays)};
   const budgetText=(v)=>{ const n=Math.pow(10,v); return n>=1e9?(n/1e9).toFixed(n>=1e10?0:1)+'G':(n>=1e6?(n/1e6).toFixed(1)+'M':(n/1e3).toFixed(0)+'k'); };
   slider(box,'光线预算','lg',5,11,0.02,lg,()=>{ r.rays=Math.round(Math.pow(10,lg.lg)); }, budgetText);
+  slider(box,'子午线中值窗口（度）','mwin',1,6,0.1,r,()=>{},v=>(+v||0).toFixed(1)+'°');
+  slider(box,'中值排除核心（度）','mcore',0.2,1.5,0.05,r,()=>{},v=>(+v||0).toFixed(2)+'°');
   const row=document.createElement('div'); row.className='row';
   const l=document.createElement('label'); l.textContent='分辨率';
   const sel=document.createElement('select');
