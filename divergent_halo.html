@@ -1394,7 +1394,7 @@ function renderCrystalEditor(){
   });
   const cShape=card(box,'形状');
   cShape.append(typeRow);
-  slider(cShape,'高/宽比','height',0.2,3,0.05,c,()=>{ buildCrystal(); buildPreview(); }, v=>fmt(v,2));
+  slider(cShape,'高/宽比','height',0.01,3,0.01,c,()=>{ buildCrystal(); buildPreview(); }, v=>fmt(v,2));
   if(c.type===1){
     slider(cShape,'上锥高比例','upper',0,1,0.01,c,()=>{ buildCrystal(); buildPreview(); }, v=>fmt(v,2));
     slider(cShape,'下锥高比例','lower',0,1,0.01,c,()=>{ buildCrystal(); buildPreview(); }, v=>fmt(v,2));
@@ -1532,7 +1532,7 @@ function renderRenderEditor(){
   box.append(btn);
   const save=document.createElement('button'); save.textContent='保存 PNG'; save.style.marginTop='8px'; save.style.width='100%';
   save.addEventListener('click', ()=>{
-    const src = ($('viewimg').style.display==='block') ? $('viewimg') : $('viewgpu');
+    const src = (resultCanvas==='viewimg') ? $('viewimg') : $('viewgpu');
     src.toBlob(b=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='divergent_halo.png'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); }, 'image/png');
   });
   box.append(save);
@@ -1550,6 +1550,7 @@ function ensureWorker(){
     if(m.type==='frame'){
       if(!imgCtx) return;
       imgCtx.putImageData(new ImageData(new Uint8ClampedArray(m.buf), m.w, m.h),0,0);
+      resultCanvas='viewimg';
       const frac=Math.min(1, m.rays/Math.max(1,state.render.rays));
       $('pbar').style.width=(frac*100).toFixed(1)+'%';
       $('stat').textContent = `采样 ${(m.rays/1e6).toFixed(2)}M / ${(state.render.rays/1e6).toFixed(1)}M 光线`;
@@ -1687,11 +1688,17 @@ function startRender(){
   worker.postMessage({type:'config', cfg});
   worker.postMessage({type:'run'});
 }
+let resultCanvas='viewgpu';
 function switchTab(img){
+  if(img){
+    // 回到渲染页时显示真正持有结果的那块画布（GPU 中间呈现会切到 2D 画布）
+    $('viewgpu').style.display = (resultCanvas==='viewgpu')?'block':'none';
+    $('viewimg').style.display = (resultCanvas==='viewimg')?'block':'none';
+  } else {
+    $('viewgpu').style.display='none';
+    $('viewimg').style.display='none';
+  }
   $('view3d').style.display = img?'none':'block';
-  const gpuMode = state.render.mode==='gpu';
-  $('viewgpu').style.display = (img&&gpuMode)?'block':'none';
-  $('viewimg').style.display = (img&&!gpuMode)?'block':'none';
   $('tab3d').classList.toggle('on',!img);
   $('tabImg').classList.toggle('on',img);
   if(img && !imgCtx){
@@ -2410,6 +2417,7 @@ function gpuFinish(){
     ctx2.putImageData(img,0,0);
     $('viewgpu').style.display='none';
     $('viewimg').style.display='block';
+    resultCanvas='viewimg';
   }catch(e){ console.warn('readback fallback failed', e); }
   $('pbar').style.width='100%';
   const tInfo=(gpuTiming.trace+gpuTiming.splat>0)
@@ -2584,6 +2592,12 @@ renderAll();
     }, 120);
   }
   if(qs.get('scroll')){ requestAnimationFrame(()=>{ const a=document.querySelector('aside'); if(a) a.scrollTop=parseFloat(qs.get('scroll'))||0; }); }
+  if(qs.get('tabtest')==='1'){
+    setTimeout(()=>{
+      switchTab(false); switchTab(true);
+      document.title='TAB viewimg='+$('viewimg').style.display+' viewgpu='+$('viewgpu').style.display+' result='+resultCanvas;
+    }, 8000);
+  }
   if(qs.get('scrollend')==='1'){ setTimeout(()=>{ const a=document.querySelector('aside'); if(a){ a.scrollTop=a.scrollHeight; document.title='SCROLL h='+a.clientHeight+' sh='+a.scrollHeight+' top='+a.scrollTop; } }, 350); }
   if(qs.get('selftest')==='1'){
     const d=sceneData();
