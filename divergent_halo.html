@@ -240,7 +240,7 @@ function setup(c){
   bandR = new Float32Array(c.bandR); bandG = new Float32Array(c.bandG);
   bandB = new Float32Array(c.bandB); bandN = new Float32Array(c.bandN); nB = c.bandR.length;
   camAlt = c.camAlt; camAz = c.camAz; fov = c.fov; lens = c.lens;
-  lensBlur = c.lensBlur || 0; MED_WIN=(c.mwin||3)*DEG; MED_CORE=(c.mcore||0.5)*DEG;
+  lensBlur = c.lensBlur || 0; MED_WIN=(c.mwin||0.9)*DEG; MED_CORE=(c.mcore||0.3)*DEG;
   cosMax = Math.cos(fov*0.5); oneMinusCosMax = 1 - cosMax; tanMax = Math.max(Math.tan(fov*0.5), 1e-6);
   boxMin = c.boxMin; boxMax = c.boxMax; layerExt = c.ext || 0; jeps = (c.jeps===undefined?1e-4:c.jeps);
   srcList = c.sources; srcIndex = 0;
@@ -538,7 +538,7 @@ function placePoint(sx,sy,sz,tx,ty,tz,out){
 }
 
 const rootsBuf = new Float32Array(256);
-let MED_WIN = 3*DEG, MED_CORE = 0.5*DEG;
+let MED_WIN = 0.9*DEG, MED_CORE = 0.3*DEG;
 function meridianMedian(buf, W, H, ch){
   const cx=W/2, cy=H/2, N=24, src=Float32Array.from(buf);
   for(let y=0;y<H;y++) for(let x=0;x<W;x++){
@@ -687,7 +687,7 @@ self.onmessage = function(e){
 <script>
 "use strict";
 const DEG = Math.PI/180;
-let MED_WIN = 3*DEG, MED_CORE = 0.5*DEG;
+let MED_WIN = 0.9*DEG, MED_CORE = 0.3*DEG;
 const $ = id => document.getElementById(id);
 // ---- 设备检测 ----
 const DEV = (()=>{
@@ -791,7 +791,7 @@ const state = {
   selCrystal: 0,
   layer: { x0:-500, x1:500, y0:-500, y1:500, z0:0, z1:200, ext:0.003 },
   cam: { alt:90, az:0, fov:180, lens:1, res:512 },
-  render: { rays: 300e6, seed: 12345, mode: 'gpu', mwin:3, mcore:0.5 },
+  render: { rays: 300e6, seed: 12345, mode: 'gpu', mwin:0.9, mcore:0.3 },
 };
 function curCrystal(){ return state.crystals[state.selCrystal] || state.crystals[0]; }
 // 设备相关默认：竖屏/窄屏把预算降到 2M；没有 GPU 时只用 CPU
@@ -1657,8 +1657,8 @@ function renderRenderEditor(){
   const lg={lg:Math.log10(r.rays)};
   const budgetText=(v)=>{ const n=Math.pow(10,v); return n>=1e9?(n/1e9).toFixed(n>=1e10?0:1)+'G':(n>=1e6?(n/1e6).toFixed(1)+'M':(n/1e3).toFixed(0)+'k'); };
   slider(box,'光线预算','lg',5,11,0.02,lg,()=>{ r.rays=Math.round(Math.pow(10,lg.lg)); }, budgetText);
-  slider(box,'子午线中值窗口（度）','mwin',1,6,0.1,r,()=>{},v=>(+v||0).toFixed(1)+'°');
-  slider(box,'中值排除核心（度）','mcore',0.2,1.5,0.05,r,()=>{},v=>(+v||0).toFixed(2)+'°');
+  slider(box,'子午线中值窗口（度）','mwin',0.2,3,0.05,r,()=>{},v=>(+v||0).toFixed(2)+'°');
+  slider(box,'中值排除核心（度）','mcore',0.05,1,0.05,r,()=>{},v=>(+v||0).toFixed(2)+'°');
   const row=document.createElement('div'); row.className='row';
   const l=document.createElement('label'); l.textContent='分辨率';
   const sel=document.createElement('select');
@@ -1881,7 +1881,7 @@ function workerConfig(){
     hits:6, k:4, wmin:1e-4,
     bandR:bands.r, bandG:bands.g, bandB:bands.b, bandN:bands.n,
     camAlt:state.cam.alt*DEG, camAz:state.cam.az*DEG, fov:state.cam.fov*DEG, lens:state.cam.lens,
-    lensBlur:0, mwin:state.render.mwin===undefined?3:state.render.mwin, mcore:state.render.mcore===undefined?0.5:state.render.mcore,
+    lensBlur:0, mwin:state.render.mwin===undefined?0.9:state.render.mwin, mcore:state.render.mcore===undefined?0.3:state.render.mcore,
     boxMin:[state.layer.x0,state.layer.y0,state.layer.z0],
     boxMax:[state.layer.x1,state.layer.y1,state.layer.z1],
     ext:state.layer.ext||0,
@@ -2701,7 +2701,7 @@ function gpuFinish(){
     const raw=new Float32Array(j.res*j.res*4);
     gl.readPixels(0,0,j.res,j.res,gl.RGBA,gl.FLOAT,raw);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-    MED_WIN=(state.render.mwin===undefined?3:state.render.mwin)*DEG; MED_CORE=(state.render.mcore===undefined?0.5:state.render.mcore)*DEG;
+    MED_WIN=(state.render.mwin===undefined?0.9:state.render.mwin)*DEG; MED_CORE=(state.render.mcore===undefined?0.3:state.render.mcore)*DEG;
     if(MED_WIN>0 && MED_CORE<MED_WIN) meridianMedian(raw, j.res, j.res, 4);
     state.lastFloat={data:raw, w:j.res, h:j.res, rays:j.traced, ev, mode:'gpu', flipY:true};
     const c2=$('viewimg'); c2.width=j.res; c2.height=j.res;
