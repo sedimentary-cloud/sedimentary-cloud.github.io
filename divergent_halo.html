@@ -1635,6 +1635,11 @@ function renderRenderEditor(){
   sel.value=String(state.cam.res);
   sel.addEventListener('change', ()=>{ state.cam.res=parseInt(sel.value); });
   row.append(l,sel); box.append(row);
+  const rowJ=document.createElement('div'); rowJ.className='row';
+  const labJ=document.createElement('label'); labJ.textContent='雅可比修正（实验）';
+  const cbJ=document.createElement('input'); cbJ.type='checkbox'; cbJ.checked=!!state.jac; cbJ.style.width='18px'; cbJ.style.height='18px';
+  cbJ.addEventListener('change',()=>{ state.jac=cbJ.checked; });
+  rowJ.append(labJ,cbJ); box.append(rowJ);
   const dumpBtn=document.createElement('button'); dumpBtn.textContent='导出浮点数据（dump.json + dump.f32）';
   dumpBtn.style.marginTop='6px';
   dumpBtn.addEventListener('click', ()=>exportDump());
