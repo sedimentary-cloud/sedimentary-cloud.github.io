@@ -2656,6 +2656,23 @@ function exportDump(){
     worker.postMessage({type:'dump'});
   }
 }
+function meridianMedian(buf, W, H, ch){
+  const cx=W/2, cy=H/2, N=24, src=Float32Array.from(buf);
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+    const dx=x-cx, dy=y-cy, r=Math.hypot(dx,dy), a0=Math.atan2(dy,dx);
+    const vs=[[],[],[]];
+    for(let k=0;k<N;k++){
+      const a=a0+MED_WIN*(2*k/(N-1)-1);
+      if(Math.abs(a-a0)<MED_CORE) continue;
+      const px=Math.round(cx+r*Math.cos(a)), py=Math.round(cy+r*Math.sin(a));
+      if(px<0||py<0||px>=W||py>=H) continue;
+      const i=(py*W+px)*ch; vs[0].push(src[i]);
+      if(ch>1){ vs[1].push(src[i+1]); vs[2].push(src[i+2]); }
+    }
+    const o=(y*W+x)*ch;
+    for(let c=0;c<ch;c++) if(vs[c].length>3){ vs[c].sort((p,q)=>p-q); buf[o+c]=vs[c][vs[c].length>>1]; }
+  }
+}
 function gpuFinish(){
   const j=gpuJob; if(!j) return;
   cancelAnimationFrame(j.raf);
