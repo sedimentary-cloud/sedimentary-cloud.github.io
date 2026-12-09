@@ -2197,7 +2197,7 @@ function bindLookDrag(cv){
     lookDrag.x=e.clientX; lookDrag.y=e.clientY;
     if(Math.abs(dx)+Math.abs(dy) > 0) lookDrag.moved=true;
     const c=state.cam;
-    c.az  = Math.max(-180, Math.min(180, (+c.az||0)  - dx*0.25));
+    c.az  = Math.max(-180, Math.min(180, (+c.az||0)  + dx*0.25));   // 拖右→方位角增大
     c.alt = Math.max(-20,  Math.min(90,  (+c.alt||0) + dy*0.25));
     if(!lookTimer) lookTimer=setTimeout(()=>{ lookTimer=0; restartLookRender(); }, 200);
   });
