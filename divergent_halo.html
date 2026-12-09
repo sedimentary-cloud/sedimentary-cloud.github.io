@@ -599,7 +599,7 @@ function postImage(){
     x=x/(1+x); y=y/(1+y); z=z/(1+z);
     out[o]=255*Math.pow(x,1/2.2); out[o+1]=255*Math.pow(y,1/2.2); out[o+2]=255*Math.pow(z,1/2.2); out[o+3]=255;
   }
-  self.postMessage({type:'frame', w:W, h:H, buf:out.buffer, rays:raysDone}, [out.buffer]);
+  self.postMessage({type:'frame', w:W, h:H, buf:out.buffer, rays:raysDone, ev, scale}, [out.buffer]);
 }
 
 let tickCount = 0;
@@ -624,6 +624,7 @@ self.onmessage = function(e){
   else if(m.type === 'run'){ if(!running){ running = true; tick(); } }
   else if(m.type === 'pause'){ running = false; postImage(); }
   else if(m.type === 'reset'){ acc.fill(0); raysDone = 0; postImage(); }
+  else if(m.type === 'dump'){ const copy=acc.slice(); self.postMessage({type:'dumpfloat', w:W, h:H, rays:raysDone, buf:copy.buffer}, [copy.buffer]); }
 };
 </script>
 
@@ -1608,6 +1609,10 @@ function renderRenderEditor(){
   sel.value=String(state.cam.res);
   sel.addEventListener('change', ()=>{ state.cam.res=parseInt(sel.value); });
   row.append(l,sel); box.append(row);
+  const dumpBtn=document.createElement('button'); dumpBtn.textContent='导出浮点数据（dump.json + dump.f32）';
+  dumpBtn.style.marginTop='6px';
+  dumpBtn.addEventListener('click', ()=>exportDump());
+  box.append(dumpBtn);
   const modeRow=document.createElement('div'); modeRow.className='row';
   const ml=document.createElement('label'); ml.textContent='渲染器';
   const ms=document.createElement('select');
@@ -1661,8 +1666,16 @@ function ensureWorker(){
   worker=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})));
   worker.onmessage=(e)=>{
     const m=e.data;
-    if(m.type==='done'){ $('pbar').style.width='100%'; $('stat').textContent='完成 · 共 '+(m.rays/1e6).toFixed(2)+'M 光线'; setRenderBtn(false); }
+    if(m.type==='dumpfloat'){
+      const meta=pendingDumpMeta||{}; meta.mode='cpu'; meta.format='rgb32f'; meta.w=m.w; meta.h=m.h; meta.rays=m.rays;
+      downloadBlob('dump.json', new Blob([JSON.stringify(meta,null,1)],{type:'application/json'}));
+      downloadBlob('dump.f32', new Blob([m.buf],{type:'application/octet-stream'}));
+      pendingDumpMeta=null;
+      return;
+    }
+    if(m.type==='done'){ if(state.autoDump) setTimeout(exportDump, 300); $('pbar').style.width='100%'; $('stat').textContent='完成 · 共 '+(m.rays/1e6).toFixed(2)+'M 光线'; setRenderBtn(false); }
     if(m.type==='frame'){
+      state.lastFloat={w:m.w,h:m.h,rays:m.rays,ev:m.ev,mode:'cpu',flipY:false};
       if(!imgCtx) return;
       imgCtx.putImageData(new ImageData(new Uint8ClampedArray(m.buf), m.w, m.h),0,0);
       resultCanvas='viewimg';
@@ -2541,6 +2554,7 @@ function gpuPresent(j){
       }
     }
     ctx2.putImageData(img,0,0);
+    if(state.autoDump) setTimeout(exportDump, 300);
     $('viewgpu').style.display='none';
     $('viewimg').style.display='block';
     let mx=0; for(let i=0;i<raw.length;i+=4){ const v=raw[i]+raw[i+1]+raw[i+2]; if(v>mx) mx=v; }
@@ -2555,6 +2569,36 @@ function gpuPresent(j){
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
 }
 
+let pendingDumpMeta=null;
+function downloadBlob(name, blob){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download=name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 10000);
+}
+function dumpMeta(){
+  return {
+    app:'divergent_halo', time:new Date().toISOString(), mode:state.render.mode,
+    cam:state.cam, layer:state.layer, crystals:state.crystals, sources:state.sources,
+    render:{rays:state.render.rays, seed:state.render.seed, budget:state.render.budget||null},
+    dev:DEV,
+    note:'acc = 光线累加和（未除 rays、未 tonemap、未做 EV）。行优先；GPU 为自下而上 flipY=true。'
+  };
+}
+function exportDump(){
+  const meta=dumpMeta();
+  if(state.render.mode==='gpu'){
+    const lf=state.lastFloat;
+    if(!lf || !lf.data){ console.warn('还没有 GPU 渲染结果'); return; }
+    meta.format='rgba32f'; meta.w=lf.w; meta.h=lf.h; meta.rays=lf.rays; meta.ev=lf.ev||null; meta.flipY=!!lf.flipY;
+    downloadBlob('dump.json', new Blob([JSON.stringify(meta,null,1)],{type:'application/json'}));
+    downloadBlob('dump.f32', new Blob([lf.data.buffer],{type:'application/octet-stream'}));
+  } else {
+    if(!worker){ console.warn('CPU Worker 尚未创建'); return; }
+    pendingDumpMeta=meta;
+    worker.postMessage({type:'dump'});
+  }
+}
 function gpuFinish(){
   const j=gpuJob; if(!j) return;
   cancelAnimationFrame(j.raf);
@@ -2575,12 +2619,15 @@ function gpuFinish(){
   gl.bindVertexArray(gpuR.toneVAO);
   gl.drawArrays(gl.TRIANGLES,0,3);
   gl.bindVertexArray(null);
+  state.lastRays = j.traced;
+  state.lastEv = ev;
   // 兜底：同时把累加缓冲读回、在 CPU 上 tonemap 到 2D 画布，避免 WebGL 呈现问题导致黑屏
   try{
     gl.bindFramebuffer(gl.FRAMEBUFFER, gpuR.getFbo());
     const raw=new Float32Array(j.res*j.res*4);
     gl.readPixels(0,0,j.res,j.res,gl.RGBA,gl.FLOAT,raw);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    state.lastFloat={data:raw, w:j.res, h:j.res, rays:j.traced, ev, mode:'gpu', flipY:true};
     const c2=$('viewimg'); c2.width=j.res; c2.height=j.res;
     const ctx2=c2.getContext('2d');
     const img=ctx2.createImageData(j.res,j.res);
@@ -2594,6 +2641,7 @@ function gpuFinish(){
       }
     }
     ctx2.putImageData(img,0,0);
+    if(state.autoDump) setTimeout(exportDump, 300);
     $('viewgpu').style.display='none';
     $('viewimg').style.display='block';
     resultCanvas='viewimg';
@@ -2676,6 +2724,8 @@ renderAll();
 {
   const qs=new URLSearchParams(location.search);
   if(qs.get('ext')!==null && qs.get('ext')!==''){ state.layer.ext=parseFloat(qs.get('ext'))||0; renderLayerEditor(); }
+  if(qs.get('dump')==='1'){ state.autoDump=true; }
+  if(qs.get('dumpjson')==='1'){ setTimeout(()=>{ try{ document.title='META '+JSON.stringify(dumpMeta()).slice(0,2000); }catch(e){ document.title='META ERR '+e.message; } }, 600); }
   if(qs.get('blur')!==null && qs.get('blur')!==''){ state.cam.blur=Math.max(0,Math.min(0.3,parseFloat(qs.get('blur'))||0)); renderCamEditor(); }
   if(qs.get('rays')) state.render.rays=parseFloat(qs.get('rays'));
   if(qs.get('res')) state.cam.res=parseInt(qs.get('res'),10);
