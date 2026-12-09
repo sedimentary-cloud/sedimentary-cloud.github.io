@@ -540,6 +540,7 @@ function placePoint(sx,sy,sz,tx,ty,tz,out){
 const rootsBuf = new Float32Array(256);
 let MED_WIN = 3*DEG, MED_CORE = 0.5*DEG;
 function meridianMedian(buf, W, H, ch){
+  console.log('[median] W='+W+' H='+H+' ch='+ch+' win='+(MED_WIN*180/Math.PI).toFixed(2)+'° core='+(MED_CORE*180/Math.PI).toFixed(2)+'°');
   const cx=W/2, cy=H/2, N=24, src=Float32Array.from(buf);
   for(let y=0;y<H;y++) for(let x=0;x<W;x++){
     const dx=x-cx, dy=y-cy, r=Math.hypot(dx,dy), a0=Math.atan2(dy,dx);
