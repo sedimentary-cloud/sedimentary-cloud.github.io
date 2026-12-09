@@ -10,6 +10,7 @@
   border-radius:5px;padding:0 4px;font:9px/1.5 ui-monospace,monospace;color:#8fa7bd;white-space:nowrap;pointer-events:none}
 .lbl.sel{color:#dfeefb;border-color:#3b5f80;background:rgba(9,15,21,.9);transform:translate(-50%,-165%)}
 .lbl b{color:#ffd9a0}
+.lbl.axis{background:rgba(9,15,21,.85);font-weight:600;transform:translate(-50%,-50%)}
 :root{
   --bg:#0b1016; --panel:#111923; --panel2:#0e151e; --line:#1e2a38; --text:#dbe6f0; --dim:#8296aa;
   --accent:#3fd0c0; --accent2:#ffb454; --danger:#e0606a; --radius:10px;
@@ -1051,6 +1052,17 @@ function tempRGB(t){
 function updateLabels(R){
   const box=$('labels'); if(!box) return;
   box.innerHTML='';
+  {
+    const axLen=Math.max(30, R*0.55);
+    const LBL=[[[axLen,0,0],'+x','#ff6b5e'],[[0,axLen,0],'+y','#6bff8e'],[[0,0,Math.max(20,R*0.35)],'+z','#6bb5ff']];
+    for(const [p,txt,color] of LBL){
+      const q=view.project(p); if(!q) continue;
+      const el=document.createElement('div'); el.className='lbl axis';
+      el.textContent=txt; el.style.color=color; el.style.borderColor=color+'66';
+      el.style.left=q[0].toFixed(1)+'px'; el.style.top=q[1].toFixed(1)+'px';
+      box.appendChild(el);
+    }
+  }
   state.sources.forEach((s,i)=>{
     const p=[s.x,s.y,s.z];
     const d=Math.hypot(p[0],p[1],p[2]);
@@ -1094,6 +1106,11 @@ function buildScene(){
     view.line([i,-gExt,0],[i,gExt,0],gc);
     view.line([-gExt,i,0],[gExt,i,0],gc);
   }
+  // 坐标轴：+x（红）、+y（绿）、+z（蓝）
+  const axLen=Math.max(30, R*0.55);
+  view.line([0,0,0],[axLen,0,0],[0.95,0.35,0.30,0.95]);
+  view.line([0,0,0],[0,axLen,0],[0.35,0.95,0.45,0.95]);
+  view.line([0,0,0],[0,0,Math.max(20,R*0.35)],[0.35,0.60,1.0,0.95]);
   // 层盒
   const bc=[0.30,0.62,0.85,1], bf=[0.20,0.45,0.65,0.10];
   const C=(i,j,k)=>[i?max[0]:min[0], j?max[1]:min[1], k?max[2]:min[2]];
