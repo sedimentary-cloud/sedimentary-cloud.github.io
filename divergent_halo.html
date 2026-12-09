@@ -690,7 +690,7 @@ const state = {
   selCrystal: 0,
   layer: { x0:-300, x1:300, y0:-300, y1:300, z0:0, z1:80, ext:0 },
   cam: { alt:90, az:0, fov:180, lens:1, res:512 },
-  render: { rays: 300e6, seed: 12345 },
+  render: { rays: 300e6, seed: 12345, mode: 'gpu' },
 };
 function curCrystal(){ return state.crystals[state.selCrystal] || state.crystals[0]; }
 // 设备相关默认：竖屏/窄屏把预算降到 2M；没有 GPU 时只用 CPU
@@ -1510,6 +1510,7 @@ function renderRenderEditor(){
   if(DEV.gpu){
     ms.innerHTML='<option value="gpu">GPU (WebGL2)</option><option value="cpu">CPU (Worker)</option>';
     ms.value=state.render.mode||'gpu';
+    state.render.mode=ms.value;
     ms.addEventListener('change',()=>{ state.render.mode=ms.value; });
   } else {
     ms.innerHTML='<option value="cpu">CPU (Worker)</option>';
