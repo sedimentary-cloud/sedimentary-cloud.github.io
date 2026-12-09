@@ -2742,6 +2742,7 @@ function gpuFinish(){
   gl.viewport(0,0,j.res,j.res);
   gl.disable(gl.BLEND);
   const medN=(state.render.mwin>0)?Math.max(1,Math.min(3,Math.round(state.render.mwin))):0;
+  console.log('[gpu-med] medN='+medN+' res='+j.res+' prog='+!!gpuR.medProg);
   let medSrc=gpuR.getAccum();
   if(medN){
     gpuR.ensureMed(j.res,j.res);
