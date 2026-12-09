@@ -665,7 +665,7 @@ function defaultSources(n){
   };
   // ---- 马路 A（近）：y=-75，高 15m，间距 35m，贯穿 ±500 冰晶盒 ----
   for(let x=-500; x<=500+1e-9; x+=35){
-    push('钠灯', x, -75, 15, 1950+Math.round(rnd()*150), 5+rnd()*2, {half:110});
+    push('钠灯', x, -75, 15, 1950+Math.round(rnd()*150), 2.5+rnd()*1, {half:110});
   }
   // ---- 马路 B：与马路 A 夹角 100°，距观察者最近 250m（垂足距离） ----
   {
@@ -675,7 +675,7 @@ function defaultSources(n){
     for(let t=-420; t<=560+1e-9; t+=35){
       const x=cx+ux*t, y=cy+uy*t;
       if(Math.abs(x)>500 || Math.abs(y)>500) continue;
-      push('钠灯B', x, y, 15, 1950+Math.round(rnd()*150), 5+rnd()*2, {half:110});
+      push('钠灯B', x, y, 15, 1950+Math.round(rnd()*150), 2.5+rnd()*1, {half:110});
     }
   }
   // ---- 广场灯（马路 A 外侧，高杆，数量少） ----
@@ -685,12 +685,15 @@ function defaultSources(n){
     const [px,py]=plaza[i];
     const blue=i<2;
     push(blue?'广场蓝白':'广场白', px, py, 26+rnd()*5,
-         blue?8500:6200, blue?18+rnd()*4:12+rnd()*4, {half:180});
+         blue?8500:6200, blue?26+rnd()*4:15+rnd()*3, {half:180});
   }
   // ---- 社区暗彩灯（两条马路之间，低杆，全球面） ----
   const hues=[[0.10,0.35,1.0],[0.2,1.0,0.4],[1.0,0.25,0.2],[0.4,0.6,1.0],[1.0,0.7,0.2],[0.8,0.3,1.0],[0.3,1.0,0.9],[1.0,0.5,0.6]];
-  for(let i=0;i<10;i++){
-    const x=-420+rnd()*840, y=-120-rnd()*270, z=3+rnd()*3;
+  const NC=12;
+  for(let i=0;i<NC;i++){
+    const az=i*(Math.PI*2/NC) + (rnd()-0.5)*0.25;
+    const r=90+rnd()*330;
+    const x=r*Math.cos(az), y=r*Math.sin(az), z=3+rnd()*3;
     const tint=hues[i%hues.length];
     push('社区彩灯', x, y, z, 2000+Math.round(rnd()*8000), 0.5+rnd()*0.8, {half:180, tint});
   }
