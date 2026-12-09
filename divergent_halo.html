@@ -836,7 +836,7 @@ const state = {
   ],
   selCrystal: 0,
   layer: { x0:-500, x1:500, y0:-500, y1:500, z0:0, z1:200, ext:0.003 },
-  ground: { on:true, alb:0.9, R:500, prob:0.15, depth:4, show3d:false },
+  ground: { on:true, alb:0.9, R:500, prob:0.15, depth:4, show3d:true },
   cam: { alt:90, az:0, fov:180, lens:1, res:512 },
   render: { rays: 300e6, seed: 12345, mode: 'gpu', mwin:1 },
 };
@@ -1281,7 +1281,8 @@ let _gvis={sig:'', g:null};
 function groundVisTable(){
   const g=state.ground;
   if(!g || g.on===false || !g.show3d){ _gvis.g=null; _gvis.sig=''; return null; }
-  const sig=g.alb+'/'+g.R+'/'+g.depth+'/'+g.prob+'/'+sceneSig();
+  const sig=g.alb+'/'+g.R+'/'+g.depth+'/'+g.prob+'/'+(state.layer.ext||0)+'/'
+    +state.sources.map(s=>s.x+','+s.y+','+s.z+','+s.intensity+','+s.half+','+s.tilt+','+s.az+','+(s.on!==false?1:0)).join(';');
   if(_gvis.sig!==sig){
     _gvis.sig=sig;
     try{ _gvis.g=buildGround(g); }catch(e){ _gvis.g=null; console.warn('groundVis', e); }
