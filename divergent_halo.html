@@ -2776,7 +2776,6 @@ function gpuFinish(){
     gl.readPixels(0,0,j.res,j.res,gl.RGBA,gl.FLOAT,raw);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     MED_WIN=(state.render.mwin===undefined?0.9:state.render.mwin)*DEG; MED_CORE=(state.render.mcore===undefined?0.3:state.render.mcore)*DEG;
-    if(MED_WIN>0 && MED_CORE<MED_WIN) meridianMedian(raw, j.res, j.res, 4);
     state.lastFloat={data:raw, w:j.res, h:j.res, rays:j.traced, ev, mode:'gpu', flipY:true};
     const c2=$('viewimg'); c2.width=j.res; c2.height=j.res;
     const ctx2=c2.getContext('2d');
