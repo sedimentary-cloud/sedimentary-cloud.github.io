@@ -667,10 +667,11 @@ function defaultSources(n){
   for(let x=-500; x<=500+1e-9; x+=35){
     push('钠灯', x, -75, 15, 1950+Math.round(rnd()*150), 5+rnd()*2, {half:65});
   }
-  // ---- 马路 B：与马路 A 在 (0,-75) 交叉，夹角 100° ----
+  // ---- 马路 B：与马路 A 夹角 100°，距观察者最近 250m（垂足距离） ----
   {
     const ang=100*Math.PI/180, ux=Math.cos(ang), uy=Math.sin(ang);
-    const cx=0, cy=-75;
+    // 过 (cx,-75) 且方向 u 的直线到原点距离 = |cx*uy + 75*ux| = 250
+    const cx=(-250 - 75*ux)/uy, cy=-75;
     for(let t=-420; t<=560+1e-9; t+=35){
       const x=cx+ux*t, y=cy+uy*t;
       if(Math.abs(x)>500 || Math.abs(y)>500) continue;
