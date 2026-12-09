@@ -159,20 +159,36 @@ button.ghost{background:transparent}
 </div>
 
 <script id="workerSrc" type="text/plain">const DEG=Math.PI/180;
+// 子午线方向中值滤波：只把显著高于窗口中值的像素压到中值，去掉单条光线造成的亮斑。
+// 开销 O(W·H·(2K+1)² log)，用复用的类型数组收集邻居，避免逐像素分配。
+let MED_WIN = 0.9*DEG, MED_CORE = 0.3*DEG;
+const _medIdx = new Int32Array(4096), _medVal = new Float32Array(4096);
 function meridianMedian(buf, W, H, ch){
-  const K=Math.max(1,Math.round(MED_WIN*180/Math.PI*4))||1;  // 窗口半径（像素）
-  const src=Float32Array.from(buf), nc=Math.min(ch,3);
+  const nc = Math.min(ch, 3);
+  if(nc < 3) return;                                  // 原实现对 <3 通道是空操作
+  const K = Math.max(1, Math.round(MED_WIN*180/Math.PI*4)) || 1;   // 窗口半径（像素）
+  const cap = (2*K+1)*(2*K+1);
+  if(_medIdx.length < cap){ _medIdx = new Int32Array(cap); _medVal = new Float32Array(cap); }
+  const src = Float32Array.from(buf);
   for(let y=0;y<H;y++) for(let x=0;x<W;x++){
-    const vs=[[],[],[]];
-    for(let dy=-K;dy<=K;dy++) for(let dx=-K;dx<=K;dx++){
-      const px=x+dx, py=y+dy; if(px<0||py<0||px>=W||py>=H) continue;
-      const i=(py*W+px)*ch;
-      for(let c=0;c<nc;c++) vs[c].push(src[i+c]);
+    let n=0;
+    for(let dy=-K;dy<=K;dy++){
+      const py=y+dy; if(py<0||py>=H) continue;
+      for(let dx=-K;dx<=K;dx++){
+        const px=x+dx; if(px<0||px>=W) continue;
+        _medIdx[n++] = (py*W+px)*ch;
+      }
     }
+    let nz=0;
+    for(let t=0;t<n;t++){ const i=_medIdx[t]; if(src[i]+src[i+1]+src[i+2]>0) nz++; }
+    if(nz<4) continue;
     const o=(y*W+x)*ch;
-    const nvs=vs[0].length; let nz=0;
-    for(let t=0;t<nvs;t++) if(vs[0][t]+vs[1][t]+vs[2][t]>0) nz++;
-    if(nz>=4) for(let c=0;c<nc;c++){ vs[c].sort((p,q)=>p-q); const med=vs[c][vs[c].length>>1]; if(buf[o+c]>med) buf[o+c]=med; }
+    for(let c=0;c<nc;c++){
+      for(let t=0;t<n;t++) _medVal[t]=src[_medIdx[t]+c];
+      _medVal.subarray(0,n).sort();
+      const med=_medVal[n>>1];
+      if(buf[o+c]>med) buf[o+c]=med;
+    }
   }
 }
 
@@ -180,6 +196,10 @@ function meridianMedian(buf, W, H, ch){
 'use strict';
 // ============ 发散光 CPU 渲染 Worker ============
 // 依据 C++ core/divergent_core.hpp 的闭式放置求解器移植。
+// 消息协议：
+//   主线程 → worker：{type:'config',cfg} | {type:'run'} | {type:'pause'} | {type:'reset'} | {type:'dump'}
+//   worker → 主线程：{type:'ready'} | {type:'frame',buf,rays,ev} | {type:'done',rays} | {type:'dumpfloat',...}
+// 每块 frameRays 条光线回传一帧；tick() 用 setTimeout(0) 让出主线程。
 let cfg = null;
 let W = 0, H = 0, acc = null, raysDone = 0, running = false;
 let gnd = null, gndSrc = null, gndCum = new Float32Array(9);
@@ -247,7 +267,9 @@ function setup(c){
   bandR = new Float32Array(c.bandR); bandG = new Float32Array(c.bandG);
   bandB = new Float32Array(c.bandB); bandN = new Float32Array(c.bandN); nB = c.bandR.length;
   camAlt = c.camAlt; camAz = c.camAz; fov = c.fov; lens = c.lens;
-  lensBlur = c.lensBlur || 0; MED_WIN=(c.mwin||0.9)*DEG; MED_CORE=(c.mcore||0.3)*DEG;
+  // 0 = 关闭中值滤波（GPU 端用 mwin>0 判断，这里保持一致；未设置时按 0.9°/0.3°）
+  lensBlur = c.lensBlur || 0;
+  MED_WIN=(c.mwin===undefined?0.9:c.mwin)*DEG; MED_CORE=(c.mcore===undefined?0.3:c.mcore)*DEG;
   cosMax = Math.cos(fov*0.5); oneMinusCosMax = 1 - cosMax; tanMax = Math.max(Math.tan(fov*0.5), 1e-6);
   boxMin = c.boxMin; boxMax = c.boxMax; layerExt = c.ext || 0; jeps = (c.jeps===undefined?1e-4:c.jeps);
   srcList = c.sources; srcIndex = 0;
@@ -576,40 +598,7 @@ function placePoint(sx,sy,sz,tx,ty,tz,out){
 }
 
 const rootsBuf = new Float32Array(256);
-let MED_WIN = 0.9*DEG, MED_CORE = 0.3*DEG;
-function meridianMedian(buf, W, H, ch){
-  const K=Math.max(1,Math.round(MED_WIN*180/Math.PI*4))||1;  // 窗口半径（像素）
-  const src=Float32Array.from(buf), nc=Math.min(ch,3);
-  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
-    const vs=[[],[],[]];
-    for(let dy=-K;dy<=K;dy++) for(let dx=-K;dx<=K;dx++){
-      const px=x+dx, py=y+dy; if(px<0||py<0||px>=W||py>=H) continue;
-      const i=(py*W+px)*ch;
-      for(let c=0;c<nc;c++) vs[c].push(src[i+c]);
-    }
-    const o=(y*W+x)*ch;
-    const nvs=vs[0].length; let nz=0;
-    for(let t=0;t<nvs;t++) if(vs[0][t]+vs[1][t]+vs[2][t]>0) nz++;
-    if(nz>=4) for(let c=0;c<nc;c++){ vs[c].sort((p,q)=>p-q); const med=vs[c][vs[c].length>>1]; if(buf[o+c]>med) buf[o+c]=med; }
-  }
-}
 
-function meridianMedian(buf, W, H, ch){
-  const K=Math.max(1,Math.round(MED_WIN*180/Math.PI*4))||1;  // 窗口半径（像素）
-  const src=Float32Array.from(buf), nc=Math.min(ch,3);
-  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
-    const vs=[[],[],[]];
-    for(let dy=-K;dy<=K;dy++) for(let dx=-K;dx<=K;dx++){
-      const px=x+dx, py=y+dy; if(px<0||py<0||px>=W||py>=H) continue;
-      const i=(py*W+px)*ch;
-      for(let c=0;c<nc;c++) vs[c].push(src[i+c]);
-    }
-    const o=(y*W+x)*ch;
-    const nvs=vs[0].length; let nz=0;
-    for(let t=0;t<nvs;t++) if(vs[0][t]+vs[1][t]+vs[2][t]>0) nz++;
-    if(nz>=4) for(let c=0;c<nc;c++){ vs[c].sort((p,q)=>p-q); const med=vs[c][vs[c].length>>1]; if(buf[o+c]>med) buf[o+c]=med; }
-  }
-}
 let lensBlur = 0;   // 镜头方向高斯扰动（弧度），0 = 关闭
 function addPixel(skyx, skyy, skyz, w, cr, cg, cb){
   // 相机：f = (cos alt cos az, cos alt sin az, sin alt)，右 = normalize(cross(f, up))
@@ -709,7 +698,6 @@ function postImage(final){
   self.postMessage({type:'frame', w:W, h:H, buf:out.buffer, rays:raysDone, ev, scale}, [out.buffer]);
 }
 
-let tickCount = 0;
 function tick(){
   if(!running) return;
   if(srcIndex >= srcList.length || raysDone >= budget){
@@ -737,9 +725,28 @@ self.onmessage = function(e){
 
 <script>
 "use strict";
+/* ============================================================================
+   Divergent Halo —— 有限距离光源下的冰晶发散光（单文件、无外部依赖）
+
+   数据流：
+     state（唯一真源） ──workerConfig()──┬─→ CPU Worker（光线追踪，分数帧回传像素）
+                                        └─→ GPU 管线（transform feedback 追迹 → 点云 splat → 色调映射）
+     地面反射辐亮度表 buildGround()：四叉树自适应细分，CPU 与 GPU 共用同一张表。
+
+   本段代码分区（顺序即依赖顺序，函数声明会提升）：
+     §1 常量 / 设备检测          §2 状态与默认场景
+     §3 矩阵与 Scene3D 视口       §4 晶体几何 / 3D 场景 / 标签
+     §5 GUI 控件与各面板          §6 渲染控制（Worker、标签页、拖动看）
+     §7 GPU 渲染器（着色器与管线） §8 地面辐亮度表（四叉树）
+     §9 导入导出                 §10 诊断开关（URL 参数）  §11 启动
+   ========================================================================== */
 const DEG = Math.PI/180;
-let MED_WIN = 0.9*DEG, MED_CORE = 0.3*DEG;
+// ================= §1 常量与工具 =================
 const $ = id => document.getElementById(id);
+// 观察者眼睛离地高度（米）：相机位置 (x,y,z) 中 z 是脚下高度，光路以眼睛为原点
+const EYE_HEIGHT = 1.6;
+// 拖动画面转视角：每像素改变的角度（度）与拖动中的重启节流（毫秒）
+const LOOK_DRAG_DEG_PER_PX = 0.25, LOOK_DRAG_RESTART_MS = 200;
 // ---- 设备检测 ----
 const DEV = (()=>{
   const w = window.innerWidth || 1200, h = window.innerHeight || 800;
@@ -760,9 +767,10 @@ const DEV = (()=>{
   return {compact, gpu, gpuReason, w, h};
 })();
 window.DEV = DEV;
+window.addEventListener('resize', ()=>{ invalidateScene(); invalidatePreview(); });
 window.addEventListener('error', e=>{ const st=document.getElementById('stat'); if(st) st.textContent='ERR: '+(e.message||e.type); });
 
-// ================= 状态 =================
+// ================= §2 状态 =================
 // 与 Lumice 对齐：zenith 是 c 轴与竖直方向的夹角（plate=0°、column=90°）；
 // column/plate 的 roll 均匀，parry/lowitz 额外叠加 roll 的高斯（“锁定滚转”）。
 const ORIENT_PRESETS = {
@@ -851,7 +859,7 @@ function curCrystal(){ return state.crystals[state.selCrystal] || state.crystals
 if(DEV.compact) state.render.rays = 2e6;
 if(!DEV.gpu){ state.render.mode = 'cpu'; }
 
-// ================= 3D 视口 =================
+// ================= §3 3D 视口 =================
 function mat4(){ return new Float32Array(16); }
 function mat4Mul(a,b,o){
   for(let i=0;i<4;i++)for(let j=0;j<4;j++){
@@ -919,26 +927,27 @@ class Scene3D {
       ps: this.gl.getUniformLocation(this.prog,'uPointSize'),
       circle: this.gl.getUniformLocation(this.prog,'uCircle'),
     };
-    this.vbo = this.gl.createBuffer();
-    this.vao = this.gl.createVertexArray();
-    this.gl.bindVertexArray(this.vao);
-    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.vbo);
-    this.gl.enableVertexAttribArray(0);
-    this.gl.vertexAttribPointer(0,3,this.gl.FLOAT,false,28,0);
-    this.gl.enableVertexAttribArray(1);
-    this.gl.vertexAttribPointer(1,4,this.gl.FLOAT,false,28,12);
-    this.gl.bindVertexArray(null);
+    this.mesh = null;        // 三类图元各一个 VBO/VAO，几何不变时不必重传
+    this._dirty = true;
     this.lines=[]; this.tris=[]; this.points=[];
     this.orbit = {az: 35*DEG, el: 22*DEG, dist: 52, target: [0,0,2]};
     this.fitR = 0; this.minDist = 0.5; this.maxDist = 5000;
     this.near = 0.1; this.far = 500;
     this.bindMouse();
+    this._needMeasure = true;
     this.resize();
-    window.addEventListener('resize', ()=>this.resize());
+    window.addEventListener('resize', ()=>{ this._needMeasure = true; });
+  }
+  // 画布 CSS 尺寸只有在窗口/布局变化时才需要重新测量（避免每帧强制回流）
+  measure(){
+    this._cw = this.canvas.clientWidth|0;
+    this._ch = this.canvas.clientHeight|0;
+    this._needMeasure = false;
   }
   resize(){
+    if(this._needMeasure || this._cw === undefined) this.measure();
     const dpr = Math.min(devicePixelRatio||1, 2);
-    const w = this.canvas.clientWidth|0, h = this.canvas.clientHeight|0;
+    const w = this._cw, h = this._ch;
     if(this.canvas.width !== w*dpr || this.canvas.height !== h*dpr){
       this.canvas.width = w*dpr; this.canvas.height = h*dpr;
     }
@@ -1069,7 +1078,37 @@ class Scene3D {
       this.tri(P(n00),P(n01),P(n11), colAt(n00));
     }
   }
-  begin(){ this.lines=[]; this.tris=[]; this.points=[]; }
+  begin(){ this.lines=[]; this.tris=[]; this.points=[]; this._dirty=true; }
+  _meshSlot(){
+    if(this.mesh) return this.mesh;
+    const gl=this.gl;
+    const mk=()=>{
+      const vbo=gl.createBuffer(), vao=gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,4,gl.FLOAT,false,28,12);
+      gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER,null);
+      return {vbo,vao,buf:new Float32Array(0),n:0};
+    };
+    this.mesh={line:mk(),point:mk(),tri:mk()};
+    return this.mesh;
+  }
+  _upload(){
+    const gl=this.gl, m=this._meshSlot();
+    const put=(slot,arr)=>{
+      let n=0; for(const v of arr) n+=v.length;      // 每条 3 位置 + 4 颜色
+      if(slot.buf.length<n) slot.buf=new Float32Array(Math.max(1024, n*2));
+      const buf=slot.buf; let o=0;
+      for(const v of arr){ buf.set(v,o); o+=v.length; }
+      gl.bindBuffer(gl.ARRAY_BUFFER,slot.vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, buf.subarray(0,n), gl.DYNAMIC_DRAW);
+      slot.n=n/7;
+    };
+    put(m.line,this.lines); put(m.point,this.points); put(m.tri,this.tris);
+    gl.bindBuffer(gl.ARRAY_BUFFER,null);
+    this._dirty=false;
+  }
   line(a,b,col){ this.lines.push([a[0],a[1],a[2],col[0],col[1],col[2],col[3]??1, b[0],b[1],b[2],col[0],col[1],col[2],col[3]??1]); }
   tri(a,b,c,col){ this.tris.push([a[0],a[1],a[2],...col, b[0],b[1],b[2],...col, c[0],c[1],c[2],...col]); }
   point(p,col,size){ this.points.push([p[0],p[1],p[2],col[0],col[1],col[2],col[3]??1]); }
@@ -1131,7 +1170,7 @@ class Scene3D {
     const y=m[1]*pt[0]+m[5]*pt[1]+m[9]*pt[2]+m[13];
     const w=m[3]*pt[0]+m[7]*pt[1]+m[11]*pt[2]+m[15];
     if(!(w>1e-6)) return null;
-    return [ (x/w*0.5+0.5)*this.canvas.clientWidth, (-y/w*0.5+0.5)*this.canvas.clientHeight, w ];
+    return [ (x/w*0.5+0.5)*this._cw, (-y/w*0.5+0.5)*this._ch, w ];
   }
   draw(){
     const gl=this.gl;
@@ -1148,41 +1187,34 @@ class Scene3D {
     this.lastMVP=mvp;
     gl.useProgram(this.prog);
     gl.uniformMatrix4fv(this.loc.mvp,false,mvp);
-    gl.bindVertexArray(this.vao);
-    const upload=(arr)=>{
-      let total=0; for(const v of arr) total+=v.length;
-      const f=new Float32Array(total);
-      let o=0; for(const v of arr){ f.set(v,o); o+=v.length; }
-      gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo);
-      gl.bufferData(gl.ARRAY_BUFFER,f,gl.DYNAMIC_DRAW);
-      return total/7;
-    };
-    if(this.lines.length){
-      const nv=upload(this.lines);
+    if(this._dirty) this._upload();
+    const m=this.mesh;
+    if(m.line.n){
+      gl.bindVertexArray(m.line.vao);
       gl.uniform1f(this.loc.ps,1);
       gl.uniform1i(this.loc.circle,0);
-      gl.drawArrays(gl.LINES,0,nv);
+      gl.drawArrays(gl.LINES,0,m.line.n);
     }
-    if(this.points.length){
-      const nv=upload(this.points);
+    if(m.point.n){
+      gl.bindVertexArray(m.point.vao);
       gl.uniform1f(this.loc.ps,13*(window.devicePixelRatio||1));
       gl.uniform1i(this.loc.circle,1);
-      gl.drawArrays(gl.POINTS,0,nv);
+      gl.drawArrays(gl.POINTS,0,m.point.n);
     }
     // 半透明面最后画且不写深度：不会遮挡球体/辅助线
-    if(this.tris.length){
+    if(m.tri.n){
       gl.depthMask(false);
-      const nv=upload(this.tris);
+      gl.bindVertexArray(m.tri.vao);
       gl.uniform1f(this.loc.ps,1);
       gl.uniform1i(this.loc.circle,0);
-      gl.drawArrays(gl.TRIANGLES,0,nv);
+      gl.drawArrays(gl.TRIANGLES,0,m.tri.n);
       gl.depthMask(true);
     }
     gl.bindVertexArray(null);
   }
 }
 
-// ================= 晶体几何（用于可视化与渲染配置） =================
+// ================= §4 晶体几何 / 3D 场景 =================
 const TAN30 = Math.tan(30*DEG);
 let crystalData = { planes:new Float32Array(80), areas:new Float32Array(20), faceCount:8, A:0, h2:0, zTop:0, zBot:0, aTop:0, aBot:0, S:0, isPyr:0 };
 function sourceAxis(s){
@@ -1237,43 +1269,52 @@ function buildCrystal(){
 }
 
 // 晶体网格（预览）
-function tempRGB(t){
-  const T=Math.max(1000,Math.min(40000,t))/100;
-  let r,g,b;
-  if(T<=66){ r=255; g=99.47*Math.log(T)-161.12; b=T<=19?0:138.52*Math.log(T-10)-305.04; }
-  else { r=329.7*Math.pow(T-60,-0.1332); g=288.12*Math.pow(T-60,-0.0755); b=255; }
-  return [Math.max(0,Math.min(1,r/255)), Math.max(0,Math.min(1,g/255)), Math.max(0,Math.min(1,b/255))];
+// 3D 视口上的文字标签。每帧调用，所以复用 DOM 节点，只改文字/位置。
+const AXIS_LABELS=[[[1,0,0],'+x','#ff6b5e'],[[0,1,0],'+y','#6bff8e'],[[0,0,1],'+z','#6bb5ff']];
+function labelSlot(box, pool, i, cls){
+  let el=pool[i];
+  if(!el){
+    el=document.createElement('div'); el.className=cls; pool[i]=el; box.appendChild(el);
+  }
+  return el;
 }
-
 function updateLabels(R){
   const box=$('labels'); if(!box) return;
-  box.innerHTML='';
-  {
-    const axLen=Math.max(30, R*0.55);
-    const LBL=[[[axLen,0,0],'+x','#ff6b5e'],[[0,axLen,0],'+y','#6bff8e'],[[0,0,Math.max(20,R*0.35)],'+z','#6bb5ff']];
-    for(const [p,txt,color] of LBL){
-      const q=view.project(p); if(!q) continue;
-      const el=document.createElement('div'); el.className='lbl axis';
-      el.textContent=txt; el.style.color=color; el.style.borderColor=color+'66';
-      el.style.left=q[0].toFixed(1)+'px'; el.style.top=q[1].toFixed(1)+'px';
-      box.appendChild(el);
+  const ax=box._axis || (box._axis=[]);
+  const srcEls=box._srcEls || (box._srcEls=[]);
+  const axLen=Math.max(30, R*0.55);
+  for(let i=0;i<AXIS_LABELS.length;i++){
+    const def=AXIS_LABELS[i], color=def[2];
+    const el=labelSlot(box, ax, i, 'lbl axis');
+    if(el.textContent!==def[1]){
+      el.textContent=def[1]; el.style.color=color; el.style.borderColor=color+'66';
     }
+    const k=def[0];
+    const p=[k[0]*axLen, k[1]*axLen, k[2]*Math.max(20,R*0.35)];
+    const q=view.project(p);
+    if(!q){ el.style.display='none'; continue; }
+    el.style.display='';
+    el.style.left=q[0].toFixed(1)+'px'; el.style.top=q[1].toFixed(1)+'px';
   }
-  state.sources.forEach((s,i)=>{
-    const p=[s.x,s.y,s.z];
-    const q2=srcSph({x:p[0],y:p[1],z:p[2]});
-    const d=q2.r, alt=q2.alt, az=q2.az;
-    const q=view.project(p); if(!q) return;
-    const el=document.createElement('div'); el.className='lbl'+(i===state.sel?' sel':'');
+  const srcs=state.sources;
+  for(let i=srcEls.length-1;i>=srcs.length;i--){ srcEls[i].remove(); srcEls.pop(); }
+  for(let i=0;i<srcs.length;i++){
+    const s=srcs[i];
+    const el=labelSlot(box, srcEls, i, 'lbl');
+    const q=view.project([s.x,s.y,s.z]);
+    if(!q){ el.style.display='none'; continue; }
+    el.style.display='';
     const short=s.name.replace(/^灯\s*/,'').split('·')[0].trim();
     if(i===state.sel){
-      el.innerHTML=`<b>${short}</b> · ${d.toFixed(0)}m · ${alt.toFixed(0)}° / ${az.toFixed(0)}° · 锥 ${(s.half||0).toFixed(0)}°`;
+      const sph=srcSph(s);
+      el.className='lbl sel';
+      el.innerHTML=`<b>${short}</b> · ${sph.r.toFixed(0)}m · ${sph.alt.toFixed(0)}° / ${sph.az.toFixed(0)}° · 锥 ${(s.half||0).toFixed(0)}°`;
     } else {
-      el.textContent=short;
+      if(el.className!=='lbl'){ el.className='lbl'; el.textContent=short; }
+      else if(el.textContent!==short) el.textContent=short;
     }
     el.style.left=q[0].toFixed(1)+'px'; el.style.top=q[1].toFixed(1)+'px';
-    box.appendChild(el);
-  });
+  }
 }
 
 const view = new Scene3D($('view3d'));
@@ -1297,6 +1338,7 @@ function groundTable(g){
     _gc.timer=setTimeout(()=>{
       try{ _gc.table=buildGround(g); }catch(e){ _gc.table=null; console.warn('buildGround', e); }
       _gc.builtSig=sig;
+      invalidateScene();
       if(_gc.onBuild) _gc.onBuild(_gc.table);
     }, 120);
   }
@@ -1314,7 +1356,19 @@ function heatRGB(t){
   const x=Math.min(2.999, t*3), i=x|0, f=x-i, a=S[i], b=S[i+1];
   return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f, a[2]+(b[2]-a[2])*f];
 }
-function buildScene(){
+// —— 3D 视图刷新：几何只在参数变化时重建，绘制每帧一次（视角拖动不需要重建） ——
+let _sceneDirty = true, _sceneR = 1;
+function invalidateScene(){ _sceneDirty = true; }
+function buildScene(){            // 立即重建并绘制（供各处事件处理调用）
+  rebuildSceneGeometry();
+  drawScene();
+}
+function drawScene(){
+  updateLabels(_sceneR);
+  view.draw();
+}
+function rebuildSceneGeometry(){
+  _sceneDirty = false;
   view.begin();
   const L=state.layer;
   const min=[L.x0,L.y0,L.z0], max=[L.x1,L.y1,L.z1];
@@ -1323,10 +1377,10 @@ function buildScene(){
   for(const s of state.sources) ext=Math.max(ext, Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
   const R = Math.max(2, ext);
   // 观察者眼睛位置（世界坐标）；场景里所有「到观察者」的连线都用它
-  const EYE=[+state.cam.x||0, +state.cam.y||0, (+state.cam.z||0)+1.6];
+  const EYE=[+state.cam.x||0, +state.cam.y||0, (+state.cam.z||0)+EYE_HEIGHT];
   const center=[(L.x0+L.x1)/2,(L.y0+L.y1)/2,(L.z0+L.z1)/2];
   view.fit(center, R);
-  updateLabels(R);
+  _sceneR = R;
   // 地面网格
   const gc=[0.16,0.24,0.32,1];
   const gExt=R*2, rawStep=gExt/5;
@@ -1431,7 +1485,7 @@ function buildScene(){
     // 视场中心方向的小圆盘
     {
       const gr=Math.max(0.5, R*0.01), M=20;
-      const Pc=[f[0]*Rv, f[1]*Rv, 1.6+f[2]*Rv];
+      const Pc=[f[0]*Rv, f[1]*Rv, EYE_HEIGHT+f[2]*Rv];
       for(let i=0;i<M;i++){
         const t0=i/M*Math.PI*2, t1=(i+1)/M*Math.PI*2;
         view.tri(Pc,
@@ -1441,7 +1495,6 @@ function buildScene(){
       }
     }
   }
-  view.draw();
 }
 
 function polyFromPlanes(planes, n){
@@ -1489,7 +1542,14 @@ function polyFromPlanes(planes, n){
   return {verts, faces};
 }
 
-function buildPreview(){
+let _previewDirty = true;
+function invalidatePreview(){ _previewDirty = true; }
+function buildPreview(){          // 立即重建并绘制
+  _previewDirty = false;
+  rebuildPreviewGeometry();
+  prev.draw();
+}
+function rebuildPreviewGeometry(){
   prev.begin();
   const d=crystalData;
   const {verts, faces}=polyFromPlanes(d.planes, d.faceCount);
@@ -1504,13 +1564,12 @@ function buildPreview(){
     for(let i=1;i<p.length-1;i++) prev.tri(p[0],p[i],p[i+1],c);
     for(let i=0;i<p.length;i++) prev.line(p[i],p[(i+1)%p.length],col);
   }
-  prev.draw();
 }
 
-// ================= GUI =================
+// ================= §5 GUI =================
 function fmt(v,d=1){ return (+v).toFixed(d); }
 // 观察者眼睛的世界坐标；光源面板/列表/标签显示的「距离·高度角·方位角」都以它为原点
-function eyePos(){ return {x:+state.cam.x||0, y:+state.cam.y||0, z:(+state.cam.z||0)+1.6}; }
+function eyePos(){ return {x:+state.cam.x||0, y:+state.cam.y||0, z:(+state.cam.z||0)+EYE_HEIGHT}; }
 function srcSph(o){
   const E=eyePos();
   const dx=o.x-E.x, dy=o.y-E.y, dz=(o.z===undefined?15:o.z)-E.z;
@@ -1541,6 +1600,27 @@ function numberField(parent, label, get, set, step=1){
   inp.addEventListener('change', ()=>{ set(parseFloat(inp.value)||0); });
   row.append(l,inp); parent.append(row);
   return inp;
+}
+
+// 一行「标签 + 控件」的通用架子，避免各处重复拼 DOM
+function rowWith(parent, label, ctrl){
+  const row=document.createElement('div'); row.className='row';
+  const l=document.createElement('label'); l.textContent=label;
+  row.append(l, ctrl); parent.append(row);
+  return ctrl;
+}
+function checkRow(parent, label, checked, onChange, title){
+  const inp=document.createElement('input'); inp.type='checkbox'; inp.checked=!!checked;
+  if(title) inp.title=title;
+  inp.addEventListener('change', ()=>onChange(inp.checked));
+  return rowWith(parent, label, inp);
+}
+function selectRow(parent, label, options, value, onChange){
+  const sel=document.createElement('select');
+  sel.innerHTML=options.map(([v,t])=>`<option value="${v}">${t}</option>`).join('');
+  sel.value=String(value);
+  sel.addEventListener('change', ()=>onChange(sel.value));
+  return rowWith(parent, label, sel);
 }
 
 function renderSourceList(){
@@ -1790,11 +1870,7 @@ function renderLayerEditor(){
 function renderGroundEditor(){
   const box=$('groundEditor'); box.innerHTML='';
   const g=state.ground;
-  const row=document.createElement('div'); row.className='row';
-  const l=document.createElement('label'); l.textContent='启用雪面反射光';
-  const en=document.createElement('input'); en.type='checkbox'; en.checked=g.on!==false;
-  en.addEventListener('change',()=>{ g.on=en.checked; renderGroundEditor(); });
-  row.append(l,en); box.append(row);
+  checkRow(box, '启用雪面反射光', g.on!==false, v=>{ g.on=v; renderGroundEditor(); });
   slider(box,'反照率','alb',0,1,0.01,g,()=>{}, v=>(+v).toFixed(2));
   numberField(box,'地面 X 最小（m）', ()=>(g.x0??-500), v=>{ g.x0=v; }, 50);
   numberField(box,'地面 X 最大（m）', ()=>(g.x1??500), v=>{ g.x1=v; }, 50);
@@ -1803,16 +1879,9 @@ function renderGroundEditor(){
   slider(box,'光线占比','prob',0.02,0.5,0.01,g,()=>{}, v=>Math.round(100*v)+'%');
   slider(box,'四叉树深度','depth',1,7,1,g,()=>{}, v=>'L'+Math.round(+v));
   slider(box,'格点预算','cap',512,8192,512,g,()=>{}, v=>Math.round(+v)+' 格');
-  const row4=document.createElement('div'); row4.className='row';
-  const l4=document.createElement('label'); l4.textContent='误差除掉本格均值';
-  const ch4=document.createElement('input'); ch4.type='checkbox'; ch4.checked=g.relErr!==false;
-  ch4.addEventListener('change',()=>{ g.relErr=ch4.checked; renderGroundEditor(); });
-  row4.append(l4,ch4); box.append(row4);
-  const row3=document.createElement('div'); row3.className='row';
-  const l3=document.createElement('label'); l3.textContent='在 3D 视图显示格点';
-  const ch3=document.createElement('input'); ch3.type='checkbox'; ch3.checked=!!g.show3d;
-  ch3.addEventListener('change',()=>{ g.show3d=ch3.checked; });
-  row3.append(l3,ch3); box.append(row3);
+  checkRow(box, '误差除掉本格均值', g.relErr!==false,
+    v=>{ g.relErr=v; renderGroundEditor(); }, '勾选=按本格均值归一；不勾=按全场均值归一');
+  checkRow(box, '在 3D 视图显示格点', !!g.show3d, v=>{ g.show3d=v; invalidateScene(); });
   const info=document.createElement('div'); info.className='hint';
   let lmaxEl=null;
   const statText=(t)=>'反射通量 '+t.flux.toFixed(0)
@@ -1855,18 +1924,13 @@ function renderCamEditor(){
   slider(box,'视线高度','alt',-20,90,0.5,c,()=>{}, v=>fmt(v,1)+'°');
   slider(box,'视线方位','az',-180,180,1,c,()=>{}, v=>fmt(v,1)+'°');
   slider(box,'视场角','fov',30,180,1,c,()=>{}, v=>fmt(v,0)+'°');
-  const row=document.createElement('div'); row.className='row';
-  const l=document.createElement('label'); l.textContent='投影';
-  const sel=document.createElement('select');
-  sel.innerHTML='<option value="0">等积鱼眼</option><option value="1">等距鱼眼</option><option value="2">直线</option>';
-  sel.value=String(c.lens);
-  sel.addEventListener('change', ()=>{ c.lens=parseInt(sel.value); });
-  row.append(l,sel); box.append(row);
+  selectRow(box, '投影', [['0','等积鱼眼'],['1','等距鱼眼'],['2','直线']], c.lens,
+    v=>{ c.lens=parseInt(v); });
   const btn=document.createElement('button'); btn.textContent='看向选中光源'; btn.style.marginTop='8px'; btn.style.width='100%';
   btn.addEventListener('click', ()=>{
     const s=state.sources[state.sel]; if(!s) return;
     // 相对观察者（眼睛）的方向
-    const ex=+state.cam.x||0, ey=+state.cam.y||0, ez=(+state.cam.z||0)+1.6;
+    const ex=+state.cam.x||0, ey=+state.cam.y||0, ez=(+state.cam.z||0)+EYE_HEIGHT;
     const dx=s.x-ex, dy=s.y-ey, dz=(s.z===undefined?15:s.z)-ez;
     const d=Math.hypot(dx,dy);
     state.cam.alt=Math.atan2(dz, Math.max(1e-6,d))/DEG;
@@ -1878,9 +1942,12 @@ function renderCamEditor(){
 
 let renderBtn=null;
 let renderedSig=null, staleShown=false;
+// 影响出图的参数指纹：用于提示「参数已修改，需要重新渲染」
 function sceneSig(){
-  return JSON.stringify({c:state.crystals, s:state.sources.map(x=>({x:x.x,y:x.y,z:x.z,t:x.temp,i:x.intensity,h:x.half,u:x.tilt,a:x.az,r:x.radius,p:x.points,on:x.on})),
-    l:state.layer, cam:state.cam, rays:state.render.rays});
+  return JSON.stringify({
+    c:state.crystals,
+    s:state.sources.map(x=>({x:x.x,y:x.y,z:x.z,t:x.temp,i:x.intensity,h:x.half,u:x.tilt,a:x.az,r:x.radius,p:x.points,on:x.on,spec:x.spec,tint:x.tint})),
+    l:state.layer, cam:state.cam, rays:state.render.rays, bounces:state.bounces, g:state.ground});
 }
 function setRenderBtn(on){
   if(!renderBtn) return;
@@ -1899,30 +1966,20 @@ function renderRenderEditor(){
     v=>{ const n=Math.pow(10,v); return n>=1e6?(n/1e6).toFixed(1)+'M':(n>=1e3?(n/1e3).toFixed(0)+'k':Math.round(n)); });
   slider(box,'中值滤波窗口（像素半径）','mwin',1,4,1,r,()=>{},v=>Math.round(+v||1)+' px');
   slider(box,'冰晶内反射次数','bounces',1,5,1,state,()=>{},v=>Math.round(+v)+' 次（出口 '+(Math.round(+v)+1)+' 个）');
-  const row=document.createElement('div'); row.className='row';
-  const l=document.createElement('label'); l.textContent='分辨率';
-  const sel=document.createElement('select');
-  sel.innerHTML='<option>256</option><option>384</option><option selected>512</option><option>768</option><option>1024</option><option>1152</option><option>1280</option><option>1536</option><option>1792</option><option>2048</option>';
-  sel.value=String(state.cam.res);
-  sel.addEventListener('change', ()=>{ state.cam.res=parseInt(sel.value); });
-  row.append(l,sel); box.append(row);
+  selectRow(box, '分辨率', [256,384,512,768,1024,1152,1280,1536,1792,2048].map(n=>[n,String(n)]),
+    state.cam.res, v=>{ state.cam.res=parseInt(v); });
   const dumpBtn=document.createElement('button'); dumpBtn.textContent='导出浮点数据（dump.json + dump.f32）';
   dumpBtn.style.marginTop='6px';
   dumpBtn.addEventListener('click', ()=>exportDump());
   box.append(dumpBtn);
-  const modeRow=document.createElement('div'); modeRow.className='row';
-  const ml=document.createElement('label'); ml.textContent='渲染器';
-  const ms=document.createElement('select');
   if(DEV.gpu){
-    ms.innerHTML='<option value="gpu">GPU (WebGL2)</option><option value="cpu">CPU (Worker)</option>';
-    ms.value=state.render.mode||'gpu';
+    const ms=selectRow(box, '渲染器', [['gpu','GPU (WebGL2)'],['cpu','CPU (Worker)']], state.render.mode||'gpu',
+      v=>{ state.render.mode=v; });
     state.render.mode=ms.value;
-    ms.addEventListener('change',()=>{ state.render.mode=ms.value; });
   } else {
-    ms.innerHTML='<option value="cpu">CPU (Worker)</option>';
-    ms.value='cpu'; state.render.mode='cpu'; ms.disabled=true;
+    const ms=selectRow(box, '渲染器', [['cpu','CPU (Worker)']], 'cpu', ()=>{});
+    state.render.mode='cpu'; ms.disabled=true;
   }
-  modeRow.append(ml,ms); box.append(modeRow);
   if(!DEV.gpu){
     const hint=document.createElement('div'); hint.className='hint';
     hint.textContent='未检测到可用的 GPU（'+DEV.gpuReason+'），仅提供 CPU 渲染。';
@@ -1955,7 +2012,7 @@ function renderRenderEditor(){
   box.append(save);
 }
 
-// ================= 渲染控制 =================
+// ================= §6 渲染控制 =================
 let worker=null, running=false, imgCtx=null;
 function ensureWorker(){
   if(worker) return;
@@ -1972,12 +2029,13 @@ function ensureWorker(){
       return;
     }
     if(m.type==='done'){ if(state.gchk && state.gchk.phase==='cpu'){ worker.postMessage({type:'dump'}); }
+      renderedSig=sceneSig(); staleShown=false;
       if(state.autoDump) setTimeout(exportDump, 300); $('pbar').style.width='100%'; $('stat').textContent='完成 · 共 '+(m.rays/1e6).toFixed(2)+'M 光线'; setRenderBtn(false); }
     if(m.type==='frame'){
       state.lastFloat={w:m.w,h:m.h,rays:m.rays,ev:m.ev,mode:'cpu',flipY:false};
       if(!imgCtx) return;
       imgCtx.putImageData(new ImageData(new Uint8ClampedArray(m.buf), m.w, m.h),0,0);
-      resultCanvas='viewimg';
+      if(resultCanvas!=='viewimg' || $('viewimg').style.display==='none') showResultCanvas('viewimg');
       const frac=Math.min(1, m.rays/Math.max(1,state.render.rays));
       $('pbar').style.width=(frac*100).toFixed(1)+'%';
       $('stat').textContent = `采样 ${(m.rays/1e6).toFixed(2)}M / ${(state.render.rays/1e6).toFixed(1)}M 光线`;
@@ -2014,7 +2072,9 @@ function buildZenLut(meanDeg, stdDeg){
   const out={theta,cdf}; _zenLutCache.set(key,out); return out;
 }
 
+let _bandColors=null;
 function bandColors(){
+  if(_bandColors) return _bandColors;
   // Wyman 的 CIE 1931 拟合，9 波段 -> 线性 sRGB，按 Y 归一化（与平行光版本一致）
   const g=(x,mu,s1,s2)=>{ const t=(x-mu)/(x<mu?s1:s2); return Math.exp(-0.5*t*t); };
   const cie=(lam)=>[
@@ -2031,16 +2091,7 @@ function bandColors(){
     raw.push([r,gg,bb]); sy+=Y;
   }
   const k=1/sy;
-  return raw.map(c=>[c[0]*k, c[1]*k, c[2]*k]);
-}
-
-function spectrumColor(temp){
-  const T=Math.max(1000,Math.min(40000,temp))/100;
-  let r,g,b;
-  if(T<=66){ r=255; g=99.47*Math.log(T)-161.12; b=T<=19?0:138.52*Math.log(T-10)-305.04; }
-  else { r=329.7*Math.pow(T-60,-0.1332); g=288.12*Math.pow(T-60,-0.0755); b=255; }
-  const c=v=>Math.max(0,Math.min(255,Math.round(v)));
-  return `rgb(${c(r)},${c(g)},${c(b)})`;
+  return (_bandColors=raw.map(c=>[c[0]*k, c[1]*k, c[2]*k]));
 }
 
 function spectrumWeights(temp){
@@ -2074,7 +2125,10 @@ function sourceColor(src){
   return [Math.min(1,c[0]*t[0]), Math.min(1,c[1]*t[1]), Math.min(1,c[2]*t[2])];
 }
 
+const _specCumCache=new Map();     // 色温 -> 累计光谱权重（纯函数，可安全复用）
 function spectrumCum(temp){
+  const key=temp;
+  const hit=_specCumCache.get(key); if(hit) return hit;
   const w=[]; let sum=0;
   for(let i=0;i<9;i++){
     const lam=400+i*(300/8);
@@ -2082,7 +2136,9 @@ function spectrumCum(temp){
     const B=1/Math.pow(lam/1000,5)/(Math.exp(x)-1);
     w.push(B); sum+=B;
   }
-  let acc=0; return w.map(v=>{ acc+=v/sum; return acc; });
+  let acc=0; const out=w.map(v=>{ acc+=v/sum; return acc; });
+  _specCumCache.set(key,out);
+  return out;
 }
 
 function workerConfig(){
@@ -2142,10 +2198,10 @@ function workerConfig(){
   };
 }
 // ---- CPU/GPU 一致性校验（?gpucheck=1）----
-function gchkStats(acc, W, H, flip){
+function gchkStats(acc, W, H, flip, ch=4){
   let sum=0, n=0; const vals=[];
   for(let y=0;y<H;y++) for(let x=0;x<W;x++){
-    const i=((flip?(H-1-y):y)*W+x)*4;
+    const i=((flip?(H-1-y):y)*W+x)*ch;
     const v=acc[i]+acc[i+1]+acc[i+2];
     sum+=v; if(v>0){ n++; vals.push(v); }
   }
@@ -2153,7 +2209,7 @@ function gchkStats(acc, W, H, flip){
 }
 function gchkCpu(m){
   const W=m.w, H=m.h, b=new Float32Array(m.buf);
-  const A=state.gchk.gpu, B=gchkStats(b,W,H,false);
+  const A=state.gchk.gpu, B=gchkStats(b,W,H,false,3);   // CPU dump 是 RGB 三通道
   B.vals.sort((p,q)=>p-q);
   const q=(v,t)=>v[Math.min(v.length-1,Math.floor(v.length*t))]||0;
   A.vals.sort((p,q2)=>p-q2);
@@ -2197,9 +2253,9 @@ function bindLookDrag(cv){
     lookDrag.x=e.clientX; lookDrag.y=e.clientY;
     if(Math.abs(dx)+Math.abs(dy) > 0) lookDrag.moved=true;
     const c=state.cam;
-    c.az  = Math.max(-180, Math.min(180, (+c.az||0)  + dx*0.25));   // 拖右→方位角增大
-    c.alt = Math.max(-20,  Math.min(90,  (+c.alt||0) + dy*0.25));
-    if(!lookTimer) lookTimer=setTimeout(()=>{ lookTimer=0; restartLookRender(); }, 200);
+    c.az  = Math.max(-180, Math.min(180, (+c.az||0)  + dx*LOOK_DRAG_DEG_PER_PX));   // 拖右→方位角增大
+    c.alt = Math.max(-20,  Math.min(90,  (+c.alt||0) + dy*LOOK_DRAG_DEG_PER_PX));
+    if(!lookTimer) lookTimer=setTimeout(()=>{ lookTimer=0; restartLookRender(); }, LOOK_DRAG_RESTART_MS);
   });
 }
 function startRender(){
@@ -2231,6 +2287,7 @@ function switchTab(img){
     $('viewimg').style.display='none';
   }
   $('view3d').style.display = img?'none':'block';
+  $('labels').style.display = img?'none':'block';
   $('tab3d').classList.toggle('on',!img);
   $('tabImg').classList.toggle('on',img);
   if(img && !imgCtx){
@@ -2242,7 +2299,7 @@ $('tab3d').addEventListener('click',()=>switchTab(false));
 $('tabImg').addEventListener('click',()=>switchTab(true));
 
 
-// ================= GPU 渲染器（WebGL2） =================
+// ================= §7 GPU 渲染器（WebGL2） =================
 let gpuR = null;
 const S0_HASH = `
 vec3 sampleS0(uint seed, uint ray){
@@ -2956,6 +3013,40 @@ function startUnitJob(){
   const cdf=new Float32Array(src.wcum);
   gl.uniform1fv(tl.uCdf, cdf);
   j.cdf=cdf;
+  j.nPt=(src.lamp_r>0)?Math.max(1,Math.min(16,src.lamp_k||1)):1;
+  applySplatUnit(j, src);
+}
+
+// 每个「光源 × 冰晶」单元内不变的 splat uniform：只在这里设一次，避免每批次重复
+function applySplatUnit(j, src){
+  const gl=j.gl, sl=j.sl, cfg=j.cfg;
+  gl.useProgram(gpuR.splatProg);
+  gl.uniform1i(sl.uLens, j.cam.lens);
+  gl.uniform1i(sl.uConeOn, src.cone_on?1:0);
+  gl.uniform1f(sl.uLampD, src.lamp_d); gl.uniform1f(sl.uLampH, src.lamp_h);
+  gl.uniform1f(sl.uAz, src.az); gl.uniform1f(sl.uExt, cfg.ext||0);
+  gl.uniform1f(sl.uConeCos, src.cone_cos);
+  gl.uniform3f(sl.uConeAx, src.cone_ax[0], src.cone_ax[1], src.cone_ax[2]);
+  gl.uniform3f(sl.uBoxMin, cfg.boxMin[0], cfg.boxMin[1], cfg.boxMin[2]);
+  gl.uniform3f(sl.uBoxMax, cfg.boxMax[0], cfg.boxMax[1], cfg.boxMax[2]);
+  gl.uniform1f(sl.uCamAlt, j.cam.alt); gl.uniform1f(sl.uCamAz, j.cam.az);
+  gl.uniform1f(sl.uFov, j.cam.fov);
+  gl.uniform1f(sl.uCosMax, j.cam.cosMax);
+  gl.uniform1f(sl.uOneMinusCosMax, j.cam.oneMinus);
+  gl.uniform1f(sl.uTanMax, j.cam.tanMax);
+  const bandCol=new Float32Array(27);
+  for(let i=0;i<9;i++){ bandCol[i*3]=cfg.bandR[i]; bandCol[i*3+1]=cfg.bandG[i]; bandCol[i*3+2]=cfg.bandB[i]; }
+  gl.uniform3fv(sl.uBandColor, bandCol);
+  gl.uniform1fv(sl.uCdf, j.cdf);
+  gl.uniform1f(sl.uIntensity, src.intensity||1);
+  gl.uniform1f(sl.uJeps, cfg.jeps===undefined?1e-4:cfg.jeps);
+  gl.uniform1f(sl.uLensBlur, cfg.lensBlur||0);
+  const tint=src.tint||[1,1,1];
+  gl.uniform3f(sl.uTint, tint[0], tint[1], tint[2]);
+  gl.uniform1f(sl.uLampR, src.lamp_r||0);
+  gl.uniform1i(sl.uLampK, src.lamp_k||1);
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, cfg.ground?gndTex:null);
+  gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, cfg.ground?gndSpecTex:null);
 }
 
 function gpuStep(){
@@ -2996,34 +3087,8 @@ function gpuBatch(){
   gl.useProgram(gpuR.splatProg);
   gl.uniform1ui(sl.uSeed, (j.seedBase + j.traced)>>>0);
   gl.uniform1i(sl.uK, K);
-  gl.uniform1i(sl.uLens, j.cam.lens);
-  gl.uniform1i(sl.uConeOn, src.cone_on?1:0);
-  gl.uniform1f(sl.uLampD, src.lamp_d); gl.uniform1f(sl.uLampH, src.lamp_h);
-  gl.uniform1f(sl.uAz, src.az); gl.uniform1f(sl.uExt, j.cfg.ext||0);
-  gl.uniform1f(sl.uConeCos, src.cone_cos);
-  gl.uniform3f(sl.uConeAx, src.cone_ax[0], src.cone_ax[1], src.cone_ax[2]);
-  gl.uniform3f(sl.uBoxMin, j.cfg.boxMin[0], j.cfg.boxMin[1], j.cfg.boxMin[2]);
-  gl.uniform3f(sl.uBoxMax, j.cfg.boxMax[0], j.cfg.boxMax[1], j.cfg.boxMax[2]);
-  gl.uniform1f(sl.uCamAlt, j.cam.alt); gl.uniform1f(sl.uCamAz, j.cam.az);
-  gl.uniform1f(sl.uFov, j.cam.fov);
-  gl.uniform1f(sl.uCosMax, j.cam.cosMax);
-  gl.uniform1f(sl.uOneMinusCosMax, j.cam.oneMinus);
-  gl.uniform1f(sl.uTanMax, j.cam.tanMax);
-  const bandCol=new Float32Array(27);
-  for(let i=0;i<9;i++){ bandCol[i*3]=j.cfg.bandR[i]; bandCol[i*3+1]=j.cfg.bandG[i]; bandCol[i*3+2]=j.cfg.bandB[i]; }
-  gl.uniform3fv(sl.uBandColor, bandCol);
-  gl.uniform1fv(sl.uCdf, j.cdf);
-  gl.uniform1f(sl.uIntensity, src.intensity||1);
-  gl.uniform1f(sl.uJeps, j.cfg.jeps===undefined?1e-4:j.cfg.jeps);
-  gl.uniform1f(sl.uLensBlur, j.cfg.lensBlur||0);
-
-  { const tt=src.tint||[1,1,1]; gl.uniform3f(sl.uTint, tt[0], tt[1], tt[2]); }
-  gl.uniform1f(sl.uLampR, src.lamp_r||0);
-  gl.uniform1i(sl.uLampK, src.lamp_k||1);
-  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, j.cfg.ground?gndTex:null);
-  gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, j.cfg.ground?gndSpecTex:null);
   gl.bindVertexArray(gpuR.splatVAO);
-  const nPt=(src.lamp_r>0)?Math.max(1,Math.min(16,src.lamp_k||1)):1;
+  const nPt=j.nPt;
   for(let pt=0;pt<nPt;pt++){
     gl.uniform1i(sl.uLampPt, pt);
     gl.uniform1i(sl.uRoot, 0); gl.drawArrays(gl.POINTS, 0, n*K);
@@ -3057,59 +3122,6 @@ function gpuBatch(){
   }
   return true;
 }
-function gpuShow(j){
-  const gl=j.gl, ol=gpuR.ol;
-  // 48² 探针估 EV
-  const RW=Math.min(j.res,48), RH=RW;
-  const x0=((j.res-RW)/2)|0, y0=((j.res-RH)/2)|0;
-  gl.bindFramebuffer(gl.FRAMEBUFFER, gpuR.getFbo());
-  const ps=new Float32Array(RW*RH*4);
-  gl.readPixels(x0,y0,RW,RH,gl.RGBA,gl.FLOAT,ps);
-  const sc=1/Math.max(j.traced,1);
-  const vals=[];
-  for(let i=0;i<RW*RH;i++) vals.push((ps[i*4]+ps[i*4+1]+ps[i*4+2])*sc);
-  vals.sort((a,b)=>a-b);
-  const p=vals[Math.min(vals.length-1,(vals.length*0.99)|0)]||1e-12;
-  const ev=Math.max(-12,Math.min(40,Math.log2(1.5/Math.max(p,1e-12))));
-  // tonemap 到 WebGL 画布
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.viewport(0,0,j.res,j.res);
-  gl.disable(gl.BLEND);
-  const medN=(state.render.mwin>0)?Math.max(1,Math.min(3,Math.round(state.render.mwin))):0;
-  let medSrc=gpuR.getAccum();
-  if(medN){
-    gpuR.ensureMed(j.res,j.res);
-    gl.useProgram(gpuR.medProg);
-    gl.uniform1i(gpuR.ml.uSrc,0); gl.uniform1i(gpuR.ml.uK,1);
-    gl.bindVertexArray(gpuR.toneVAO);
-    for(let pass=0;pass<medN;pass++){
-      const dst=pass%2===0 ? gpuR.getMedFbo() : gpuR.getMedFbo2();
-      gl.bindFramebuffer(gl.FRAMEBUFFER,dst);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, medSrc);
-      gl.drawArrays(gl.TRIANGLES,0,3);
-      medSrc = pass%2===0 ? gpuR.getMed() : gpuR.getMed2();
-    }
-    gl.bindVertexArray(null);
-  }
-  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-  gl.useProgram(gpuR.toneProg);
-  gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, medSrc);
-  gl.uniform1i(ol.uAccum,0);
-  gl.uniform1f(ol.uScale, 1/Math.max(j.traced,1));
-  gl.uniform1f(ol.uExposure, ev);
-  gl.bindVertexArray(gpuR.toneVAO);
-  gl.drawArrays(gl.TRIANGLES,0,3);
-  gl.bindVertexArray(null);
-  $('viewgpu').style.display='block';
-  $('viewimg').style.display='none';
-  // 恢复渲染状态
-  gl.bindFramebuffer(gl.FRAMEBUFFER, gpuR.getFbo());
-  gl.viewport(0,0,j.res,j.res);
-  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
-  j.lastEv=ev;
-}
-
 let gpuTiming={trace:0,splat:0,pending:[],curQ:null,curWhich:'t'};
 function gpuTimerStart(which){
   const gl=gpuR&&gpuR.gl, ext=gpuR&&gpuR.timerExt;
@@ -3151,31 +3163,78 @@ function evFromBuffer(raw, n, rays, target){
   return Math.max(-8, Math.min(32, Math.log2(target*Math.max(rays,1)/Math.max(p,1e-12))));
 }
 
+// 累积缓冲 → RGBA32F 读回
+function gpuReadPixels(gl, fbo, w, h){
+  const raw=new Float32Array(w*h*4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.readPixels(0,0,w,h,gl.RGBA,gl.FLOAT,raw);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  return raw;
+}
+// 中值滤波链：medN 遍 3×3 中值（乒乓两张纹理），返回最终结果所在的纹理/FBO
+function gpuMedianChain(gl, res, medN){
+  let out={tex:gpuR.getAccum(), fbo:gpuR.getFbo()};
+  if(!medN) return out;
+  gpuR.ensureMed(res,res);
+  gl.useProgram(gpuR.medProg);
+  gl.uniform1i(gpuR.ml.uSrc,0); gl.uniform1i(gpuR.ml.uK,1);
+  gl.bindVertexArray(gpuR.toneVAO);
+  for(let pass=0;pass<medN;pass++){
+    const dst=pass%2===0 ? gpuR.getMedFbo() : gpuR.getMedFbo2();
+    gl.bindFramebuffer(gl.FRAMEBUFFER,dst);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, out.tex);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    out={ tex:pass%2===0 ? gpuR.getMed() : gpuR.getMed2(), fbo:dst };
+  }
+  gl.bindVertexArray(null);
+  return out;
+}
+// 色调映射到默认帧缓冲（屏幕）
+function gpuToneToScreen(gl, res, tex, ev, scale){
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.viewport(0,0,res,res);
+  gl.disable(gl.BLEND);
+  gl.useProgram(gpuR.toneProg);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.uniform1i(gpuR.ol.uAccum,0);
+  gl.uniform1f(gpuR.ol.uScale, scale);
+  gl.uniform1f(gpuR.ol.uExposure, ev);
+  gl.bindVertexArray(gpuR.toneVAO);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.bindVertexArray(null);
+}
+// 读回的浮点缓冲 → 8 位 2D 画布（呈现兜底，也是「保存 PNG」的来源）
+function blitAccumToCanvas(raw, res, ev, scale){
+  const c2=$('viewimg'); c2.width=res; c2.height=res;
+  const ctx2=c2.getContext('2d');
+  const img=ctx2.createImageData(res,res);
+  for(let yy=0;yy<res;yy++){
+    for(let xx=0;xx<res;xx++){
+      const i0=((res-1-yy)*res+xx)*4, o=(yy*res+xx)*4;
+      let r=raw[i0]*scale,g=raw[i0+1]*scale,b=raw[i0+2]*scale;
+      r=r/(1+r); g=g/(1+g); b=b/(1+b);
+      img.data[o]=255*Math.pow(r,1/2.2); img.data[o+1]=255*Math.pow(g,1/2.2); img.data[o+2]=255*Math.pow(b,1/2.2); img.data[o+3]=255;
+    }
+  }
+  ctx2.putImageData(img,0,0);
+  showResultCanvas('viewimg');
+}
+
+// 出图后把结果挂到「渲染结果」页；用户已经切回 3D 页时不打断
+function showResultCanvas(which){
+  resultCanvas=which;
+  if($('tabImg').classList.contains('on')) switchTab(true);
+}
+
 function gpuPresent(j){
   const gl=j.gl;
   try{
-    const raw=new Float32Array(j.res*j.res*4);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, gpuR.getFbo());
-    gl.readPixels(0,0,j.res,j.res,gl.RGBA,gl.FLOAT,raw);
-    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    const raw=gpuReadPixels(gl, gpuR.getFbo(), j.res, j.res);
     // 全图自动曝光（99.5 分位 → 0.85）
     const ev=evFromBuffer(raw, j.res*j.res, j.traced, 0.85);
-    const c2=$('viewimg'); c2.width=j.res; c2.height=j.res;
-    const ctx2=c2.getContext('2d');
-    const img=ctx2.createImageData(j.res,j.res);
-    const s2=Math.pow(2,ev)/Math.max(j.traced,1);
-    for(let yy=0;yy<j.res;yy++){
-      for(let xx=0;xx<j.res;xx++){
-        const i0=((j.res-1-yy)*j.res+xx)*4, o=(yy*j.res+xx)*4;
-        let r=raw[i0]*s2,g=raw[i0+1]*s2,b=raw[i0+2]*s2;
-        r=r/(1+r); g=g/(1+g); b=b/(1+b);
-        img.data[o]=255*Math.pow(r,1/2.2); img.data[o+1]=255*Math.pow(g,1/2.2); img.data[o+2]=255*Math.pow(b,1/2.2); img.data[o+3]=255;
-      }
-    }
-    ctx2.putImageData(img,0,0);
+    blitAccumToCanvas(raw, j.res, ev, Math.pow(2,ev)/Math.max(j.traced,1));
     if(state.autoDump) setTimeout(exportDump, 300);
-    $('viewgpu').style.display='none';
-    $('viewimg').style.display='block';
     let mx=0; for(let i=0;i<raw.length;i+=4){ const v=raw[i]+raw[i+1]+raw[i+2]; if(v>mx) mx=v; }
     const tInfo=(gpuTiming.trace+gpuTiming.splat>0)
       ? ' · trace '+gpuTiming.trace.toFixed(0)+'ms / splat '+gpuTiming.splat.toFixed(0)+'ms' : '';
@@ -3218,47 +3277,56 @@ function exportDump(){
     worker.postMessage({type:'dump'});
   }
 }
-function meridianMedian(buf, W, H, ch){
-  const K=Math.max(1,Math.round(MED_WIN*180/Math.PI*4))||1;  // 窗口半径（像素）
-  const src=Float32Array.from(buf), nc=Math.min(ch,3);
-  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
-    const vs=[[],[],[]];
-    for(let dy=-K;dy<=K;dy++) for(let dx=-K;dx<=K;dx++){
-      const px=x+dx, py=y+dy; if(px<0||py<0||px>=W||py>=H) continue;
-      const i=(py*W+px)*ch;
-      for(let c=0;c<nc;c++) vs[c].push(src[i+c]);
-    }
-    const o=(y*W+x)*ch;
-    const nvs=vs[0].length; let nz=0;
-    for(let t=0;t<nvs;t++) if(vs[0][t]+vs[1][t]+vs[2][t]>0) nz++;
-    if(nz>=4) for(let c=0;c<nc;c++){ vs[c].sort((p,q)=>p-q); const med=vs[c][vs[c].length>>1]; if(buf[o+c]>med) buf[o+c]=med; }
-  }
-}
-// ---- 雪面漫散反射：地面辐亮度表（环形极坐标，几何级数分格）----
-// 每格：E=Σ I·cosθ/d²·e^(−ext·d)，L=alb/π·E；采样概率 ∝ L·面积（按通量重要性采样）。
-// 这样每个地面样本代表相等的反射功率，逐样本权重 = S/prob（S=∫L dA），与点位置无关。
-function buildGround(g){
-  // 地面辐射亮度表：四叉树自适应细分（按亮度梯度），叶子 = 采样格
-  const alb=(g.alb===undefined?0.9:g.alb), R=Math.max(20,g.R||500);
-  const prob=Math.max(0.002,Math.min(0.5,g.prob===undefined?0.15:g.prob));
-  const depth=Math.max(1,Math.min(7,Math.round(g.depth===undefined?4:g.depth)));
-  const ext=state.layer.ext||0, CAP=Math.max(64,Math.min(65536,g.cap||4096));   // 叶子预算（可由前端指定）
-  const ex=+state.cam.x||0, ey=+state.cam.y||0, ez=+state.cam.z||0;   // 观察者位置
-  const srcList=(state.sources||[]).filter(s=>s.on!==false);
-  const wsrc=srcList.map(s=>specCum(sourceWeights(s)));
-  const cosHalf=srcList.map(s=>Math.cos(Math.min((s.half===undefined?180:s.half),90)*DEG));
+// ================= §8 地面辐亮度表（四叉树） =================
+// 雪面漫散反射：每格 E=Σ I·cosθ/d²·e^(−ext·d)，L=alb/π·E
+// 每格：E = Σ I·cosθ/d²·e^(−ext·d)，L = alb/π·E。
+// 叶子由四叉树按亮度曲率自适应细分；采样概率 ∝ L·面积/r²（通量重要性采样），
+// 逐样本等权重 ⇒ 逐样本强度 = Q/(prob·nS)，与格点位置无关。
+
+// 场景相关的常量：反照率、域、光源列表、观察者位置
+function groundContext(g){
+  const Rr=(g.R===undefined?500:g.R);
+  const ctx={
+    alb:(g.alb===undefined?0.9:g.alb),
+    R:Rr,
+    prob:Math.max(0.002,Math.min(0.5,g.prob===undefined?0.15:g.prob)),
+    depth:Math.max(1,Math.min(7,Math.round(g.depth===undefined?4:g.depth))),
+    cap:Math.max(64,Math.min(65536,g.cap||4096)),          // 叶子预算（可由前端指定）
+    ext:state.layer.ext||0,
+    ex:+state.cam.x||0, ey:+state.cam.y||0, ez:+state.cam.z||0,   // 观察者位置
+    srcList:(state.sources||[]).filter(s=>s.on!==false),
+    // 地面域：绝对 x/y 范围（缺省用 ±R 的方形）
+    X0:(g.x0===undefined?-Rr:+g.x0), X1:(g.x1===undefined?Rr:+g.x1),
+    Y0:(g.y0===undefined?-Rr:+g.y0), Y1:(g.y1===undefined?Rr:+g.y1),
+    relErr:g.relErr!==false,
+    THETA:0.05,
+  };
+  ctx.wsrc=ctx.srcList.map(s=>specCum(sourceWeights(s)));
+  ctx.cosHalf=ctx.srcList.map(s=>Math.cos(Math.min((s.half===undefined?180:s.half),90)*DEG));
   let powEmit=0, powDown=0;
-  for(const s of srcList){
+  for(const s of ctx.srcList){
     const half=(s.half===undefined?180:s.half), I=(s.intensity||1);
     powEmit += I*2*Math.PI*(1-Math.cos(half*DEG));
     powDown += I*2*Math.PI*(1-Math.cos(Math.min(half,90)*DEG));
   }
-  // ---- 地面域：绝对 x/y 范围（缺省用 ±R 的方形）----
-  const Rr=(g.R===undefined?500:g.R);
-  const X0=(g.x0===undefined?-Rr:+g.x0), X1=(g.x1===undefined?Rr:+g.x1);
-  const Y0=(g.y0===undefined?-Rr:+g.y0), Y1=(g.y1===undefined?Rr:+g.y1);
-  // 照度 E(x,y)：世界坐标
-  const Ev=(x,y)=>{
+  ctx.powEmit=powEmit; ctx.powDown=powDown;
+  ctx.Ev=groundIrradiance(ctx);
+  ctx.rims=groundRims(ctx.srcList);
+  // 误差归一化基准：按全场均值时用 16×16 网格估一次
+  ctx.Lbar=0;
+  if(!ctx.relErr){
+    const M=16, gsx=(ctx.X1-ctx.X0)/M, gsy=(ctx.Y1-ctx.Y0)/M;
+    let sum=0;
+    for(let i=0;i<M;i++) for(let j=0;j<M;j++) sum += ctx.Ev(ctx.X0+(j+0.5)*gsx, ctx.Y0+(i+0.5)*gsy);
+    ctx.Lbar=(sum/(M*M))*ctx.alb/Math.PI;
+  }
+  return ctx;
+}
+
+// 水平面照度 E(x,y)：世界坐标
+function groundIrradiance(ctx){
+  const {srcList,cosHalf,ext}=ctx;
+  return (x,y)=>{
     let e=0;
     for(let k=0;k<srcList.length;k++){
       const s=srcList[k];
@@ -3269,7 +3337,10 @@ function buildGround(g){
     }
     return e;
   };
-  // 光锥边缘：只有 half<90° 且未倾斜时，地面足迹是半径 z·tan(half) 的圆，边界是硬跃变
+}
+
+// 光锥边缘：只有 half<90° 且未倾斜时，地面足迹是半径 z·tan(half) 的圆，边界是硬跃变
+function groundRims(srcList){
   const rims=[];
   for(const s of srcList){
     const half=(s.half===undefined?180:s.half);
@@ -3277,6 +3348,17 @@ function buildGround(g){
       rims.push({x:s.x, y:s.y, r:(s.z===undefined?15:s.z)*Math.tan(half*DEG)});
     }
   }
+  return rims;
+}
+
+// 自适应四叉树（矩形格）：全局优先队列 + 误差等分布。
+// 每格用「中心 + 四角」5 个采样点：
+//   e   = (4·中心 + 四角之和)/8      五点加权的格平均值
+//   dev = 四角均值 − 中心值           曲率偏差（≈ (hx²f_xx+hy²f_yy)/2）
+//   err = 2·|dev| / e                 相对曲率误差（对矩形格同样成立）
+function groundLeaves(ctx){
+  const {Ev,X0,X1,Y0,Y1,rims,relErr,Lbar,THETA,cap,depth}=ctx;
+  const BIG=1e9;
   const onEdge=(x0,y0,x1,y1)=>{
     for(let m=0;m<rims.length;m++){
       const q=rims[m]; let mn=1e30, mx=0;
@@ -3289,19 +3371,6 @@ function buildGround(g){
     }
     return false;
   };
-  // ---- 自适应四叉树（矩形格）：全局优先队列 + 误差等分布 ----
-  // 每格用「中心 + 四角」5 个采样点：
-  //   e   = (4·中心 + 四角之和)/8      五点加权的格平均值
-  //   dev = 四角均值 − 中心值           曲率偏差（≈ (hx²f_xx+hy²f_yy)/2）
-  //   err = 2·|dev| / e                 相对曲率误差（对矩形格同样成立）
-  const THETA=0.05, BIG=1e9;
-  const relErr = g.relErr!==false;
-  let Lbar = 0;
-  if(!relErr){
-    const M=16, gsx=(X1-X0)/M, gsy=(Y1-Y0)/M;
-    for(let i=0;i<M;i++) for(let j=0;j<M;j++) Lbar += Ev(X0+(j+0.5)*gsx, Y0+(i+0.5)*gsy);
-    Lbar = (Lbar/(M*M))*alb/Math.PI;
-  }
   const heap=[];
   const heapPush=(c)=>{
     heap.push(c); let i=heap.length-1;
@@ -3338,7 +3407,7 @@ function buildGround(g){
   }
   const done=[];
   while(heap.length){
-    if(done.length + heap.length + 3 > CAP) break;        // 再细分一格叶子数 +3
+    if(done.length + heap.length + 3 > cap) break;        // 再细分一格叶子数 +3
     const c=heapPop();
     if(c.lv>=depth || c.err<=THETA){ done.push(c); continue; }
     const x0=c.x0, y0=c.y0, sx=c.sx, sy=c.sy, hx=0.5*sx, hy=0.5*sy;
@@ -3349,7 +3418,13 @@ function buildGround(g){
     heapPush(mkCell(x0+hx,y0+hy,hx,hy,c.lv+1, Ev(x0+0.75*sx,y0+0.75*sy), c.c0, m12, m11, c.e4));
   }
   while(heap.length) done.push(heapPop());
-  const leaves=done.map(c=>({cx:c.x0+0.5*c.sx, cy:c.y0+0.5*c.sy, hx:0.5*c.sx, hy:0.5*c.sy, e:c.avg}));
+  return done.map(c=>({cx:c.x0+0.5*c.sx, cy:c.y0+0.5*c.sy, hx:0.5*c.sx, hy:0.5*c.sy, e:c.avg}));
+}
+
+// 采样表：CDF、格中心/半宽、辐亮度、逐格混合光谱与统计量
+function groundTables(ctx, leaves){
+  const {alb,ex,ey,ez,X0,X1,Y0,Y1,srcList,cosHalf,wsrc,powEmit,powDown,prob,depth,R}=ctx;
+  const ext=ctx.ext;
   const N=leaves.length;
   const cdf=new Float32Array(N+1), lx=new Float32Array(N), ly=new Float32Array(N);
   const lhx=new Float32Array(N), lhy=new Float32Array(N);
@@ -3381,78 +3456,34 @@ function buildGround(g){
   }
   const inv=1/(acc||1); for(let i=0;i<=N;i++) cdf[i]*=inv;
   const flux=alb*fluxIn, nS=Math.max(1,srcList.length);
-  return { on:true, alb, R:Rr, prob, depth, NR:N, NA:0, rE:null, cdf, lx, ly, lhx, lhy, Lv, spec, nS, ex, ey, ez, X0, X1, Y0, Y1, Q:acc,
+  return { on:true, alb, R, prob, depth, NR:N, NA:0, rE:null, cdf, lx, ly, lhx, lhy, Lv, spec, nS, ex, ey, ez, X0, X1, Y0, Y1, Q:acc,
            powEmit, powDown, fluxIn, flux, S, Lmax:fmax,
            I: acc/(prob*nS),
            ratio: powDown>0 ? fluxIn/powDown : 0 };
 }
+
+// 表：{ cdf, lx, ly, lhx, lhy, Lv, spec, ... } —— CPU worker 与 GPU 纹理共用
+function buildGround(g){
+  const ctx=groundContext(g);
+  return groundTables(ctx, groundLeaves(ctx));
+}
 function gpuFinish(){
   const j=gpuJob; if(!j) return;
   cancelAnimationFrame(j.raf);
-  const gl=j.gl, ol=gpuR.ol;
-  const rawF=new Float32Array(j.res*j.res*4);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, gpuR.getFbo());
-  gl.readPixels(0,0,j.res,j.res,gl.RGBA,gl.FLOAT,rawF);
+  const gl=j.gl;
+  const rawF=gpuReadPixels(gl, gpuR.getFbo(), j.res, j.res);
   const ev=evFromBuffer(rawF, j.res*j.res, j.traced, 0.85);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.viewport(0,0,j.res,j.res);
-  gl.disable(gl.BLEND);
   const medN=(state.render.mwin>0)?Math.max(1,Math.min(3,Math.round(state.render.mwin))):0;
-  console.log('[gpu-med] medN='+medN+' res='+j.res+' prog='+!!gpuR.medProg);
-  let medSrc=gpuR.getAccum();
-  if(medN){
-    gpuR.ensureMed(j.res,j.res);
-    gl.useProgram(gpuR.medProg);
-    gl.uniform1i(gpuR.ml.uSrc,0); gl.uniform1i(gpuR.ml.uK,1);
-    gl.bindVertexArray(gpuR.toneVAO);
-    for(let pass=0;pass<medN;pass++){
-      const dst=pass%2===0 ? gpuR.getMedFbo() : gpuR.getMedFbo2();
-      gl.bindFramebuffer(gl.FRAMEBUFFER,dst);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, medSrc);
-      gl.drawArrays(gl.TRIANGLES,0,3);
-      medSrc = pass%2===0 ? gpuR.getMed() : gpuR.getMed2();
-    }
-    gl.bindVertexArray(null);
-  }
-  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-  gl.useProgram(gpuR.toneProg);
-  gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, medSrc);
-  gl.uniform1i(ol.uAccum,0);
-  gl.uniform1f(ol.uScale, 1/Math.max(j.traced,1));
-  gl.uniform1f(ol.uExposure, ev);
-  gl.bindVertexArray(gpuR.toneVAO);
-  gl.drawArrays(gl.TRIANGLES,0,3);
-  gl.bindVertexArray(null);
+  const shown=gpuMedianChain(gl, j.res, medN);     // 先滤波再上屏
+  gpuToneToScreen(gl, j.res, shown.tex, ev, 1/Math.max(j.traced,1));
   state.lastRays = j.traced;
   state.lastEv = ev;
-  // 兜底：同时把累加缓冲读回、在 CPU 上 tonemap 到 2D 画布，避免 WebGL 呈现问题导致黑屏
+  // 兜底：把滤波后的缓冲读回、在 CPU 上 tonemap 到 2D 画布，避免 WebGL 呈现问题导致黑屏
   try{
-    gl.viewport(0,0,j.res,j.res);
-    const useMed=(medN>0 && gpuR.medProg);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, useMed ? ((medN%2===1)?gpuR.getMedFbo():gpuR.getMedFbo2()) : gpuR.getFbo());
-    const raw=new Float32Array(j.res*j.res*4);
-    gl.readPixels(0,0,j.res,j.res,gl.RGBA,gl.FLOAT,raw);
-    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-    MED_WIN=(state.render.mwin===undefined?0.9:state.render.mwin)*DEG; MED_CORE=(state.render.mcore===undefined?0.3:state.render.mcore)*DEG;
+    const raw=gpuReadPixels(gl, shown.fbo, j.res, j.res);
     state.lastFloat={data:raw, w:j.res, h:j.res, rays:j.traced, ev, mode:'gpu', flipY:true};
-    const c2=$('viewimg'); c2.width=j.res; c2.height=j.res;
-    const ctx2=c2.getContext('2d');
-    const img=ctx2.createImageData(j.res,j.res);
-    const sc=Math.pow(2,ev)/Math.max(j.traced,1);
-    for(let yy=0;yy<j.res;yy++){
-      for(let xx=0;xx<j.res;xx++){
-        const i0=((j.res-1-yy)*j.res+xx)*4, o=(yy*j.res+xx)*4;
-        let r=raw[i0]*sc, g=raw[i0+1]*sc, b=raw[i0+2]*sc;
-        r=r/(1+r); g=g/(1+g); b=b/(1+b);
-        img.data[o]=255*Math.pow(r,1/2.2); img.data[o+1]=255*Math.pow(g,1/2.2); img.data[o+2]=255*Math.pow(b,1/2.2); img.data[o+3]=255;
-      }
-    }
-    ctx2.putImageData(img,0,0);
+    blitAccumToCanvas(raw, j.res, ev, Math.pow(2,ev)/Math.max(j.traced,1));
     if(state.autoDump) setTimeout(exportDump, 300);
-    $('viewgpu').style.display='none';
-    $('viewimg').style.display='block';
-    resultCanvas='viewimg';
   }catch(e){ console.warn('readback fallback failed', e); }
   $('pbar').style.width='100%';
   const tInfo=(gpuTiming.trace+gpuTiming.splat>0)
@@ -3491,7 +3522,7 @@ function gpuFinish(){
   }catch(e){ document.title='PROBE ERR '+e.message; } }
   gpuJob=null;
 }
-// ================= 场景导入/导出 =================
+// ================= §9 场景导入 / 导出 =================
 function sceneData(){
   return {
     version: 1,
@@ -3532,7 +3563,201 @@ function setupSceneButtons(){
   });
 }
 
-// ================= 初始化 =================
+// ================= §10 诊断 / 调试开关（URL 参数） =================
+// 仅用于开发期验证，不属于产品功能。例：
+//   ?rays=1e6&res=512&mode=gpu&auto=1   ?probe=1|2|3   ?gpucheck=1
+//   ?gbox=x0,x1,y0,y1   ?eye=x,y,z   ?bounces=1..5   ?crystal 预设 / 分辨率 / 导出 dump
+// 注意：这些开关会直接改 state，所以必须在 renderAll() 之后执行。
+function runDevFlags(qs){
+if(qs.get('ext')!==null && qs.get('ext')!==''){ state.layer.ext=parseFloat(qs.get('ext'))||0; renderLayerEditor(); }
+if(qs.get('dump')==='1'){ state.autoDump=true; }
+if(qs.get('dragtest')==='1'){
+  setTimeout(()=>{
+    window.__n=0;
+    restartLookRender=function(){ window.__n++; };        // 只测事件与角度，不真的渲染
+    startRender=function(){ window.__s=(window.__s||0)+1; };
+    const cv=document.getElementById('viewimg');
+    const ev=(t,x,y)=>cv.dispatchEvent(new PointerEvent(t,{pointerId:9,pointerType:'mouse',button:0,buttons:1,clientX:x,clientY:y,bubbles:true,cancelable:true}));
+    const az0=state.cam.az, alt0=state.cam.alt;
+    ev('pointerdown',100,100);
+    ev('pointermove',140,110);
+    setTimeout(()=>{
+      ev('pointermove',180,120);
+      setTimeout(()=>{
+        ev('pointerup',180,120);
+        document.title='DRAG az '+az0+'→'+state.cam.az.toFixed(1)+' alt '+alt0+'→'+state.cam.alt.toFixed(1)+' 预览重启='+window.__n+' 松手重渲='+(window.__s||0)+' 拖动中='+state.lookDragging;
+      }, 320);
+    }, 320);
+  }, 600);
+}
+if(qs.get('gbox')){ const [qa,qb,qc,qd]=qs.get('gbox').split(',').map(Number);
+  state.ground.x0=qa; state.ground.x1=qb; state.ground.y0=qc; state.ground.y1=qd; }
+if(qs.get('eye')){ const [qx,qy,qz]=qs.get('eye').split(',').map(Number);
+  state.cam.x=qx||0; state.cam.y=qy||0; state.cam.z=qz||0; renderCamEditor(); }
+if(qs.get('bounces')) state.bounces=Math.max(1,Math.min(5,parseInt(qs.get('bounces'),10)||3));
+if(qs.get('probe')){ state.gpuProbe=Math.max(1,parseInt(qs.get('probe'),10)||1); }
+if(qs.get('groundtest')==='1'){ setTimeout(()=>{ try{
+  const g=buildGround(state.ground||{});
+  const f=(v)=>v.toFixed(1);
+  document.title='GROUND emit='+f(g.powEmit)+' down='+f(g.powDown)+' in='+f(g.fluxIn)
+    +' flux='+f(g.flux)+' S='+f(g.S)+' Q='+g.Q.toExponential(3)+' Lmax='+g.Lmax.toExponential(2)
+    +' ratio='+(g.fluxIn/Math.max(g.powDown,1e-9)).toFixed(3);
+}catch(e){ document.title='GROUND ERR '+e.message+' @'+(e.stack||'').split('\n')[1]; } }, 500); }
+if(qs.get('dumpjson')==='1'){ setTimeout(()=>{ try{ document.title='META '+JSON.stringify(dumpMeta()).slice(0,2000); }catch(e){ document.title='META ERR '+e.message; } }, 600); }
+if(qs.get('blur')!==null && qs.get('blur')!==''){ state.cam.blur=Math.max(0,Math.min(0.3,parseFloat(qs.get('blur'))||0)); renderCamEditor(); }
+if(qs.get('rays')) state.render.rays=parseFloat(qs.get('rays'));
+if(qs.get('res')) state.cam.res=parseInt(qs.get('res'),10);
+if(qs.get('ground')==='0') state.ground.on=false;
+if(qs.get('gshow')==='1'){ state.ground.show3d=true; try{ renderGroundEditor(); }catch(e){} }
+if(qs.get('mode')) state.render.mode=qs.get('mode');
+if(qs.get('type')) state.crystals[0].type=parseInt(qs.get('type'),10);
+if(qs.get('wedge')) state.crystals[0].wedge=parseFloat(qs.get('wedge'));
+if(qs.get('up')) state.crystals[0].upper=parseFloat(qs.get('up'));
+if(qs.get('low')) state.crystals[0].lower=parseFloat(qs.get('low'));
+if(qs.get('type')||qs.get('wedge')||qs.get('up')||qs.get('low')){ buildCrystal(); renderAll(); }
+if(qs.get('presettest')==='2'){
+  setTimeout(()=>{
+    const sel=[...document.querySelectorAll('#crystalEditor select')].find(x=>x.innerHTML.includes('Parry'));
+    state.selCrystal=0; renderCrystalEditor();
+    const s1=[...document.querySelectorAll('#crystalEditor select')].find(x=>x.innerHTML.includes('Parry'));
+    s1.value='parry'; s1.dispatchEvent(new Event('change'));
+    state.selCrystal=1; renderCrystalEditor();
+    const s2=[...document.querySelectorAll('#crystalEditor select')].find(x=>x.innerHTML.includes('Parry'));
+    s2.value='parry'; s2.dispatchEvent(new Event('change'));
+    document.title='DEDUP names='+state.crystals.map(x=>x.name).join('|');
+  }, 100);
+}
+if(qs.get('presettest')==='1'){
+  setTimeout(()=>{
+    const sel=[...document.querySelectorAll('#crystalEditor select')].find(x=>x.innerHTML.includes('Parry'));
+    sel.value='parry'; sel.dispatchEvent(new Event('change'));
+    sel.value='column'; sel.dispatchEvent(new Event('change'));
+    const c=state.crystals[0];
+    document.title='PRESETTEST rollMode='+c.rollMode+' rollStd='+c.rollStd+' zenMean='+c.zenMean
+      +' name='+c.name+' names='+state.crystals.map(x=>x.name).join('|');
+  }, 100);
+}
+if(qs.get('solo')){
+  const p=ORIENT_PRESETS[qs.get('solo')];
+  if(p){
+    state.crystals=[Object.assign({id:1,name:qs.get('solo'),weight:1}, p)];
+    state.selCrystal=0;
+    if(qs.get('noroll')==='1'){ state.crystals[0].rollMode=0; state.crystals[0].rollStd=0; }
+    buildCrystal(); renderAll(); setTimeout(()=>startRender(),50);
+  }
+}
+if(qs.get('preset')){
+  const p=ORIENT_PRESETS[qs.get('preset')];
+  if(p){ Object.assign(state.crystals[0], {preset:qs.get('preset')}, p); buildCrystal(); renderAll(); setTimeout(()=>startRender(), 50); }
+}
+if(qs.get('crydump')==='1'){
+  const cfg=workerConfig();
+  const c0=cfg.crystals[0], c1=cfg.crystals[1];
+  document.title='CRYDUMP c0 zen='+(c0.zenMean*180/Math.PI).toFixed(1)+' rollMode='+c0.rollMode
+    +' roll='+(c0.rollMean*180/Math.PI).toFixed(1)+'/'+(c0.rollStd*180/Math.PI).toFixed(1)
+    +' | c1 zen='+(c1.zenMean*180/Math.PI).toFixed(1)+' rollMode='+c1.rollMode;
+}
+if(qs.get('crytest')==='3'){
+  state.crystals[0].zenStd=20;
+  buildCrystal();
+  setTimeout(()=>startRender(), 50);
+}
+if(qs.get('mutate')==='1'){
+  setTimeout(()=>{ state.crystals[0].zenStd=20; }, 2500);
+}
+if(qs.get('crytest')==='2'){
+  state.crystals[0].zenStd=25; state.crystals[0].zenMean=40; state.crystals[0].height=2.0;
+  buildCrystal();
+  setTimeout(()=>startRender(), 50);
+}
+if(qs.get('crytest')==='1'){
+  state.crystals[0].zenStd=25; state.crystals[0].zenMean=40; state.crystals[0].height=2.0;
+  buildCrystal();
+  const cfg=workerConfig();
+  const c0=cfg.crystals[0];
+  document.title='CRYTEST h2='+c0.h2+' mean='+c0.zenMean.toFixed(3)+' std='+c0.zenStd.toFixed(3)
+    +' lut[100]='+c0.zenLut[100].toFixed(4)+' theta[100]='+c0.zenTheta[100].toFixed(4);
+}
+if(qs.get('cam')){
+  const [a,az2,f,l]=qs.get('cam').split(',').map(Number);
+  state.cam.alt=a; state.cam.az=az2; state.cam.fov=f; state.cam.lens=l; renderAll();
+}
+if(qs.get('big')==='1'){
+  state.sources=defaultSources(10);
+  state.layer={x0:-500,x1:500,y0:-500,y1:500,z0:0,z1:200,ext:0.003};
+  buildCrystal(); renderAll();
+}
+if(qs.get('tiny')==='1'){
+  state.sources=[{id:1,name:'T',x:6,y:0,z:3,half:60,tilt:0,az:0,temp:6500,intensity:1,radius:0.1,points:4,on:true}];
+  state.layer={x0:-15,x1:15,y0:-15,y1:15,z0:0,z1:8};
+  state.cam={alt:27,az:0,fov:120,lens:0,res:state.cam.res};
+  state.crystals=[Object.assign({id:1,name:'柱状',weight:1},ORIENT_PRESETS.column)];
+  buildCrystal(); renderAll();
+}
+if(qs.get('clickadd')==='1'){
+  setTimeout(()=>{
+    const b=[...document.querySelectorAll('#crystalEditor button')].find(x=>x.textContent.includes('添加冰晶'));
+    if(b){ b.click(); b.click(); }
+    document.title='CLICKADD crystals='+state.crystals.length+' names='+state.crystals.map(c=>c.name).join('|')+' rows='+document.querySelectorAll('.cryRow').length;
+  }, 120);
+}
+if(qs.get('scroll')){ requestAnimationFrame(()=>{ const a=document.querySelector('aside'); if(a) a.scrollTop=parseFloat(qs.get('scroll'))||0; }); }
+if(qs.get('tabtest')==='1'){
+  setTimeout(()=>{
+    switchTab(false); switchTab(true);
+    document.title='TAB viewimg='+$('viewimg').style.display+' viewgpu='+$('viewgpu').style.display+' result='+resultCanvas;
+  }, 8000);
+}
+if(qs.get('scrollend')==='1'){ setTimeout(()=>{ const a=document.querySelector('aside'); if(a){ a.scrollTop=a.scrollHeight; document.title='SCROLL h='+a.clientHeight+' sh='+a.scrollHeight+' top='+a.scrollTop; } }, 350); }
+if(qs.get('selftest')==='1'){
+  const d=sceneData();
+  const j=JSON.parse(JSON.stringify(d));
+  applyScene(j);
+  document.title='SELFTEST sources='+state.sources.length+' crystals='+state.crystals.length
+    +' layer='+JSON.stringify(state.layer)+' cam='+JSON.stringify(state.cam)
+    +' rows='+(document.querySelectorAll('.cryRow').length)+' srcRows='+(document.querySelectorAll('.srcRow').length);
+}
+if(qs.get('ncry')){
+  const n=Math.max(1, parseInt(qs.get('ncry'),10)||1);
+  while(state.crystals.length<n){
+    const p=ORIENT_PRESETS[['column','plate','parry','lowitz','random'][state.crystals.length%5]];
+    state.crystals.push(Object.assign({id:state.crystals.length+1, name:uniqueCrystalName('冰晶'), weight:1}, p));
+  }
+  buildCrystal(); renderAll();
+}
+if(qs.get('srcs')){
+  const n=Math.max(1,parseInt(qs.get('srcs'),10)||1);
+  while(state.sources.length<n){
+    const k=state.sources.length;
+    state.sources.push({id:k+1,name:'光源 '+(k+1),x:-6+ (k%2)*4,y:6-(k%3)*3,z:4.2,half:60,tilt:0,az:0,temp:6500,intensity:1,radius:0.15,points:4});
+  }
+  renderAll();
+}
+if(qs.get('auto')==='1') startRender();
+// 一致性校验放最后：先让上面所有场景开关生效，再跑 GPU→CPU 对比
+if(qs.get('gpucheck')==='1'){
+  state.render.mwin=0; state.render.mcore=0;
+  state.cam.res=+(qs.get('res')||96); state.render.rays=+(qs.get('rays')||400000);
+  state.render.mode='gpu';
+  state.gchk={phase:'gpu'};
+  const poll=()=>{
+    if(state.gchk.phase!=='gpu') return;
+    const lf=state.lastFloat;
+    if(lf && lf.rays>=state.render.rays*0.999){
+      const A=gchkStats(lf.data, lf.w, lf.h, true);
+      state.gchk={phase:'cpu', gpu:A};
+      state.render.mode='cpu';
+      startRender();
+      return;
+    }
+    setTimeout(poll,200);
+  };
+  setTimeout(poll,500);
+  setTimeout(()=>startRender(), 50);
+}
+}
+
+// ================= §11 启动 =================
 function renderAll(){
   renderSourceList(); renderSourceEditor(); renderCrystalEditor(); renderLayerEditor(); renderGroundEditor(); renderCamEditor(); renderRenderEditor();
   buildScene(); buildPreview();
@@ -3555,197 +3780,15 @@ setupSceneButtons();
 renderAll();
 bindLookDrag($('viewimg'));
 bindLookDrag($('viewgpu'));
-{
-  const qs=new URLSearchParams(location.search);
-  if(qs.get('ext')!==null && qs.get('ext')!==''){ state.layer.ext=parseFloat(qs.get('ext'))||0; renderLayerEditor(); }
-  if(qs.get('dump')==='1'){ state.autoDump=true; }
-  if(qs.get('dragtest')==='1'){
-    setTimeout(()=>{
-      window.__n=0;
-      restartLookRender=function(){ window.__n++; };        // 只测事件与角度，不真的渲染
-      startRender=function(){ window.__s=(window.__s||0)+1; };
-      const cv=document.getElementById('viewimg');
-      const ev=(t,x,y)=>cv.dispatchEvent(new PointerEvent(t,{pointerId:9,pointerType:'mouse',button:0,buttons:1,clientX:x,clientY:y,bubbles:true,cancelable:true}));
-      const az0=state.cam.az, alt0=state.cam.alt;
-      ev('pointerdown',100,100);
-      ev('pointermove',140,110);
-      setTimeout(()=>{
-        ev('pointermove',180,120);
-        setTimeout(()=>{
-          ev('pointerup',180,120);
-          document.title='DRAG az '+az0+'→'+state.cam.az.toFixed(1)+' alt '+alt0+'→'+state.cam.alt.toFixed(1)+' 预览重启='+window.__n+' 松手重渲='+(window.__s||0)+' 拖动中='+state.lookDragging;
-        }, 320);
-      }, 320);
-    }, 600);
-  }
-  if(qs.get('gbox')){ const [qa,qb,qc,qd]=qs.get('gbox').split(',').map(Number);
-    state.ground.x0=qa; state.ground.x1=qb; state.ground.y0=qc; state.ground.y1=qd; }
-  if(qs.get('eye')){ const [qx,qy,qz]=qs.get('eye').split(',').map(Number);
-    state.cam.x=qx||0; state.cam.y=qy||0; state.cam.z=qz||0; renderCamEditor(); }
-  if(qs.get('bounces')) state.bounces=Math.max(1,Math.min(5,parseInt(qs.get('bounces'),10)||3));
-  if(qs.get('probe')){ state.gpuProbe=Math.max(1,parseInt(qs.get('probe'),10)||1); }
-  if(qs.get('groundtest')==='1'){ setTimeout(()=>{ try{
-    const g=buildGround(state.ground||{});
-    const f=(v)=>v.toFixed(1);
-    document.title='GROUND emit='+f(g.powEmit)+' down='+f(g.powDown)+' in='+f(g.fluxIn)
-      +' flux='+f(g.flux)+' S='+f(g.S)+' Q='+g.Q.toExponential(3)+' Lmax='+g.Lmax.toExponential(2)
-      +' ratio='+(g.fluxIn/Math.max(g.powDown,1e-9)).toFixed(3);
-  }catch(e){ document.title='GROUND ERR '+e.message+' @'+(e.stack||'').split('\n')[1]; } }, 500); }
-  if(qs.get('dumpjson')==='1'){ setTimeout(()=>{ try{ document.title='META '+JSON.stringify(dumpMeta()).slice(0,2000); }catch(e){ document.title='META ERR '+e.message; } }, 600); }
-  if(qs.get('blur')!==null && qs.get('blur')!==''){ state.cam.blur=Math.max(0,Math.min(0.3,parseFloat(qs.get('blur'))||0)); renderCamEditor(); }
-  if(qs.get('rays')) state.render.rays=parseFloat(qs.get('rays'));
-  if(qs.get('res')) state.cam.res=parseInt(qs.get('res'),10);
-  if(qs.get('ground')==='0') state.ground.on=false;
-  if(qs.get('gshow')==='1'){ state.ground.show3d=true; try{ renderGroundEditor(); }catch(e){} }
-  if(qs.get('gpucheck')==='1'){
-    state.render.mwin=0; state.render.mcore=0;
-    state.cam.res=+(qs.get('res')||96); state.render.rays=+(qs.get('rays')||400000);
-    state.render.mode='gpu';
-    state.gchk={phase:'gpu'};
-    const poll=()=>{
-      if(state.gchk.phase!=='gpu') return;
-      const lf=state.lastFloat;
-      if(lf && lf.rays>=state.render.rays*0.999){
-        const A=gchkStats(lf.data, lf.w, lf.h, true);
-        state.gchk={phase:'cpu', gpu:A};
-        state.render.mode='cpu';
-        startRender();
-        return;
-      }
-      setTimeout(poll,200);
-    };
-    setTimeout(poll,500);
-    setTimeout(()=>startRender(), 50);
-  }
-  if(qs.get('mode')) state.render.mode=qs.get('mode');
-  if(qs.get('type')) state.crystal.type=parseInt(qs.get('type'),10);
-  if(qs.get('wedge')) state.crystal.wedge=parseFloat(qs.get('wedge'));
-  if(qs.get('up')) state.crystal.upper=parseFloat(qs.get('up'));
-  if(qs.get('low')) state.crystal.lower=parseFloat(qs.get('low'));
-  if(qs.get('type')||qs.get('wedge')||qs.get('up')||qs.get('low')){ buildCrystal(); renderAll(); }
-  if(qs.get('presettest')==='2'){
-    setTimeout(()=>{
-      const sel=[...document.querySelectorAll('#crystalEditor select')].find(x=>x.innerHTML.includes('Parry'));
-      state.selCrystal=0; renderCrystalEditor();
-      const s1=[...document.querySelectorAll('#crystalEditor select')].find(x=>x.innerHTML.includes('Parry'));
-      s1.value='parry'; s1.dispatchEvent(new Event('change'));
-      state.selCrystal=1; renderCrystalEditor();
-      const s2=[...document.querySelectorAll('#crystalEditor select')].find(x=>x.innerHTML.includes('Parry'));
-      s2.value='parry'; s2.dispatchEvent(new Event('change'));
-      document.title='DEDUP names='+state.crystals.map(x=>x.name).join('|');
-    }, 100);
-  }
-  if(qs.get('presettest')==='1'){
-    setTimeout(()=>{
-      const sel=[...document.querySelectorAll('#crystalEditor select')].find(x=>x.innerHTML.includes('Parry'));
-      sel.value='parry'; sel.dispatchEvent(new Event('change'));
-      sel.value='column'; sel.dispatchEvent(new Event('change'));
-      const c=state.crystals[0];
-      document.title='PRESETTEST rollMode='+c.rollMode+' rollStd='+c.rollStd+' zenMean='+c.zenMean
-        +' name='+c.name+' names='+state.crystals.map(x=>x.name).join('|');
-    }, 100);
-  }
-  if(qs.get('solo')){
-    const p=ORIENT_PRESETS[qs.get('solo')];
-    if(p){
-      state.crystals=[Object.assign({id:1,name:qs.get('solo'),weight:1}, p)];
-      state.selCrystal=0;
-      if(qs.get('noroll')==='1'){ state.crystals[0].rollMode=0; state.crystals[0].rollStd=0; }
-      buildCrystal(); renderAll(); setTimeout(()=>startRender(),50);
-    }
-  }
-  if(qs.get('preset')){
-    const p=ORIENT_PRESETS[qs.get('preset')];
-    if(p){ Object.assign(state.crystals[0], {preset:qs.get('preset')}, p); buildCrystal(); renderAll(); setTimeout(()=>startRender(), 50); }
-  }
-  if(qs.get('crydump')==='1'){
-    const cfg=workerConfig();
-    const c0=cfg.crystals[0], c1=cfg.crystals[1];
-    document.title='CRYDUMP c0 zen='+(c0.zenMean*180/Math.PI).toFixed(1)+' rollMode='+c0.rollMode
-      +' roll='+(c0.rollMean*180/Math.PI).toFixed(1)+'/'+(c0.rollStd*180/Math.PI).toFixed(1)
-      +' | c1 zen='+(c1.zenMean*180/Math.PI).toFixed(1)+' rollMode='+c1.rollMode;
-  }
-  if(qs.get('crytest')==='3'){
-    state.crystals[0].zenStd=20;
-    buildCrystal();
-    setTimeout(()=>startRender(), 50);
-  }
-  if(qs.get('mutate')==='1'){
-    setTimeout(()=>{ state.crystals[0].zenStd=20; }, 2500);
-  }
-  if(qs.get('crytest')==='2'){
-    state.crystals[0].zenStd=25; state.crystals[0].zenMean=40; state.crystals[0].height=2.0;
-    buildCrystal();
-    setTimeout(()=>startRender(), 50);
-  }
-  if(qs.get('crytest')==='1'){
-    state.crystals[0].zenStd=25; state.crystals[0].zenMean=40; state.crystals[0].height=2.0;
-    buildCrystal();
-    const cfg=workerConfig();
-    const c0=cfg.crystals[0];
-    document.title='CRYTEST h2='+c0.h2+' mean='+c0.zenMean.toFixed(3)+' std='+c0.zenStd.toFixed(3)
-      +' lut[100]='+c0.zenLut[100].toFixed(4)+' theta[100]='+c0.zenTheta[100].toFixed(4);
-  }
-  if(qs.get('cam')){
-    const [a,az2,f,l]=qs.get('cam').split(',').map(Number);
-    state.cam.alt=a; state.cam.az=az2; state.cam.fov=f; state.cam.lens=l; renderAll();
-  }
-  if(qs.get('big')==='1'){
-    state.sources=defaultSources(10);
-    state.layer={x0:-500,x1:500,y0:-500,y1:500,z0:0,z1:200,ext:0.003};
-    buildCrystal(); renderAll();
-  }
-  if(qs.get('tiny')==='1'){
-    state.sources=[{id:1,name:'T',x:6,y:0,z:3,half:60,tilt:0,az:0,temp:6500,intensity:1,radius:0.1,points:4,on:true}];
-    state.layer={x0:-15,x1:15,y0:-15,y1:15,z0:0,z1:8};
-    state.cam={alt:27,az:0,fov:120,lens:0,res:state.cam.res};
-    state.crystals=[Object.assign({id:1,name:'柱状',weight:1},ORIENT_PRESETS.column)];
-    buildCrystal(); renderAll();
-  }
-  if(qs.get('clickadd')==='1'){
-    setTimeout(()=>{
-      const b=[...document.querySelectorAll('#crystalEditor button')].find(x=>x.textContent.includes('添加冰晶'));
-      if(b){ b.click(); b.click(); }
-      document.title='CLICKADD crystals='+state.crystals.length+' names='+state.crystals.map(c=>c.name).join('|')+' rows='+document.querySelectorAll('.cryRow').length;
-    }, 120);
-  }
-  if(qs.get('scroll')){ requestAnimationFrame(()=>{ const a=document.querySelector('aside'); if(a) a.scrollTop=parseFloat(qs.get('scroll'))||0; }); }
-  if(qs.get('tabtest')==='1'){
-    setTimeout(()=>{
-      switchTab(false); switchTab(true);
-      document.title='TAB viewimg='+$('viewimg').style.display+' viewgpu='+$('viewgpu').style.display+' result='+resultCanvas;
-    }, 8000);
-  }
-  if(qs.get('scrollend')==='1'){ setTimeout(()=>{ const a=document.querySelector('aside'); if(a){ a.scrollTop=a.scrollHeight; document.title='SCROLL h='+a.clientHeight+' sh='+a.scrollHeight+' top='+a.scrollTop; } }, 350); }
-  if(qs.get('selftest')==='1'){
-    const d=sceneData();
-    const j=JSON.parse(JSON.stringify(d));
-    applyScene(j);
-    document.title='SELFTEST sources='+state.sources.length+' crystals='+state.crystals.length
-      +' layer='+JSON.stringify(state.layer)+' cam='+JSON.stringify(state.cam)
-      +' rows='+(document.querySelectorAll('.cryRow').length)+' srcRows='+(document.querySelectorAll('.srcRow').length);
-  }
-  if(qs.get('ncry')){
-    const n=Math.max(1, parseInt(qs.get('ncry'),10)||1);
-    while(state.crystals.length<n){
-      const p=ORIENT_PRESETS[['column','plate','parry','lowitz','random'][state.crystals.length%5]];
-      state.crystals.push(Object.assign({id:state.crystals.length+1, name:uniqueCrystalName('冰晶'), weight:1}, p));
-    }
-    buildCrystal(); renderAll();
-  }
-  if(qs.get('srcs')){
-    const n=Math.max(1,parseInt(qs.get('srcs'),10)||1);
-    while(state.sources.length<n){
-      const k=state.sources.length;
-      state.sources.push({id:k+1,name:'光源 '+(k+1),x:-6+ (k%2)*4,y:6-(k%3)*3,z:4.2,half:60,tilt:0,az:0,temp:6500,intensity:1,radius:0.15,points:4});
-    }
-    renderAll();
-  }
-  if(qs.get('auto')==='1') startRender();
-}
+runDevFlags(new URLSearchParams(location.search));
+// 主循环：几何只在脏时重建（视角拖动只重绘），每 30 帧重新量一次画布尺寸兜底布局变化
 let _staleTick=0;
 requestAnimationFrame(function loop(){
-  buildScene(); buildPreview();
+  if(_sceneDirty) rebuildSceneGeometry();
+  if((_staleTick % 30)===0){ view._needMeasure = true; prev._needMeasure = true; }
+  drawScene();
+  if(_previewDirty){ _previewDirty = false; rebuildPreviewGeometry(); }
+  prev.draw();
   if((++_staleTick % 20)===0 && renderedSig && !staleShown && sceneSig()!==renderedSig){
     staleShown=true;
     $('stat').textContent='参数已修改，点击「开始渲染」重新计算';
