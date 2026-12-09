@@ -22,6 +22,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 #stage{position:relative;min-width:0;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;background:
   radial-gradient(1200px 700px at 35% 0%, #14202c 0%, #0b1016 60%)}
 canvas#view3d,canvas#viewimg,canvas#viewgpu{width:100%;height:100%;object-fit:contain;display:block;outline:none}
+canvas#view3d{touch-action:none;-webkit-user-select:none;user-select:none}
 canvas#viewimg{display:none;image-rendering:auto}
 canvas#viewgpu{display:none}
 #hud{position:absolute;left:14px;top:14px;padding:6px 10px;border:1px solid var(--line);
@@ -938,29 +939,79 @@ class Scene3D {
     this.aspect = (w||1)/(h||1);
   }
   bindMouse(){
-    const c = this.canvas; let drag=null, lx=0, ly=0;
-    c.addEventListener('pointerdown', e=>{ drag = e.button===1?'pan':'orbit'; if(drag==='pan') e.preventDefault(); lx=e.clientX; ly=e.clientY; c.setPointerCapture(e.pointerId); });
-    c.addEventListener('pointerup', ()=>{ drag=null; });
+    const c = this.canvas;
+    c.style.touchAction = 'none';     // 触摸手势交给下面的指针事件处理
+    const pts = new Map();            // pointerId -> {x,y}
+    let mode = null;                  // 'orbit' | 'pan' | 'pinch'
+    let lx=0, ly=0, pinch0=0, dist0=0, mx0=0, my0=0;
+    const first2 = ()=>{ const a=[...pts.values()]; return [a[0], a[1]]; };
+    const pan = (dx,dy)=>{            // 水平面平移：dx 沿相机右向，dy 沿视线在水平面的投影
+      const s = this.orbit.dist*0.0015;
+      const ca=Math.cos(this.orbit.az), sa=Math.sin(this.orbit.az);
+      this.orbit.target[0] -= (ca*dy - sa*dx)*s;
+      this.orbit.target[1] -= (sa*dy + ca*dx)*s;
+    };
+    const startPinch = ()=>{
+      const [p,q]=first2();
+      pinch0 = Math.hypot(p.x-q.x, p.y-q.y) || 1;
+      dist0 = this.orbit.dist;
+      mx0 = (p.x+q.x)*0.5; my0 = (p.y+q.y)*0.5;
+      mode = 'pinch';
+    };
+    c.addEventListener('pointerdown', e=>{
+      try{ c.setPointerCapture(e.pointerId); }catch(_){}
+      pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+      if(pts.size===2){ startPinch(); return; }
+      if(pts.size>2) return;
+      mode = (e.pointerType==='mouse' && e.button===1) ? 'pan' : 'orbit';
+      lx=e.clientX; ly=e.clientY;
+      if(mode==='pan') e.preventDefault();
+    });
+    const endPt = e=>{
+      pts.delete(e.pointerId);
+      if(pts.size===1){ const p=[...pts.values()][0]; lx=p.x; ly=p.y; mode='orbit'; }
+      else if(pts.size===0){ mode=null; }
+    };
+    c.addEventListener('pointerup', endPt);
+    c.addEventListener('pointercancel', endPt);
     c.addEventListener('contextmenu', e=>e.preventDefault());
     c.addEventListener('auxclick', e=>{ if(e.button===1) e.preventDefault(); });
     c.addEventListener('pointermove', e=>{
-      if(!drag) return;
+      const p=pts.get(e.pointerId); if(!p) return;
+      p.x=e.clientX; p.y=e.clientY;
+      if(mode==='pinch'){
+        if(pts.size<2) return;
+        const [a,b]=first2();
+        // 双指距离 -> 缩放
+        const d = Math.hypot(a.x-b.x, a.y-b.y) || 1;
+        this.orbit.dist = Math.max(this.minDist, Math.min(this.maxDist, dist0*(pinch0/d)));
+        // 双指中点移动 -> 平移
+        const mx=(a.x+b.x)*0.5, my=(a.y+b.y)*0.5;
+        pan(mx-mx0, my-my0);
+        mx0=mx; my0=my;
+        return;
+      }
+      if(!mode) return;
       const dx=e.clientX-lx, dy=e.clientY-ly; lx=e.clientX; ly=e.clientY;
-      if(drag==='orbit'){
+      if(mode==='orbit'){
         this.orbit.az -= dx*0.006;
         this.orbit.el = Math.max(-1.45, Math.min(1.45, this.orbit.el + dy*0.006));
       } else {
-        // 水平面平移：dx 沿相机右向，dy 沿视线在水平面的投影
-        const s = this.orbit.dist*0.0015;
-        const ca=Math.cos(this.orbit.az), sa=Math.sin(this.orbit.az);
-        this.orbit.target[0] -= (ca*dy - sa*dx)*s;
-        this.orbit.target[1] -= (sa*dy + ca*dx)*s;
+        pan(dx,dy);
       }
     });
     c.addEventListener('wheel', e=>{
       e.preventDefault();
       this.orbit.dist = Math.max(this.minDist, Math.min(this.maxDist, this.orbit.dist * Math.exp(e.deltaY*0.001)));
     }, {passive:false});
+    // 双击复位到默认视角（移动端没有滚轮，给一个回到全景的手势）
+    let lastTap=0;
+    c.addEventListener('pointerup', e=>{
+      if(e.pointerType==='mouse') return;
+      const now=Date.now();
+      if(now-lastTap<280 && pts.size===0){ this.orbit.el=22*Math.PI/180; this.orbit.dist=this.fitR*3.2; }
+      lastTap=now;
+    });
   }
   fit(center, R){
     R = Math.max(0.5, R);
