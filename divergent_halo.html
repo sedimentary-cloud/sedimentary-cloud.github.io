@@ -153,6 +153,24 @@ button.ghost{background:transparent}
 </div>
 
 <script id="workerSrc" type="text/plain">const DEG=Math.PI/180;
+function meridianMedian(buf, W, H, ch){
+  const cx=W/2, cy=H/2, N=24, src=Float32Array.from(buf);
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+    const dx=x-cx, dy=y-cy, r=Math.hypot(dx,dy), a0=Math.atan2(dy,dx);
+    const vs=[[],[],[]];
+    for(let k=0;k<N;k++){
+      const a=a0+MED_WIN*(2*k/(N-1)-1);
+      if(Math.abs(a-a0)<MED_CORE) continue;
+      const px=Math.round(cx+r*Math.cos(a)), py=Math.round(cy+r*Math.sin(a));
+      if(px<0||py<0||px>=W||py>=H) continue;
+      const i=(py*W+px)*ch; vs[0].push(src[i]);
+      if(ch>1){ vs[1].push(src[i+1]); vs[2].push(src[i+2]); }
+    }
+    const o=(y*W+x)*ch;
+    for(let c=0;c<ch;c++) if(vs[c].length>3){ vs[c].sort((p,q)=>p-q); buf[o+c]=vs[c][vs[c].length>>1]; }
+  }
+}
+
 
 'use strict';
 // ============ 发散光 CPU 渲染 Worker ============
@@ -222,7 +240,7 @@ function setup(c){
   bandR = new Float32Array(c.bandR); bandG = new Float32Array(c.bandG);
   bandB = new Float32Array(c.bandB); bandN = new Float32Array(c.bandN); nB = c.bandR.length;
   camAlt = c.camAlt; camAz = c.camAz; fov = c.fov; lens = c.lens;
-  lensBlur = c.lensBlur || 0;
+  lensBlur = c.lensBlur || 0; MED_WIN=(c.mwin||3)*DEG; MED_CORE=(c.mcore||0.5)*DEG;
   cosMax = Math.cos(fov*0.5); oneMinusCosMax = 1 - cosMax; tanMax = Math.max(Math.tan(fov*0.5), 1e-6);
   boxMin = c.boxMin; boxMax = c.boxMax; layerExt = c.ext || 0; jeps = (c.jeps===undefined?1e-4:c.jeps);
   srcList = c.sources; srcIndex = 0;
@@ -520,6 +538,24 @@ function placePoint(sx,sy,sz,tx,ty,tz,out){
 }
 
 const rootsBuf = new Float32Array(256);
+let MED_WIN = 3*DEG, MED_CORE = 0.5*DEG;
+function meridianMedian(buf, W, H, ch){
+  const cx=W/2, cy=H/2, N=24, src=Float32Array.from(buf);
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+    const dx=x-cx, dy=y-cy, r=Math.hypot(dx,dy), a0=Math.atan2(dy,dx);
+    const vs=[[],[],[]];
+    for(let k=0;k<N;k++){
+      const a=a0+MED_WIN*(2*k/(N-1)-1);
+      if(Math.abs(a-a0)<MED_CORE) continue;
+      const px=Math.round(cx+r*Math.cos(a)), py=Math.round(cy+r*Math.sin(a));
+      if(px<0||py<0||px>=W||py>=H) continue;
+      const i=(py*W+px)*ch; vs[0].push(src[i]);
+      if(ch>1){ vs[1].push(src[i+1]); vs[2].push(src[i+2]); }
+    }
+    const o=(y*W+x)*ch;
+    for(let c=0;c<ch;c++) if(vs[c].length>3){ vs[c].sort((p,q)=>p-q); buf[o+c]=vs[c][vs[c].length>>1]; }
+  }
+}
 let lensBlur = 0;   // 镜头方向高斯扰动（弧度），0 = 关闭
 function addPixel(skyx, skyy, skyz, w, cr, cg, cb){
   // 相机：f = (cos alt cos az, cos alt sin az, sin alt)，右 = normalize(cross(f, up))
@@ -585,6 +621,7 @@ function renderChunk(count){
 }
 
 function postImage(){
+  if(MED_WIN>0 && MED_CORE<MED_WIN) meridianMedian(acc, W, H, 3);
   // 自动曝光：全图 99.5 分位亮度映射到 0.85（略低于饱和）
   const n=W*H, step=Math.max(1, Math.floor(n/20000));
   const samp=[];
@@ -1824,7 +1861,7 @@ function workerConfig(){
     hits:6, k:4, wmin:1e-4,
     bandR:bands.r, bandG:bands.g, bandB:bands.b, bandN:bands.n,
     camAlt:state.cam.alt*DEG, camAz:state.cam.az*DEG, fov:state.cam.fov*DEG, lens:state.cam.lens,
-    lensBlur:(state.cam.blur||0)*DEG,
+    lensBlur:0, mwin:state.render.mwin===undefined?3:state.render.mwin, mcore:state.render.mcore===undefined?0.5:state.render.mcore,
     boxMin:[state.layer.x0,state.layer.y0,state.layer.z0],
     boxMax:[state.layer.x1,state.layer.y1,state.layer.z1],
     ext:state.layer.ext||0,
@@ -2627,6 +2664,8 @@ function gpuFinish(){
     const raw=new Float32Array(j.res*j.res*4);
     gl.readPixels(0,0,j.res,j.res,gl.RGBA,gl.FLOAT,raw);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    MED_WIN=(state.render.mwin===undefined?3:state.render.mwin)*DEG; MED_CORE=(state.render.mcore===undefined?0.5:state.render.mcore)*DEG;
+    if(MED_WIN>0 && MED_CORE<MED_WIN) meridianMedian(raw, j.res, j.res, 4);
     state.lastFloat={data:raw, w:j.res, h:j.res, rays:j.traced, ev, mode:'gpu', flipY:true};
     const c2=$('viewimg'); c2.width=j.res; c2.height=j.res;
     const ctx2=c2.getContext('2d');
