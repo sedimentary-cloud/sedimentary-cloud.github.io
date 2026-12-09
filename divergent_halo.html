@@ -2831,7 +2831,7 @@ function renderGPU(){
   const cryW=cfg.crystals.map(c=>Math.max(0,c.weight||0));
   const cryTot=cryW.reduce((a,b)=>a+b,0)||1;
   gpuJob={cfg,gl,tl,sl,res,nSrc,nCry,cryW,cryTot,total,probe:state.gpuProbe||0,perSrc:Math.ceil(total/nSrc),
-          si:0,ci:0,remain:0,traced:0,seedBase:0,stop:false,raf:0,lastPresent:0,lastEv:16};
+          si:0,ci:0,remain:0,traced:0,seedBase:0,stop:false,raf:0,lastPresent:0,lastEv:16,t0:performance.now()};
   renderedSig=null; staleShown=false;
   gpuTiming.trace=0; gpuTiming.splat=0; gpuTiming.pending=[];
   $('pbar').style.width='0%';
@@ -3365,7 +3365,7 @@ function gpuFinish(){
   const tInfo=(gpuTiming.trace+gpuTiming.splat>0)
     ? ` · trace ${gpuTiming.trace.toFixed(0)}ms / splat ${gpuTiming.splat.toFixed(0)}ms`
     : '';
-  $('stat').textContent=`GPU 完成 · ${(j.traced/1e6).toFixed(2)}M 光线 · EV ${ev.toFixed(1)}`+tInfo+(j.stop?' · 已停止':'');
+  $('stat').textContent=`GPU 完成 · ${(j.traced/1e6).toFixed(2)}M 光线 · EV ${ev.toFixed(1)} · ${((performance.now()-j.t0)/1000).toFixed(1)}s`+tInfo+(j.stop?' · 已停止':'');
   setRenderBtn(false);
   renderedSig=sceneSig(); staleShown=false;
   try{
