@@ -551,7 +551,8 @@ function renderChunk(count){
     const nrefr = bandN[band];
     const n = traceCrystal(sx, sy, sz, nrefr, cntBuf);
     if(n <= 0) continue;
-    const cr = bandR[band]*inten, cg = bandG[band]*inten, cb = bandB[band]*inten;
+    const tw = S0.tint || [1,1,1];
+    const cr = bandR[band]*inten*tw[0], cg = bandG[band]*inten*tw[1], cb = bandB[band]*inten*tw[2];
     for(let j=0;j<n;j++){
       const nr = placePoint(sx,sy,sz, exD[j*3],exD[j*3+1],exD[j*3+2], rootsBuf);
       for(let k=0;k<nr;k++){
@@ -654,29 +655,36 @@ function defaultSources(n){
   const rnd=()=>{ st=(Math.imul(st,1664525)+1013904223)>>>0; return st/4294967296; };
   const out=[];
   const LET='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  const push=(tag,x,y,z,temp,intensity)=>{
-    out.push({
+  const push=(tag,x,y,z,temp,intensity,extra)=>{
+    out.push(Object.assign({
       id:out.length+1, name:'灯 '+LET[out.length%26]+' · '+tag,
       x, y, z, half:180, tilt:0, az:0,
       temp, intensity:+intensity.toFixed(1),
-      radius:0.1, points:4, ext:0, on:true
-    });
+      radius:0.1, points:4, ext:0, on:true, tint:[1,1,1]
+    }, extra||{}));
   };
-  // 1) 高色温（蓝白）：随机位置，亮度 2 倍
-  for(let i=0;i<3;i++){
-    const r=60+rnd()*200, a=rnd()*Math.PI*2;
-    push('蓝白', r*Math.cos(a), r*Math.sin(a), 10+rnd()*20,
-         8000+Math.round(rnd()*1000), 22+rnd()*6);
+  // ---- 马路 A（近）：y=-75，高 15m，间距 35m，贯穿 ±500 冰晶盒 ----
+  for(let x=-500; x<=500+1e-9; x+=35){
+    push('钠灯', x, -75, 15, 1950+Math.round(rnd()*150), 5+rnd()*2, {half:65});
   }
-  // 2) 钠灯：一条马路（y=-75，距观察者 75m），灯高 15m，间距 35m（国标主干道典型值），贯穿冰晶盒
-  const roadY=-75, roadZ=15, spacing=35;
-  for(let x=-300; x<=300+1e-9; x+=spacing){
-    push('钠灯', x, roadY, roadZ, 1900+Math.round(rnd()*200), 4+rnd()*2);
+  // ---- 马路 B（远）：y=-420，同样规格 ----
+  for(let x=-500; x<=500+1e-9; x+=35){
+    push('钠灯', x, -420, 15, 1950+Math.round(rnd()*150), 5+rnd()*2, {half:65});
   }
-  // 3) 白光：保持圆环 r=100，最亮
-  for(let i=0;i<2;i++){
-    const a=i*Math.PI + (rnd()-0.5)*0.5;
-    push('白光', 100*Math.cos(a), 100*Math.sin(a), 5+rnd()*25, 6500, 15+rnd()*5);
+  // ---- 广场灯（马路 A 外侧，高杆，数量少） ----
+  const plaza=[[-120,-210],[60,-235],[200,-215],[-260,-250]];
+  for(let i=0;i<plaza.length;i++){
+    const [px,py]=plaza[i];
+    const blue=i<2;
+    push(blue?'广场蓝白':'广场白', px, py, 26+rnd()*5,
+         blue?8500:6200, blue?18+rnd()*4:12+rnd()*4, {half:80});
+  }
+  // ---- 社区暗彩灯（两条马路之间，低杆，全球面） ----
+  const hues=[[0.10,0.35,1.0],[0.2,1.0,0.4],[1.0,0.25,0.2],[0.4,0.6,1.0],[1.0,0.7,0.2],[0.8,0.3,1.0],[0.3,1.0,0.9],[1.0,0.5,0.6]];
+  for(let i=0;i<10;i++){
+    const x=-420+rnd()*840, y=-120-rnd()*270, z=3+rnd()*3;
+    const tint=hues[i%hues.length];
+    push('社区彩灯', x, y, z, 2000+Math.round(rnd()*8000), 0.5+rnd()*0.8, {half:180, tint});
   }
   return out;
 }
@@ -689,7 +697,7 @@ const state = {
     Object.assign({id:2, name:'片状 plate',  weight:0.5}, ORIENT_PRESETS.plate),
   ],
   selCrystal: 0,
-  layer: { x0:-300, x1:300, y0:-300, y1:300, z0:0, z1:80, ext:0 },
+  layer: { x0:-500, x1:500, y0:-500, y1:500, z0:0, z1:80, ext:0 },
   cam: { alt:90, az:0, fov:180, lens:1, res:512 },
   render: { rays: 300e6, seed: 12345, mode: 'gpu' },
 };
@@ -1250,7 +1258,10 @@ function renderSourceList(){
     en.addEventListener('click',(e)=>{ e.stopPropagation(); });
     en.addEventListener('change',()=>{ s.on=en.checked; });
     const sw=document.createElement('div'); sw.className='swatch';
-    sw.style.background=spectrumColor(s.temp);
+    {
+      const c0=tempRGB(s.temp), tt=s.tint||[1,1,1];
+      sw.style.background=`rgb(${Math.round(255*Math.min(1,c0[0]*tt[0]))},${Math.round(255*Math.min(1,c0[1]*tt[1]))},${Math.round(255*Math.min(1,c0[2]*tt[2]))})`;
+    }
     const nm=document.createElement('div'); nm.className='nm'; nm.textContent=s.name;
     const pos=document.createElement('div'); pos.className='pos';
     {
@@ -1332,6 +1343,20 @@ function renderSourceEditor(){
   slider(cSpec,'强度', 'v', -1.3, 3, 0.02, lint, ()=>{ s.intensity=Math.pow(10,lint.v); },
          v=>{ const x=Math.pow(10,v); return x>=100?fmt(x,0):(x>=10?fmt(x,1):fmt(x,2)); });
 
+  {
+    const cr2=document.createElement('div'); cr2.className='row';
+    const cl2=document.createElement('label'); cl2.textContent='光色（乘色温）';
+    const ci2=document.createElement('input'); ci2.type='color';
+    const tt=s.tint||[1,1,1];
+    ci2.value='#'+[tt[0],tt[1],tt[2]].map(v=>Math.round(Math.max(0,Math.min(1,v))*255).toString(16).padStart(2,'0')).join('');
+    ci2.style.width='64px'; ci2.style.height='24px'; ci2.style.padding='0'; ci2.style.background='transparent'; ci2.style.border='none';
+    ci2.addEventListener('input', ()=>{
+      const h=ci2.value;
+      s.tint=[parseInt(h.slice(1,3),16)/255, parseInt(h.slice(3,5),16)/255, parseInt(h.slice(5,7),16)/255];
+      renderSourceList();
+    });
+    cr2.append(cl2,ci2); cSpec.append(cr2);
+  }
   const cSize=card(box,'尺寸与采样');
   slider(cSize,'灯半径', 'radius', 0, 2, 0.01, s, ()=>{}, v=>fmt(v,2)+'m');
   const pts={v:s.points||4};
@@ -1668,6 +1693,7 @@ function workerConfig(){
     lamp_r:s.radius||0, lamp_k:Math.max(1,Math.min(16,s.points|0||4)),
     wcum:spectrumCum(s.temp),
     intensity:s.intensity||1,
+    tint:s.tint||[1,1,1],
   }));
   if(!sources.length){ sources.push({name:'(空)',lamp_d:6,lamp_h:3,az:0,cone_on:false,cone_cos:-1,cone_ax:[0,0,-1],ext:0,wcum:[1,1,1,1,1,1,1,1,1],intensity:0}); }
   return {
@@ -1896,6 +1922,7 @@ uniform float uCosMax, uOneMinusCosMax, uTanMax;
 uniform vec3 uBandColor[9];
 uniform float uCdf[9];
 uniform float uIntensity;
+uniform vec3 uTint;
 layout(location=0) in vec4 aExit;
 out vec3 vColor;
 uint hash32(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
@@ -2054,7 +2081,7 @@ void main(){
   gl_PointSize=1.0;
   int band=0; float uu=float(hash32(uint(ray) ^ 0x85ebca6bu)>>8)*(1.0/16777216.0);
   for(int i=0;i<9;i++){ if(uu<=uCdf[i]){ band=i; break; } }
-  vColor=uBandColor[band]*uIntensity*f*w;
+  vColor=uBandColor[band]*uTint*uIntensity*f*w;
 }`;
 
 const GPU_TRACE_FS = `#version 300 es
@@ -2138,7 +2165,7 @@ function initGPU(){
   }
   const tl={}, sl={}, ol={};
   for(const n of ['uSeed','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(traceProg,n);
-  for(const n of ['uSeed','uRoot','uK','uLens','uConeOn','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uLampR','uLampK','uLampPt']) sl[n]=gl.getUniformLocation(splatProg,n);
+  for(const n of ['uSeed','uRoot','uK','uLens','uConeOn','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uLampR','uLampK','uLampPt']) sl[n]=gl.getUniformLocation(splatProg,n);
   for(const n of ['uAccum','uScale','uExposure']) ol[n]=gl.getUniformLocation(toneProg,n);
   gpuR = {gl, timerExt, traceProg, splatProg, toneProg, tfBuf, traceVAO, splatVAO, toneVAO, tf,
           makeAccum, tl, sl, ol, getW:()=>W, getH:()=>H, getFbo:()=>fbo, getAccum:()=>accumTex};
@@ -2262,6 +2289,7 @@ function gpuBatch(){
   gl.uniform3fv(sl.uBandColor, bandCol);
   gl.uniform1fv(sl.uCdf, j.cdf);
   gl.uniform1f(sl.uIntensity, src.intensity||1);
+  { const tt=src.tint||[1,1,1]; gl.uniform3f(sl.uTint, tt[0], tt[1], tt[2]); }
   gl.uniform1f(sl.uLampR, src.lamp_r||0);
   gl.uniform1i(sl.uLampK, src.lamp_k||1);
   gl.bindVertexArray(gpuR.splatVAO);
@@ -2596,7 +2624,7 @@ renderAll();
   }
   if(qs.get('big')==='1'){
     state.sources=defaultSources(10);
-    state.layer={x0:-300,x1:300,y0:-300,y1:300,z0:0,z1:80,ext:0};
+    state.layer={x0:-500,x1:500,y0:-500,y1:500,z0:0,z1:80,ext:0};
     buildCrystal(); renderAll();
   }
   if(qs.get('tiny')==='1'){
