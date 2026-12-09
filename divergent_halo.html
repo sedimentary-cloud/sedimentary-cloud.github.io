@@ -2385,7 +2385,7 @@ function initGPU(){
   for(const n of ['uAccum','uScale','uExposure']) ol[n]=gl.getUniformLocation(toneProg,n);
   const medProg=gpuCompile(gl, GPU_TONE_VS, GPU_MED_FS, null);
   const ml={}; for(const n of ['uSrc','uK']) ml[n]=gl.getUniformLocation(medProg,n);
-  let medTex=null, medFbo=null;
+  let medTex=null, medFbo=null, medTex2=null, medFbo2=null;
   function ensureMed(w,h){
     if(medTex && W===w && H===h) return;
     if(medTex) gl.deleteTexture(medTex);
@@ -2396,9 +2396,17 @@ function initGPU(){
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
     medFbo=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,medFbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,medTex,0);
+    if(medTex2) gl.deleteTexture(medTex2);
+    if(medFbo2) gl.deleteFramebuffer(medFbo2);
+    medTex2=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,medTex2);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,w,h,0,gl.RGBA,gl.FLOAT,null);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    medFbo2=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,medFbo2);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,medTex2,0);
   }
   gpuR = {gl, timerExt, traceProg, splatProg, toneProg, tfBuf, traceVAO, splatVAO, toneVAO, tf,
-          medProg, ml, ensureMed, getMed:()=>medTex,
+          medProg, ml, ensureMed, getMed:()=>medTex, getMed2:()=>medTex2, getMedFbo:()=>medFbo, getMedFbo2:()=>medFbo2,
           makeAccum, tl, sl, ol, getW:()=>W, getH:()=>H, getFbo:()=>fbo, getAccum:()=>accumTex};
   console.log('GPU renderer ready, timer='+(!!timerExt));
 }
@@ -2565,25 +2573,26 @@ function gpuShow(j){
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0,0,j.res,j.res);
   gl.disable(gl.BLEND);
-  const medK=(state.render.mwin>0)?1:0;
-  if(medK){
+  const medN=(state.render.mwin>0)?Math.max(1,Math.min(3,Math.round(state.render.mwin))):0;
+  let medSrc=gpuR.getAccum();
+  if(medN){
     gpuR.ensureMed(j.res,j.res);
-    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gl.useProgram(gpuR.medProg);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, gpuR.getAccum());
     gl.uniform1i(gpuR.ml.uSrc,0); gl.uniform1i(gpuR.ml.uK,1);
-    // 用 medFbo 渲染
-    const prev=gl.getParameter(gl.FRAMEBUFFER_BINDING);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, gpuR.medFbo);
     gl.bindVertexArray(gpuR.toneVAO);
-    gl.drawArrays(gl.TRIANGLES,0,3);
+    for(let pass=0;pass<medN;pass++){
+      const dst=pass%2===0 ? gpuR.getMedFbo() : gpuR.getMedFbo2();
+      gl.bindFramebuffer(gl.FRAMEBUFFER,dst);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, medSrc);
+      gl.drawArrays(gl.TRIANGLES,0,3);
+      medSrc = pass%2===0 ? gpuR.getMed() : gpuR.getMed2();
+    }
     gl.bindVertexArray(null);
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   gl.useProgram(gpuR.toneProg);
   gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, medK? gpuR.getMed() : gpuR.getAccum());
+  gl.bindTexture(gl.TEXTURE_2D, medSrc);
   gl.uniform1i(ol.uAccum,0);
   gl.uniform1f(ol.uScale, 1/Math.max(j.traced,1));
   gl.uniform1f(ol.uExposure, ev);
@@ -2732,25 +2741,26 @@ function gpuFinish(){
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0,0,j.res,j.res);
   gl.disable(gl.BLEND);
-  const medK=(state.render.mwin>0)?1:0;
-  if(medK){
+  const medN=(state.render.mwin>0)?Math.max(1,Math.min(3,Math.round(state.render.mwin))):0;
+  let medSrc=gpuR.getAccum();
+  if(medN){
     gpuR.ensureMed(j.res,j.res);
-    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gl.useProgram(gpuR.medProg);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, gpuR.getAccum());
     gl.uniform1i(gpuR.ml.uSrc,0); gl.uniform1i(gpuR.ml.uK,1);
-    // 用 medFbo 渲染
-    const prev=gl.getParameter(gl.FRAMEBUFFER_BINDING);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, gpuR.medFbo);
     gl.bindVertexArray(gpuR.toneVAO);
-    gl.drawArrays(gl.TRIANGLES,0,3);
+    for(let pass=0;pass<medN;pass++){
+      const dst=pass%2===0 ? gpuR.getMedFbo() : gpuR.getMedFbo2();
+      gl.bindFramebuffer(gl.FRAMEBUFFER,dst);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, medSrc);
+      gl.drawArrays(gl.TRIANGLES,0,3);
+      medSrc = pass%2===0 ? gpuR.getMed() : gpuR.getMed2();
+    }
     gl.bindVertexArray(null);
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   gl.useProgram(gpuR.toneProg);
   gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, medK? gpuR.getMed() : gpuR.getAccum());
+  gl.bindTexture(gl.TEXTURE_2D, medSrc);
   gl.uniform1i(ol.uAccum,0);
   gl.uniform1f(ol.uScale, 1/Math.max(j.traced,1));
   gl.uniform1f(ol.uExposure, ev);
