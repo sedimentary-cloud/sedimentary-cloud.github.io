@@ -1107,7 +1107,7 @@ function buildScene(){
   for(let i=0;i<state.sources.length;i++){
     const s=state.sources[i];
     const p=[s.x,s.y,s.z];
-    const col=tempRGB(s.temp);
+    const col=sourceColor(s);
     const tilt=s.tilt*DEG, az=s.az*DEG;
     const ax=[-Math.sin(tilt)*Math.cos(az), -Math.sin(tilt)*Math.sin(az), -Math.cos(tilt)];
     const half=Math.min(s.half,180)*DEG;
@@ -1270,8 +1270,8 @@ function renderSourceList(){
     en.addEventListener('change',()=>{ s.on=en.checked; });
     const sw=document.createElement('div'); sw.className='swatch';
     {
-      const c0=tempRGB(s.temp), tt=s.tint||[1,1,1];
-      sw.style.background=`rgb(${Math.round(255*Math.min(1,c0[0]*tt[0]))},${Math.round(255*Math.min(1,c0[1]*tt[1]))},${Math.round(255*Math.min(1,c0[2]*tt[2]))})`;
+      const c0=sourceColor(s);
+      sw.style.background=`rgb(${Math.round(255*c0[0])},${Math.round(255*c0[1])},${Math.round(255*c0[2])})`;
     }
     const nm=document.createElement('div'); nm.className='nm'; nm.textContent=s.name;
     const pos=document.createElement('div'); pos.className='pos';
@@ -1367,6 +1367,32 @@ function renderSourceEditor(){
       renderSourceList();
     });
     cr2.append(cl2,ci2); cSpec.append(cr2);
+  }
+  // 9 波段光谱编辑
+  {
+    const ttl=document.createElement('div'); ttl.className='cardT'; ttl.textContent='光谱（9 波段，400–700nm）';
+    cSpec.append(ttl);
+    const gw=sourceWeights(s);
+    const grid=document.createElement('div'); grid.className='grid3';
+    const inputs=[];
+    for(let i=0;i<9;i++){
+      const cell=document.createElement('div');
+      const lam=Math.round(400+i*(300/8));
+      const lb=document.createElement('div'); lb.className='mono2'; lb.textContent=lam+'nm';
+      const inp=document.createElement('input');
+      inp.type='range'; inp.min='0'; inp.max='1'; inp.step='0.01'; inp.value=String(gw[i]);
+      inputs.push(inp);
+      inp.addEventListener('input', ()=>{
+        s.spec=inputs.map(x=>parseFloat(x.value));
+        renderSourceList(); buildScene();
+      });
+      cell.append(lb,inp); grid.append(cell);
+    }
+    cSpec.append(grid);
+    const rst=document.createElement('button'); rst.textContent='重置为黑体光谱（按色温）';
+    rst.style.marginTop='4px'; rst.style.width='100%';
+    rst.addEventListener('click', ()=>{ s.spec=null; renderSourceEditor(); renderSourceList(); });
+    cSpec.append(rst);
   }
   const cSize=card(box,'尺寸与采样');
   slider(cSize,'灯半径', 'radius', 0, 2, 0.01, s, ()=>{}, v=>fmt(v,2)+'m');
@@ -1664,6 +1690,37 @@ function spectrumColor(temp){
   return `rgb(${c(r)},${c(g)},${c(b)})`;
 }
 
+function spectrumWeights(temp){
+  const w=[]; let mx=1e-30;
+  for(let i=0;i<9;i++){
+    const lam=400+i*(300/8);
+    const x=1.4388e7/(lam*Math.max(1000,temp));
+    const B=1/Math.pow(lam/1000,5)/(Math.exp(x)-1);
+    w.push(B); if(B>mx) mx=B;
+  }
+  return w.map(v=>v/mx);
+}
+function specCum(w){
+  const sum=w.reduce((a,b)=>a+b,0)||1;
+  let acc=0; return w.map(v=>{ acc+=v/sum; return acc; });
+}
+function sourceWeights(src){
+  return (src && Array.isArray(src.spec) && src.spec.length===9 && src.spec.some(v=>v>0))
+    ? src.spec.map(v=>Math.max(0,v))
+    : spectrumWeights(src ? src.temp : 6500);
+}
+function spectrumRGB(w){
+  const bc=bandColors(); let r=0,g=0,b=0;
+  for(let i=0;i<9;i++){ r+=w[i]*bc[i][0]; g+=w[i]*bc[i][1]; b+=w[i]*bc[i][2]; }
+  const m=Math.max(r,g,b,1e-6);
+  return [r/m, g/m, b/m];
+}
+function sourceColor(src){
+  const c=spectrumRGB(sourceWeights(src));
+  const t=(src && src.tint) || [1,1,1];
+  return [Math.min(1,c[0]*t[0]), Math.min(1,c[1]*t[1]), Math.min(1,c[2]*t[2])];
+}
+
 function spectrumCum(temp){
   const w=[]; let sum=0;
   for(let i=0;i<9;i++){
@@ -1702,7 +1759,7 @@ function workerConfig(){
     ext:0,
     n:1.31,
     lamp_r:s.radius||0, lamp_k:Math.max(1,Math.min(16,s.points|0||4)),
-    wcum:spectrumCum(s.temp),
+    wcum:s.spec?specCum(sourceWeights(s)):spectrumCum(s.temp),
     intensity:s.intensity||1,
     tint:s.tint||[1,1,1],
   }));
