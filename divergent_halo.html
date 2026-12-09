@@ -653,33 +653,34 @@ function defaultSources(n){
   let st=987654321;
   const rnd=()=>{ st=(Math.imul(st,1664525)+1013904223)>>>0; return st/4294967296; };
   const out=[];
-  for(let i=0;i<n;i++){
-    const ang=i*(Math.PI*2/n) + (rnd()-0.5)*0.45;
-    // 三类灯：高色温(3) / 钠灯(5) / 白色最亮(2)
-    let temp, intensity, tag;
-    if(i<3){            // 高色温、较亮
-      temp=8000+Math.round(rnd()*1000);
-      intensity=+(11+rnd()*3).toFixed(1);
-      tag='高色温';
-    } else if(i<8){     // 钠灯、稍暗
-      temp=1900+Math.round(rnd()*200);
-      intensity=+(4+rnd()*2).toFixed(1);
-      tag='钠灯';
-    } else {            // 白色、最亮
-      temp=6500;
-      intensity=+(15+rnd()*5).toFixed(1);
-      tag='白光';
-    }
+  const LET='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const push=(tag,x,y,z,temp,intensity)=>{
     out.push({
-      id:i+1, name:'灯 '+String.fromCharCode(65+i)+' · '+tag,
-      x:100*Math.cos(ang), y:100*Math.sin(ang), z:5+rnd()*25,
-      half:180, tilt:0, az:0,
-      temp, intensity,
+      id:out.length+1, name:'灯 '+LET[out.length%26]+' · '+tag,
+      x, y, z, half:180, tilt:0, az:0,
+      temp, intensity:+intensity.toFixed(1),
       radius:0.1, points:4, ext:0, on:true
     });
+  };
+  // 1) 高色温（蓝白）：随机位置，亮度 2 倍
+  for(let i=0;i<3;i++){
+    const r=60+rnd()*200, a=rnd()*Math.PI*2;
+    push('蓝白', r*Math.cos(a), r*Math.sin(a), 10+rnd()*20,
+         8000+Math.round(rnd()*1000), 22+rnd()*6);
+  }
+  // 2) 钠灯：一条马路（y=-75，距观察者 75m），灯高 15m，间距 35m（国标主干道典型值），贯穿冰晶盒
+  const roadY=-75, roadZ=15, spacing=35;
+  for(let x=-300; x<=300+1e-9; x+=spacing){
+    push('钠灯', x, roadY, roadZ, 1900+Math.round(rnd()*200), 4+rnd()*2);
+  }
+  // 3) 白光：保持圆环 r=100，最亮
+  for(let i=0;i<2;i++){
+    const a=i*Math.PI + (rnd()-0.5)*0.5;
+    push('白光', 100*Math.cos(a), 100*Math.sin(a), 5+rnd()*25, 6500, 15+rnd()*5);
   }
   return out;
 }
+
 const state = {
   sources: defaultSources(10),
   sel: 0,
