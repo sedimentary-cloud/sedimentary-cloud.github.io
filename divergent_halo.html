@@ -710,6 +710,7 @@ const state = {
   crystals: [
     Object.assign({id:1, name:'柱状 column', weight:1.5}, ORIENT_PRESETS.column),
     Object.assign({id:2, name:'片状 plate',  weight:0.5}, ORIENT_PRESETS.plate),
+    Object.assign({id:3, name:'随机', weight:0.5}, ORIENT_PRESETS.random, {height:1.0}),
   ],
   selCrystal: 0,
   layer: { x0:-500, x1:500, y0:-500, y1:500, z0:0, z1:200, ext:0.003 },
