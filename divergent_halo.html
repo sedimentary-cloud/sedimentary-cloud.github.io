@@ -223,7 +223,6 @@ function setup(c){
   bandB = new Float32Array(c.bandB); bandN = new Float32Array(c.bandN); nB = c.bandR.length;
   camAlt = c.camAlt; camAz = c.camAz; fov = c.fov; lens = c.lens;
   lensBlur = c.lensBlur || 0;
-  merA = (c.merA===undefined?0.8:c.merA); merS = (c.merS===undefined?0.2*DEG:c.merS);
   cosMax = Math.cos(fov*0.5); oneMinusCosMax = 1 - cosMax; tanMax = Math.max(Math.tan(fov*0.5), 1e-6);
   boxMin = c.boxMin; boxMax = c.boxMax; layerExt = c.ext || 0; jeps = (c.jeps===undefined?1e-4:c.jeps);
   srcList = c.sources; srcIndex = 0;
@@ -381,7 +380,6 @@ function boxExitT(px,py,pz, dx,dy,dz){
 }
 let layerExt=0;
 let jeps=1e-4;   // |J| 下限 = jeps*|D|，抑制近退化样本
-let merA=0.8, merS=0.2*DEG;   // 子午线大圆衰减：a 与宽度（弧度）
 
 function preparePlace(sx,sy,sz,tx,ty,tz){
   const P = curSrc;
@@ -576,20 +574,9 @@ function renderChunk(count){
     const cr = bandR[band]*inten*tw[0], cg = bandG[band]*inten*tw[1], cb = bandB[band]*inten*tw[2];
     for(let j=0;j<n;j++){
       const nr = placePoint(sx,sy,sz, exD[j*3],exD[j*3+1],exD[j*3+2], rootsBuf);
-      const mnx = -Math.sin(S0.az), mny = Math.cos(S0.az);
       for(let k=0;k<nr;k++){
         const o = k*4;
-        let dx = -rootsBuf[o], dy = -rootsBuf[o+1], dz = -rootsBuf[o+2];
-        if(merS > 0){
-          const beta = dx*mnx + dy*mny;
-          const band = 3*merS;
-          if(Math.abs(beta) < band){
-            const del = merS*gauss();
-            const cc = Math.cos(del), ss = Math.sin(del);
-            const nx = cc*dx - ss*dy, ny = ss*dx + cc*dy;
-            dx = nx; dy = ny;
-          }
-        }
+        const dx = -rootsBuf[o], dy = -rootsBuf[o+1], dz = -rootsBuf[o+2];
         addPixel(dx, dy, dz, exW[j]*rootsBuf[o+3], cr, cg, cb);
       }
     }
@@ -746,7 +733,7 @@ const state = {
   selCrystal: 0,
   layer: { x0:-500, x1:500, y0:-500, y1:500, z0:0, z1:200, ext:0.003 },
   cam: { alt:90, az:0, fov:180, lens:1, res:512, blur:0.05 },
-  render: { rays: 300e6, seed: 12345, mode: 'gpu', merA:0.8, merS:0.25 },
+  render: { rays: 300e6, seed: 12345, mode: 'gpu' },
 };
 function curCrystal(){ return state.crystals[state.selCrystal] || state.crystals[0]; }
 // 设备相关默认：竖屏/窄屏把预算降到 2M；没有 GPU 时只用 CPU
@@ -1614,7 +1601,6 @@ function renderRenderEditor(){
   const lg={lg:Math.log10(r.rays)};
   const budgetText=(v)=>{ const n=Math.pow(10,v); return n>=1e9?(n/1e9).toFixed(n>=1e10?0:1)+'G':(n>=1e6?(n/1e6).toFixed(1)+'M':(n/1e3).toFixed(0)+'k'); };
   slider(box,'光线预算','lg',5,11,0.02,lg,()=>{ r.rays=Math.round(Math.pow(10,lg.lg)); }, budgetText);
-  slider(box,'子午线重分配 σ（度）','merS',0,1.0,0.01,r,()=>{},v=>{ const x=+v||0; return x<=0?'关闭':x.toFixed(2)+'°'; });
   const row=document.createElement('div'); row.className='row';
   const l=document.createElement('label'); l.textContent='分辨率';
   const sel=document.createElement('select');
@@ -1825,7 +1811,7 @@ function workerConfig(){
     hits:6, k:4, wmin:1e-4,
     bandR:bands.r, bandG:bands.g, bandB:bands.b, bandN:bands.n,
     camAlt:state.cam.alt*DEG, camAz:state.cam.az*DEG, fov:state.cam.fov*DEG, lens:state.cam.lens,
-    lensBlur:(state.cam.blur||0)*DEG, merA:state.render.merA||0, merS:(state.render.merS||0)*DEG,
+    lensBlur:(state.cam.blur||0)*DEG,
     boxMin:[state.layer.x0,state.layer.y0,state.layer.z0],
     boxMax:[state.layer.x1,state.layer.y1,state.layer.z1],
     ext:state.layer.ext||0,
@@ -2040,7 +2026,6 @@ uniform int uRoot, uK, uLens, uConeOn;
 uniform float uLampD, uLampH, uAz, uExt, uLampR;
 uniform float uJeps;
 uniform float uLensBlur;
-uniform float uMerA, uMerS;
 uniform int uLampK, uLampPt;
 uniform float uConeCos;
 uniform vec3 uConeAx;
@@ -2208,18 +2193,7 @@ void main(){
     float g2=sqrt(-2.0*log(u3))*cos(6.283185307179586*u4);
     sky=normalize(sky + uLensBlur*(g1*rgt + g2*upv));
   }
-  if(uMerS>0.0){
-    float merBeta=dot(sky.xy, vec2(-sin(uAz), cos(uAz)));
-    if(abs(merBeta) < 3.0*uMerS){
-      uint mh=hash32(uSeed ^ (uint(ray)*0x27d4eb2du) ^ (uint(gl_VertexID)*0x9e3779b1u));
-      uint mh2=hash32(mh);
-      float mu1=max(float(mh>>8)*(1.0/16777216.0),1e-7);
-      float mu2=float(mh2>>8)*(1.0/16777216.0);
-      float mdel=uMerS*sqrt(-2.0*log(mu1))*cos(6.283185307179586*mu2);
-      float mc=cos(mdel), ms=sin(mdel);
-      sky.xy=vec2(mc*sky.x-ms*sky.y, ms*sky.x+mc*sky.y);
-    }
-  }
+
   float cz=dot(sky,fwd);
   float cx=dot(sky,rgt);
   float cy=dot(sky,upv);
@@ -2317,7 +2291,7 @@ function initGPU(){
   }
   const tl={}, sl={}, ol={};
   for(const n of ['uSeed','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(traceProg,n);
-  for(const n of ['uSeed','uRoot','uK','uLens','uConeOn','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uMerA','uMerS','uLampR','uLampK','uLampPt']) sl[n]=gl.getUniformLocation(splatProg,n);
+  for(const n of ['uSeed','uRoot','uK','uLens','uConeOn','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uLampR','uLampK','uLampPt']) sl[n]=gl.getUniformLocation(splatProg,n);
   for(const n of ['uAccum','uScale','uExposure']) ol[n]=gl.getUniformLocation(toneProg,n);
   gpuR = {gl, timerExt, traceProg, splatProg, toneProg, tfBuf, traceVAO, splatVAO, toneVAO, tf,
           makeAccum, tl, sl, ol, getW:()=>W, getH:()=>H, getFbo:()=>fbo, getAccum:()=>accumTex};
@@ -2443,8 +2417,7 @@ function gpuBatch(){
   gl.uniform1f(sl.uIntensity, src.intensity||1);
   gl.uniform1f(sl.uJeps, j.cfg.jeps===undefined?1e-4:j.cfg.jeps);
   gl.uniform1f(sl.uLensBlur, j.cfg.lensBlur||0);
-  gl.uniform1f(sl.uMerA, j.cfg.merA===undefined?0.8:j.cfg.merA);
-  gl.uniform1f(sl.uMerS, j.cfg.merS===undefined?0.2*DEG:j.cfg.merS);
+
   { const tt=src.tint||[1,1,1]; gl.uniform3f(sl.uTint, tt[0], tt[1], tt[2]); }
   gl.uniform1f(sl.uLampR, src.lamp_r||0);
   gl.uniform1i(sl.uLampK, src.lamp_k||1);
@@ -2704,8 +2677,6 @@ renderAll();
   const qs=new URLSearchParams(location.search);
   if(qs.get('ext')!==null && qs.get('ext')!==''){ state.layer.ext=parseFloat(qs.get('ext'))||0; renderLayerEditor(); }
   if(qs.get('blur')!==null && qs.get('blur')!==''){ state.cam.blur=Math.max(0,Math.min(0.3,parseFloat(qs.get('blur'))||0)); renderCamEditor(); }
-  if(qs.get('merA')!==null && qs.get('merA')!==''){ state.render.merA=Math.max(0,Math.min(1,parseFloat(qs.get('merA'))||0)); renderRenderEditor(); }
-  if(qs.get('merS')!==null && qs.get('merS')!==''){ state.render.merS=Math.max(0.01,Math.min(1,parseFloat(qs.get('merS'))||0.2)); renderRenderEditor(); }
   if(qs.get('rays')) state.render.rays=parseFloat(qs.get('rays'));
   if(qs.get('res')) state.cam.res=parseInt(qs.get('res'),10);
   if(qs.get('mode')) state.render.mode=qs.get('mode');
