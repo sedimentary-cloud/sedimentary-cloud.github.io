@@ -678,7 +678,8 @@ function defaultSources(n){
     }
   }
   // ---- 广场灯（马路 A 外侧，高杆，数量少） ----
-  const plaza=[[-120,-210],[60,-235],[200,-215],[-260,-250]];
+  // 广场灯放在观察者另一侧（+y），与两条马路的灯光形成对置
+  const plaza=[[-150,220],[80,260],[230,195],[-270,245]];
   for(let i=0;i<plaza.length;i++){
     const [px,py]=plaza[i];
     const blue=i<2;
