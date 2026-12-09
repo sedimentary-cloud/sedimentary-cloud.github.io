@@ -192,7 +192,7 @@ let curSrc = null, perSource = 0, srcDone = 0, budget = 0;
 let st = 1;
 const TAU = 6.283185307179586;
 const proj = new Float32Array(20);
-const exD = new Float32Array(12), exW = new Float32Array(4);
+const exD = new Float32Array(18), exW = new Float32Array(6);
 
 function hash32(x){ x=x>>>0; x^=x>>>16; x=Math.imul(x,0x7feb352d)>>>0; x^=x>>>15; x=Math.imul(x,0x846ca68b)>>>0; x^=x>>>16; return x>>>0; }
 function pcg(){ st=(Math.imul(st,747796405)+2891336453)>>>0; const w=Math.imul((((st>>>((st>>>28)+4))^st)>>>0),277803737)>>>0; return ((w>>>22)^w)>>>0; }
@@ -837,6 +837,7 @@ const state = {
   selCrystal: 0,
   layer: { x0:-500, x1:500, y0:-500, y1:500, z0:0, z1:200, ext:0.003 },
   ground: { on:true, alb:0.9, R:500, prob:0.15, depth:4, show3d:true, relErr:false, cap:4096 },
+  bounces: 3,   // 冰晶内反射次数（决定每次命中的出口数 = bounces+1）
   cam: { alt:90, az:0, fov:180, lens:1, res:512 },
   render: { rays: 300e6, seed: 12345, mode: 'gpu', mwin:1 },
 };
@@ -1876,6 +1877,7 @@ function renderRenderEditor(){
   const budgetText=(v)=>{ const n=Math.pow(10,v); return n>=1e9?(n/1e9).toFixed(n>=1e10?0:1)+'G':(n>=1e6?(n/1e6).toFixed(1)+'M':(n/1e3).toFixed(0)+'k'); };
   slider(box,'光线预算','lg',5,11,0.02,lg,()=>{ r.rays=Math.round(Math.pow(10,lg.lg)); }, budgetText);
   slider(box,'中值滤波窗口（像素半径）','mwin',1,4,1,r,()=>{},v=>Math.round(+v||1)+' px');
+  slider(box,'冰晶内反射次数','bounces',1,5,1,state,()=>{},v=>Math.round(+v)+' 次（出口 '+(Math.round(+v)+1)+' 个）');
   const row=document.createElement('div'); row.className='row';
   const l=document.createElement('label'); l.textContent='分辨率';
   const sel=document.createElement('select');
@@ -2097,7 +2099,7 @@ function workerConfig(){
   return {
     W:state.cam.res, H:state.cam.res,
     crystals,
-    hits:6, k:4, wmin:1e-4,
+    hits: Math.max(1,Math.min(5,state.bounces|0||3)), k: traceKMax(), wmin:1e-4,
     bandR:bands.r, bandG:bands.g, bandB:bands.b, bandN:bands.n,
     camAlt:state.cam.alt*DEG, camAz:state.cam.az*DEG, fov:state.cam.fov*DEG, lens:state.cam.lens,
     lensBlur:0, mwin:state.render.mwin===undefined?0.9:state.render.mwin, mcore:state.render.mcore===undefined?0.3:state.render.mcore,
@@ -2205,7 +2207,7 @@ uniform float uZenTheta[257];
 uniform float uBandN[9];
 uniform float uCdf[9];
 uniform int uNB;
-out vec4 v0; out vec4 v1; out vec4 v2; out vec4 v3;
+out vec4 v0; out vec4 v1; out vec4 v2; out vec4 v3; out vec4 v4; out vec4 v5;
 uint hash32(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
 uint pcgNext(inout uint s){ s=s*747796405u+2891336453u; uint w=((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
 float rnd(inout uint s){ return float(pcgNext(s)>>8)*(1.0/16777216.0); }
@@ -2325,7 +2327,7 @@ void main(){
     float R1=fresnel(D1,rr1);
     vec3 dout=normalize(rr1*dir-(rr1-sb)*cb*nb);
     vec4 e=vec4(normalize(R*dout), w*(1.0-R1));
-    if(slot==1) v1=e; else if(slot==2) v2=e; else v3=e;
+    if(slot==1) v1=e; else if(slot==2) v2=e; else if(slot==3) v3=e; else if(slot==4) v4=e; else v5=e;
     slot++;
     dir=normalize(dir-2.0*cb*nb);
     w*=R1;
@@ -2333,6 +2335,8 @@ void main(){
   if(slot<2) v1=vec4(0.0);
   if(slot<3) v2=vec4(0.0);
   if(slot<4) v3=vec4(0.0);
+  if(slot<5) v4=vec4(0.0);
+  if(slot<6) v5=vec4(0.0);
 }`;
 
 const GPU_SPLAT_VS = `#version 300 es
@@ -2650,6 +2654,20 @@ const GPU_TONE_VS = `#version 300 es
 precision highp float;
 void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2)); gl_Position=vec4(p*2.0-1.0,0.0,1.0); }`;
 
+function traceKMax(){ return Math.max(2, Math.min(6, ((state.bounces|0)||3)+1)); }   // 出口槽数 = 内反射次数+1
+function traceVaryings(kmax){ const a=[]; for(let i=0;i<kmax;i++) a.push('v'+i); return a; }
+// 内反射次数改变时重建 trace 程序（transform feedback 的 varying 列表是编译期固定的）
+function gpuResetTrace(kmax){
+  const gl=gpuR.gl;
+  if(gpuR.traceProg) gl.deleteProgram(gpuR.traceProg);
+  const p=gpuCompile(gl, GPU_TRACE_VS, GPU_TRACE_FS, traceVaryings(kmax));
+  const tl={};
+  for(const n of ['uSeed','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(p,n);
+  gpuR.traceProg=p; gpuR.tl=tl; gpuR.K=kmax;
+  gl.bindBuffer(gl.ARRAY_BUFFER, gpuR.tfBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, 262144*kmax*16, gl.DYNAMIC_COPY);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+}
 function gpuCompile(gl, vsSrc, fsSrc, tfVaryings){
   const p=gl.createProgram();
   const mk=(t,src)=>{ const sh=gl.createShader(t); gl.shaderSource(sh,src); gl.compileShader(sh);
@@ -2668,12 +2686,13 @@ function initGPU(){
   if(!gl){ console.warn('no webgl2'); return; }
   if(!gl.getExtension('EXT_color_buffer_float')){ console.warn('no float fbo'); return; }
   const timerExt=gl.getExtension('EXT_disjoint_timer_query_webgl2');
-  const traceProg=gpuCompile(gl, GPU_TRACE_VS, GPU_TRACE_FS, ['v0','v1','v2','v3']);
+  const KMAX=traceKMax();
+  const traceProg=gpuCompile(gl, GPU_TRACE_VS, GPU_TRACE_FS, traceVaryings(KMAX));
   const splatProg=gpuCompile(gl, GPU_SPLAT_VS, GPU_SPLAT_FS, null);
   const toneProg=gpuCompile(gl, GPU_TONE_VS, GPU_TONE_FS, null);
   const tfBuf=gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER,tfBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, 262144*4*4*4, gl.DYNAMIC_COPY);
+  gl.bufferData(gl.ARRAY_BUFFER, 262144*KMAX*16, gl.DYNAMIC_COPY);
   const traceVAO=gl.createVertexArray();
   const tf=gl.createTransformFeedback();
   gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK,tf);
@@ -2733,7 +2752,7 @@ function initGPU(){
     medFbo2=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,medFbo2);
     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,medTex2,0);
   }
-  gpuR = {gl, timerExt, traceProg, splatProg, toneProg, tfBuf, traceVAO, splatVAO, toneVAO, tf,
+  gpuR = {K:KMAX, gl, timerExt, traceProg, splatProg, toneProg, tfBuf, traceVAO, splatVAO, toneVAO, tf,
           medProg, ml, ensureMed, getMed:()=>medTex, getMed2:()=>medTex2, getMedFbo:()=>medFbo, getMedFbo2:()=>medFbo2,
           makeAccum, tl, sl, ol, getW:()=>W, getH:()=>H, getFbo:()=>fbo, getAccum:()=>accumTex};
   console.log('GPU renderer ready, timer='+(!!timerExt));
@@ -2803,6 +2822,7 @@ function setGroundGPU(g){
 let gpuJob = null;
 function renderGPU(){
   if(!gpuR){ initGPU(); if(!gpuR) return; }
+  if(gpuR.K!==traceKMax()) gpuResetTrace(traceKMax());
   const gl=gpuR.gl, tl=gpuR.tl, sl=gpuR.sl;
   const cfg=workerConfig();
   const res=state.cam.res;
@@ -2820,7 +2840,7 @@ function renderGPU(){
   gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
   gl.useProgram(gpuR.traceProg);
-  gl.uniform1i(tl.uK, 4);
+  gl.uniform1i(tl.uK, gpuR.K);
   gl.uniform1i(tl.uHits, cfg.hits);
   gl.uniform1f(tl.uWMin, cfg.wmin);
   gl.uniform1fv(tl.uBandN, new Float32Array(cfg.bandN));
@@ -2831,7 +2851,7 @@ function renderGPU(){
   const cryW=cfg.crystals.map(c=>Math.max(0,c.weight||0));
   const cryTot=cryW.reduce((a,b)=>a+b,0)||1;
   gpuJob={cfg,gl,tl,sl,res,nSrc,nCry,cryW,cryTot,total,probe:state.gpuProbe||0,perSrc:Math.ceil(total/nSrc),
-          si:0,ci:0,remain:0,traced:0,seedBase:0,stop:false,raf:0,lastPresent:0,lastEv:16,t0:performance.now()};
+          si:0,ci:0,remain:0,traced:0,seedBase:0,stop:false,raf:0,lastPresent:0,lastEv:16,K:gpuR.K,t0:performance.now()};
   renderedSig=null; staleShown=false;
   gpuTiming.trace=0; gpuTiming.splat=0; gpuTiming.pending=[];
   $('pbar').style.width='0%';
@@ -2878,7 +2898,7 @@ function gpuBatch(){
   const j=gpuJob; if(!j) return false;
   if(j.stop){ gpuFinish(); return false; }
   const gl=j.gl, tl=j.tl, sl=j.sl, src=j.cfg.sources[j.si];
-  const K=4, BATCH=262144;
+  const K=j.K, BATCH=262144;
   const n=Math.min(BATCH, j.remain);
   // gpuPresent 会把 framebuffer 解绑，这里必须重新绑定累加 FBO
   gl.bindFramebuffer(gl.FRAMEBUFFER, gpuR.getFbo());
@@ -3464,6 +3484,7 @@ renderAll();
   const qs=new URLSearchParams(location.search);
   if(qs.get('ext')!==null && qs.get('ext')!==''){ state.layer.ext=parseFloat(qs.get('ext'))||0; renderLayerEditor(); }
   if(qs.get('dump')==='1'){ state.autoDump=true; }
+  if(qs.get('bounces')) state.bounces=Math.max(1,Math.min(5,parseInt(qs.get('bounces'),10)||3));
   if(qs.get('probe')){ state.gpuProbe=Math.max(1,parseInt(qs.get('probe'),10)||1); }
   if(qs.get('groundtest')==='1'){ setTimeout(()=>{ try{
     const g=buildGround(state.ground||{});
