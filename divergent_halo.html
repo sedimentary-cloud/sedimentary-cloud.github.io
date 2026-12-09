@@ -176,6 +176,21 @@ function rnd(){ return (pcg()>>>8)*5.960464477539063e-8; }
 
 let crystals=[], cryCum=[], cryTotal=1, curCry=-1;
 function gauss(){ let u=0,v=0; while(u<=0) u=rnd(); v=rnd(); return Math.sqrt(-2*Math.log(u))*Math.cos(TAU*v); }
+function sampleZenGauss(){
+  // 折叠高斯提议 + sinθ 接受：精确得到 ∝ N(θ;θ0,σ)·sinθ 的分布，无 LUT 分辨率限制
+  const L = Math.PI/2 - zenMean;          // 纬度均值（zenMean 为弧度）
+  const sg = Math.max(zenStd, 1e-6);
+  const thMax = Math.min(Math.PI/2, zenMean + 3*sg);
+  const sinMax = Math.max(1e-6, Math.sin(thMax));
+  for(let i=0;i<128;i++){
+    const lat = L + sg*gauss();
+    let th = Math.PI/2 - lat;
+    th = th % (2*Math.PI); if(th<0) th += 2*Math.PI; if(th>Math.PI) th = 2*Math.PI - th;
+    if(rnd()*sinMax <= Math.sin(th)) return th;
+  }
+  return zenMean;
+}
+
 function sampleRoll(){
   return rollMode ? (rollMean + rollStd*gauss()) : (TAU*rnd());
 }
@@ -238,12 +253,7 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN){
   if(zenMode === 0){ zen = Math.acos(2*rnd()-1); az = TAU*rnd(); roll = sampleRoll(); }
   else if(zenMode === 1){ zen = zenMean; az = TAU*rnd(); roll = sampleRoll(); }
   else {
-    const uu = rnd();
-    let lo=0, hi=256;
-    for(let i=0;i<8;i++){ const mid=(lo+hi)>>1; if(zenLut[mid] < uu) lo=mid; else hi=mid; }
-    const c0=zenLut[lo], c1=zenLut[hi];
-    const tt=Math.min(1,Math.max(0,(uu-c0)/Math.max(c1-c0,1e-12)));
-    zen = zenTheta[lo] + (zenTheta[hi]-zenTheta[lo])*tt;
+    zen = sampleZenGauss();
     az = TAU*rnd(); roll = sampleRoll();
   }
   if(zen<0) zen=0; else if(zen>Math.PI) zen=Math.PI;
@@ -1770,12 +1780,22 @@ void main(){
   if(uZenMode==0){ zen=acos(clamp(2.0*rnd(st)-1.0,-1.0,1.0)); az=6.283185307179586*rnd(st); }
   else if(uZenMode==1){ zen=uZenMean; az=6.283185307179586*rnd(st); }
   else {
-    float uu=rnd(st); int lo=0, hi=256;
-    for(int i=0;i<8;i++){ int mid=(lo+hi)>>1; if(uZenLut[mid]<uu) lo=mid; else hi=mid; }
-    float c0=uZenLut[lo], c1=uZenLut[hi];
-    float tt=clamp((uu-c0)/max(c1-c0,1e-12),0.0,1.0);
-    zen=mix(uZenTheta[lo],uZenTheta[hi],tt);
-    az=6.283185307179586*rnd(st); roll=6.283185307179586*rnd(st);
+    // 高斯天顶：折叠高斯提议 + sinθ 接受（与 CPU 一致，无 LUT 分辨率限制）
+    float L=1.5707963267948966-uZenMean;
+    float sg=max(uZenStd,1e-6);
+    float thMax=min(1.5707963267948966, uZenMean+3.0*sg);
+    float sinMax=max(1e-6, sin(thMax));
+    float th=uZenMean;
+    for(int i=0;i<64;i++){
+      float u1=max(rnd(st),1e-7), u2=rnd(st);
+      float g=sqrt(-2.0*log(u1))*cos(6.283185307179586*u2);
+      float lat=L+sg*g;
+      th=1.5707963267948966-lat;
+      th=mod(th,6.283185307179586); if(th<0.0) th+=6.283185307179586; if(th>3.141592653589793) th=6.283185307179586-th;
+      if(rnd(st)*sinMax <= sin(th)) break;
+    }
+    zen=th;
+    az=6.283185307179586*rnd(st);
   }
   zen=clamp(zen,0.0,3.14159265358979);
   vec3 axis=vec3(sin(zen)*cos(az), sin(zen)*sin(az), cos(zen));
