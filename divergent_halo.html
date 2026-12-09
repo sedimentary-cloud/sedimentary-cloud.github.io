@@ -2198,7 +2198,10 @@ function workerConfig(){
   return {
     W:state.cam.res, H:state.cam.res,
     crystals: configCrystals(),
-    hits: Math.max(1,Math.min(5,state.bounces|0||3)), k: traceKMax(), wmin:1e-4,
+    // hits = 单条光线的最大迭代次数（含全反射），它不应成为限制：出口槽数由 k 决定。
+    // 老版本是 hits=6/k=4，改成滑块后默认 bounces=3 得到 hits=3/k=4，全反射会吃掉迭代次数，
+    // 导致多条内反射路径丢失（Parry 等细弧明显变暗）。这里把 hits 固定为 6（≥k）。
+    hits: Math.max(6, traceKMax()), k: traceKMax(), wmin:1e-4,
     ...configBands(),
     camAlt:state.cam.alt*DEG, camAz:state.cam.az*DEG, fov:state.cam.fov*DEG, lens:state.cam.lens,
     lensBlur:0,
