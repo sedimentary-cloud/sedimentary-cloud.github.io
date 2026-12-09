@@ -213,6 +213,7 @@ let boxMin = null, boxMax = null, srcList = null, srcIndex = 0;
 let curSrc = null, perSource = 0, srcDone = 0, budget = 0, frameRays = 8192;
 let st = 1;
 const TAU = 6.283185307179586;
+const PREVIEW_MS = 100;          // 画面刷新间隔（与主脚本的 PREVIEW_MS 保持一致）
 const proj = new Float32Array(20);
 const exD = new Float32Array(18), exW = new Float32Array(6);
 
@@ -280,6 +281,7 @@ function setup(c){
   perSource = Math.max(1, Math.ceil(budget / Math.max(1, srcList.length)));
   srcDone = 0;
   selectSource(0);
+  lastPostAt = (typeof performance!=='undefined'?performance.now():Date.now());
   postImage();
 }
 
@@ -630,6 +632,8 @@ function addPixel(skyx, skyy, skyz, w, cr, cg, cb){
 }
 
 const cntBuf = new Float32Array(1);
+let lastPostAt = 0;              // 上次回传画面的时间
+const nowMs = ()=> (typeof performance!=='undefined'?performance.now():Date.now());
 function bandOf(u, cum){
   for(let i=0;i<cum.length;i++){ if(u <= cum[i]) return i; }
   return cum.length-1;
@@ -709,7 +713,9 @@ function tick(){
   renderChunk(remain);
   srcDone += remain;
   if(srcDone >= perSource){ srcIndex++; srcDone = 0; selectSource(srcIndex); }
-  postImage();                      // 每个「每帧光线」块都刷一次画面
+  // 画面刷新限流：最多每 PREVIEW_MS 回传一帧（最终帧不受限）
+  const now = nowMs();
+  if(now - lastPostAt >= PREVIEW_MS){ lastPostAt = now; postImage(); }
   if(running) setTimeout(tick, 0);
 }
 
@@ -747,6 +753,10 @@ const $ = id => document.getElementById(id);
 const EYE_HEIGHT = 1.6;
 // 拖动画面转视角：每像素改变的角度（度）与拖动中的重启节流（毫秒）
 const LOOK_DRAG_DEG_PER_PX = 0.25, LOOK_DRAG_RESTART_MS = 200;
+// 渲染中画面刷新间隔（毫秒）；worker 里有一份同名常量，改这里要同步
+const PREVIEW_MS = 100;
+// 视角参数（滑块/输入框）变化后重启渲染的节流（毫秒）
+const VIEW_DEBOUNCE_MS = 200;
 // ---- 设备检测 ----
 const DEV = (()=>{
   const w = window.innerWidth || 1200, h = window.innerHeight || 800;
@@ -1954,15 +1964,15 @@ function renderGroundEditor(){
 function renderCamEditor(){
   const box=$('camEditor'); box.innerHTML='';
   const c=state.cam;
-  const afterMove=()=>{ renderSourceList(); renderSourceEditor(); buildScene(); };
+  const afterMove=()=>{ renderSourceList(); renderSourceEditor(); buildScene(); viewChanged(); };
   numberField(box,'位置 X（m）', ()=>+c.x||0, v=>{ c.x=v; afterMove(); }, 10);
   numberField(box,'位置 Y（m）', ()=>+c.y||0, v=>{ c.y=v; afterMove(); }, 10);
   numberField(box,'离地高度（m）', ()=>+c.z||0, v=>{ c.z=v; afterMove(); }, 5);
-  slider(box,'视线高度','alt',-20,90,0.5,c,()=>{}, v=>fmt(v,1)+'°');
-  slider(box,'视线方位','az',-180,180,1,c,()=>{}, v=>fmt(v,1)+'°');
-  slider(box,'视场角','fov',30,180,1,c,()=>{}, v=>fmt(v,0)+'°');
+  slider(box,'视线高度','alt',-20,90,0.5,c,viewChanged, v=>fmt(v,1)+'°');
+  slider(box,'视线方位','az',-180,180,1,c,viewChanged, v=>fmt(v,1)+'°');
+  slider(box,'视场角','fov',30,180,1,c,viewChanged, v=>fmt(v,0)+'°');
   selectRow(box, '投影', [['0','等积鱼眼'],['1','等距鱼眼'],['2','直线']], c.lens,
-    v=>{ c.lens=parseInt(v); });
+    v=>{ c.lens=parseInt(v); viewChanged(); });
   const btn=document.createElement('button'); btn.textContent='看向选中光源'; btn.style.marginTop='8px'; btn.style.width='100%';
   btn.addEventListener('click', ()=>{
     const s=state.sources[state.sel]; if(!s) return;
@@ -1973,6 +1983,7 @@ function renderCamEditor(){
     state.cam.alt=Math.atan2(dz, Math.max(1e-6,d))/DEG;
     state.cam.az=Math.atan2(dy,dx)/DEG;
     renderCamEditor();
+    viewChanged();
   });
   box.append(btn);
 }
@@ -2001,7 +2012,8 @@ function renderRenderEditor(){
   const fg={v:Math.log10(r.frameRays||32768)};
   slider(box,'每帧光线','v',3,6,0.02,fg,()=>{ r.frameRays=Math.round(Math.pow(10,fg.v)); },
     v=>{ const n=Math.pow(10,v); return n>=1e6?(n/1e6).toFixed(1)+'M':(n>=1e3?(n/1e3).toFixed(0)+'k':Math.round(n)); });
-  slider(box,'中值滤波窗口（像素半径）','mwin',1,4,1,r,()=>{},v=>Math.round(+v||1)+' px');
+  slider(box,'中值滤波窗口（像素半径）','mwin',0,4,1,r,()=>{},
+    v=>{ const n=Math.round(+v||0); return n===0?'关闭（不滤波）':n+' px'; });
   slider(box,'冰晶内反射次数','bounces',1,5,1,state,()=>{},v=>Math.round(+v)+' 次（出口 '+(Math.round(+v)+1)+' 个）');
   selectRow(box, '分辨率', [256,384,512,768,1024,1152,1280,1536,1792,2048].map(n=>[n,String(n)]),
     state.cam.res, v=>{ state.cam.res=parseInt(v); });
@@ -2032,7 +2044,7 @@ function renderRenderEditor(){
   renderBtn=btn;
   btn.addEventListener('click', ()=>{
     if(btn.dataset.on==='1'){
-      setRenderBtn(false);
+      setRenderBtn(false); rendering=false;
       if(gpuJob){ gpuJob.stop=true; $('stat').textContent='停止中…'; }
       if(worker){ worker.postMessage({type:'pause'}); $('stat').textContent='已停止（CPU）'; }
     } else {
@@ -2051,6 +2063,7 @@ function renderRenderEditor(){
 
 // ================= §6 渲染控制 =================
 let worker=null, running=false, imgCtx=null;
+let rendering=false;        // 是否正在渲染（决定视角变化要不要重启）
 function ensureWorker(){
   if(worker) return;
   const src=$('workerSrc').textContent;
@@ -2066,6 +2079,7 @@ function ensureWorker(){
       return;
     }
     if(m.type==='done'){ if(state.gchk && state.gchk.phase==='cpu'){ worker.postMessage({type:'dump'}); }
+      rendering=false;
       renderedSig=sceneSig(); staleShown=false;
       if(state.autoDump) setTimeout(exportDump, 300); $('pbar').style.width='100%'; $('stat').textContent='完成 · 共 '+(m.rays/1e6).toFixed(2)+'M 光线'; setRenderBtn(false); }
     if(m.type==='frame'){
@@ -2283,6 +2297,12 @@ function gchkCpu(m){
 }
 // 拖拽画面转动视角：每次拖动清空累加、重启光线预算；拖动中最多 5Hz 刷新，松手跑完整预算
 let lookDrag=null, lookTimer=0;
+// 视角参数变了：若正在渲染，节流 VIEW_DEBOUNCE_MS 重启一次，让画面跟着变
+let viewTimer=0;
+function viewChanged(){
+  if(!rendering || viewTimer) return;
+  viewTimer=setTimeout(()=>{ viewTimer=0; restartLookRender(); }, VIEW_DEBOUNCE_MS);
+}
 function restartLookRender(){
   if(state.render.mode==='gpu' && gpuR && gpuJob){
     try{ cancelAnimationFrame(gpuJob.raf); }catch(e){}
@@ -2321,6 +2341,7 @@ function bindLookDrag(cv){
   });
 }
 function startRender(){
+  rendering=true;
   const mode = (state.render.mode==='gpu' && DEV.gpu) ? 'gpu' : 'cpu';
   if(mode==='gpu'){
     switchTab(true);
@@ -3172,8 +3193,8 @@ function gpuBatch(){
   gpuTimerPoll();
   j.remain-=n; j.traced+=n;
   $('pbar').style.width=(100*Math.min(1,j.traced/j.total)).toFixed(1)+'%';
-  const fr=frAmt;
-  if(j.traced-j.lastPresentRays >= fr && performance.now()-j.lastPresent > (state.lookDragging?30:60)){
+  // 画面刷新限流：有新增光线且距上次出图满 PREVIEW_MS
+  if(j.traced>j.lastPresentRays && performance.now()-j.lastPresent >= PREVIEW_MS){
     gpuPresent(j); j.lastPresent=performance.now(); j.lastPresentRays=j.traced;
   }
   if(j.remain<=0){
@@ -3530,6 +3551,7 @@ function buildGround(g){
   return groundTables(ctx, groundLeaves(ctx));
 }
 function gpuFinish(){
+  rendering=false;
   const j=gpuJob; if(!j) return;
   cancelAnimationFrame(j.raf);
   const gl=j.gl;
