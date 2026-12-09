@@ -1324,6 +1324,8 @@ function buildScene(){
   for(const v of [L.x0,L.x1,L.y0,L.y1,L.z0,L.z1]) ext=Math.max(ext, Math.abs(v));
   for(const s of state.sources) ext=Math.max(ext, Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
   const R = Math.max(2, ext);
+  // 观察者眼睛位置（世界坐标）；场景里所有「到观察者」的连线都用它
+  const EYE=[+state.cam.x||0, +state.cam.y||0, (+state.cam.z||0)+1.6];
   const center=[(L.x0+L.x1)/2,(L.y0+L.y1)/2,(L.z0+L.z1)/2];
   view.fit(center, R);
   updateLabels(R);
@@ -1381,7 +1383,7 @@ function buildScene(){
     if(i===state.sel || state.sources.length<=3) view.cone(p, ax, half, Math.max(10, Math.min(R*0.5, 80)), col);
     view.point(p, [col[0],col[1],col[2],1]);
     view.dashed(p, [p[0],p[1],0], [col[0],col[1],col[2],0.55], R*0.02);
-    view.dashed([0,0,1.6], p, [col[0],col[1],col[2],0.40], R*0.02);
+    view.dashed(EYE, p, [col[0],col[1],col[2],0.40], R*0.02);
     // 地面投影：水平面上的实心圆盘 + 圆环
     {
       const gr=Math.max(0.3, R*0.02), N=28;
@@ -1397,7 +1399,6 @@ function buildScene(){
     }
   }
   // 观察者 + 相机视锥（位置可调）
-  const EYE=[+state.cam.x||0, +state.cam.y||0, (+state.cam.z||0)+1.6];
   view.point(EYE, [0.35,0.65,1.0,1]);
   view.dashed(EYE, [EYE[0],EYE[1],0], [0.35,0.65,1.0,0.55], R*0.02);
   {
@@ -1863,9 +1864,12 @@ function renderCamEditor(){
   const btn=document.createElement('button'); btn.textContent='看向选中光源'; btn.style.marginTop='8px'; btn.style.width='100%';
   btn.addEventListener('click', ()=>{
     const s=state.sources[state.sel]; if(!s) return;
-    const d=Math.hypot(s.x,s.y);
-    state.cam.alt=Math.atan2(s.z, Math.max(1e-6,d))/DEG;
-    state.cam.az=Math.atan2(s.y,s.x)/DEG;
+    // 相对观察者（眼睛）的方向
+    const ex=+state.cam.x||0, ey=+state.cam.y||0, ez=(+state.cam.z||0)+1.6;
+    const dx=s.x-ex, dy=s.y-ey, dz=(s.z===undefined?15:s.z)-ez;
+    const d=Math.hypot(dx,dy);
+    state.cam.alt=Math.atan2(dz, Math.max(1e-6,d))/DEG;
+    state.cam.az=Math.atan2(dy,dx)/DEG;
     renderCamEditor();
   });
   box.append(btn);
