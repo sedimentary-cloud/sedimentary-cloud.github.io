@@ -1584,7 +1584,7 @@ function renderRenderEditor(){
   const row=document.createElement('div'); row.className='row';
   const l=document.createElement('label'); l.textContent='分辨率';
   const sel=document.createElement('select');
-  sel.innerHTML='<option>256</option><option selected>512</option><option>768</option><option>1024</option>';
+  sel.innerHTML='<option>256</option><option>384</option><option selected>512</option><option>768</option><option>1024</option><option>1152</option><option>1280</option><option>1536</option><option>1792</option><option>2048</option>';
   sel.value=String(state.cam.res);
   sel.addEventListener('change', ()=>{ state.cam.res=parseInt(sel.value); });
   row.append(l,sel); box.append(row);
