@@ -665,7 +665,7 @@ function defaultSources(n){
   };
   // ---- 马路 A（近）：y=-75，高 15m，间距 35m，贯穿 ±500 冰晶盒 ----
   for(let x=-500; x<=500+1e-9; x+=35){
-    push('钠灯', x, -75, 15, 1950+Math.round(rnd()*150), 5+rnd()*2, {half:65});
+    push('钠灯', x, -75, 15, 1950+Math.round(rnd()*150), 5+rnd()*2, {half:89});
   }
   // ---- 马路 B：与马路 A 夹角 100°，距观察者最近 250m（垂足距离） ----
   {
@@ -675,7 +675,7 @@ function defaultSources(n){
     for(let t=-420; t<=560+1e-9; t+=35){
       const x=cx+ux*t, y=cy+uy*t;
       if(Math.abs(x)>500 || Math.abs(y)>500) continue;
-      push('钠灯B', x, y, 15, 1950+Math.round(rnd()*150), 5+rnd()*2, {half:65});
+      push('钠灯B', x, y, 15, 1950+Math.round(rnd()*150), 5+rnd()*2, {half:89});
     }
   }
   // ---- 广场灯（马路 A 外侧，高杆，数量少） ----
