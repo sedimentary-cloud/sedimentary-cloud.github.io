@@ -222,7 +222,7 @@ function setup(c){
   bandR = new Float32Array(c.bandR); bandG = new Float32Array(c.bandG);
   bandB = new Float32Array(c.bandB); bandN = new Float32Array(c.bandN); nB = c.bandR.length;
   camAlt = c.camAlt; camAz = c.camAz; fov = c.fov; lens = c.lens;
-  lensBlur = c.lensBlur || 0; jacOn = !!c.jac;
+  lensBlur = c.lensBlur || 0;
   cosMax = Math.cos(fov*0.5); oneMinusCosMax = 1 - cosMax; tanMax = Math.max(Math.tan(fov*0.5), 1e-6);
   boxMin = c.boxMin; boxMax = c.boxMax; layerExt = c.ext || 0; jeps = (c.jeps===undefined?1e-4:c.jeps);
   srcList = c.sources; srcIndex = 0;
@@ -521,7 +521,6 @@ function placePoint(sx,sy,sz,tx,ty,tz,out){
 
 const rootsBuf = new Float32Array(256);
 let lensBlur = 0;   // 镜头方向高斯扰动（弧度），0 = 关闭
-let jacOn = false;  // 数值雅可比修正
 function addPixel(skyx, skyy, skyz, w, cr, cg, cb){
   // 相机：f = (cos alt cos az, cos alt sin az, sin alt)，右 = normalize(cross(f, up))
   const fx = Math.cos(camAlt)*Math.cos(camAz), fy = Math.cos(camAlt)*Math.sin(camAz), fz = Math.sin(camAlt);
@@ -575,35 +574,10 @@ function renderChunk(count){
     const cr = bandR[band]*inten*tw[0], cg = bandG[band]*inten*tw[1], cb = bandB[band]*inten*tw[2];
     for(let j=0;j<n;j++){
       const nr = placePoint(sx,sy,sz, exD[j*3],exD[j*3+1],exD[j*3+2], rootsBuf);
-      let jw = 1;
-      if(jacOn){
-        // 数值雅可比 |det ∂d/∂t|：扰动出射方向两个切向，重解一次
-        const tx=exD[j*3], ty=exD[j*3+1], tz=exD[j*3+2];
-        const upx = Math.abs(tz)<0.9 ? 0 : 1, upy = 0, upz = Math.abs(tz)<0.9 ? 1 : 0;
-        let e1x = upy*tz-upz*ty, e1y = upz*tx-upx*tz, e1z = upx*ty-upy*tx;
-        const l1 = Math.hypot(e1x,e1y,e1z)||1; e1x/=l1; e1y/=l1; e1z/=l1;
-        let e2x = ty*e1z-tz*e1y, e2y = tz*e1x-tx*e1z, e2z = tx*e1y-ty*e1x;
-        const EPS=2e-3;
-        const d0=[-rootsBuf[0],-rootsBuf[1],-rootsBuf[2]];
-        const nr1=placePoint(sx,sy,sz, tx+EPS*e1x, ty+EPS*e1y, tz+EPS*e1z, rootsBuf);
-        let d1=nr1>0?[-rootsBuf[0],-rootsBuf[1],-rootsBuf[2]]:d0;
-        const nr2=placePoint(sx,sy,sz, tx+EPS*e2x, ty+EPS*e2y, tz+EPS*e2z, rootsBuf);
-        let d2=nr2>0?[-rootsBuf[0],-rootsBuf[1],-rootsBuf[2]]:d0;
-        // 在 d0 处切向基上投影差分
-        const f1x=d0[1], f1y=-d0[0], f1z=0; const fl=Math.hypot(f1x,f1y,f1z)||1;
-        const F1=[f1x/fl,f1y/fl,f1z/fl];
-        const F2=[d0[1]*F1[2]-d0[2]*F1[1], d0[2]*F1[0]-d0[0]*F1[2], d0[0]*F1[1]-d0[1]*F1[0]];
-        const proj=(v)=>{ const dv=[v[0]-d0[0],v[1]-d0[1],v[2]-d0[2]];
-          return [(dv[0]*F1[0]+dv[1]*F1[1]+dv[2]*F1[2])/EPS, (dv[0]*F2[0]+dv[1]*F2[1]+dv[2]*F2[2])/EPS]; };
-        const a=proj(d1), b=proj(d2);
-        jw=Math.abs(a[0]*b[1]-a[1]*b[0]);
-        if(!(jw>0)) jw=0;
-        jw=Math.min(jw, 4);
-      }
       for(let k=0;k<nr;k++){
         const o = k*4;
         const dx = -rootsBuf[o], dy = -rootsBuf[o+1], dz = -rootsBuf[o+2];
-        addPixel(dx, dy, dz, exW[j]*rootsBuf[o+3]*jw, cr, cg, cb);
+        addPixel(dx, dy, dz, exW[j]*rootsBuf[o+3], cr, cg, cb);
       }
     }
   }
@@ -1635,11 +1609,6 @@ function renderRenderEditor(){
   sel.value=String(state.cam.res);
   sel.addEventListener('change', ()=>{ state.cam.res=parseInt(sel.value); });
   row.append(l,sel); box.append(row);
-  const rowJ=document.createElement('div'); rowJ.className='row';
-  const labJ=document.createElement('label'); labJ.textContent='雅可比修正（实验）';
-  const cbJ=document.createElement('input'); cbJ.type='checkbox'; cbJ.checked=!!state.jac; cbJ.style.width='18px'; cbJ.style.height='18px';
-  cbJ.addEventListener('change',()=>{ state.jac=cbJ.checked; });
-  rowJ.append(labJ,cbJ); box.append(rowJ);
   const dumpBtn=document.createElement('button'); dumpBtn.textContent='导出浮点数据（dump.json + dump.f32）';
   dumpBtn.style.marginTop='6px';
   dumpBtn.addEventListener('click', ()=>exportDump());
@@ -1855,7 +1824,7 @@ function workerConfig(){
     hits:6, k:4, wmin:1e-4,
     bandR:bands.r, bandG:bands.g, bandB:bands.b, bandN:bands.n,
     camAlt:state.cam.alt*DEG, camAz:state.cam.az*DEG, fov:state.cam.fov*DEG, lens:state.cam.lens,
-    lensBlur:(state.cam.blur||0)*DEG, jac:!!state.jac,
+    lensBlur:(state.cam.blur||0)*DEG,
     boxMin:[state.layer.x0,state.layer.y0,state.layer.z0],
     boxMax:[state.layer.x1,state.layer.y1,state.layer.z1],
     ext:state.layer.ext||0,
@@ -2756,7 +2725,6 @@ renderAll();
   const qs=new URLSearchParams(location.search);
   if(qs.get('ext')!==null && qs.get('ext')!==''){ state.layer.ext=parseFloat(qs.get('ext'))||0; renderLayerEditor(); }
   if(qs.get('dump')==='1'){ state.autoDump=true; }
-  if(qs.get('jac')==='1'){ state.jac=true; }
   if(qs.get('dumpjson')==='1'){ setTimeout(()=>{ try{ document.title='META '+JSON.stringify(dumpMeta()).slice(0,2000); }catch(e){ document.title='META ERR '+e.message; } }, 600); }
   if(qs.get('blur')!==null && qs.get('blur')!==''){ state.cam.blur=Math.max(0,Math.min(0.3,parseFloat(qs.get('blur'))||0)); renderCamEditor(); }
   if(qs.get('rays')) state.render.rays=parseFloat(qs.get('rays'));
