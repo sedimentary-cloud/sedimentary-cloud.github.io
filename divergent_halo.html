@@ -2387,13 +2387,14 @@ function initGPU(){
   const ml={}; for(const n of ['uSrc','uK']) ml[n]=gl.getUniformLocation(medProg,n);
   let medTex=null, medFbo=null, medTex2=null, medFbo2=null;
   function ensureMed(w,h){
-    if(medTex && W===w && H===h) return;
+    if(medTex && medTex._w===w && medTex._h===h) return;
     if(medTex) gl.deleteTexture(medTex);
     if(medFbo) gl.deleteFramebuffer(medFbo);
     medTex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,medTex);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,w,h,0,gl.RGBA,gl.FLOAT,null);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    medTex._w=w; medTex._h=h;
     medFbo=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,medFbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,medTex,0);
     if(medTex2) gl.deleteTexture(medTex2);
@@ -2772,6 +2773,7 @@ function gpuFinish(){
   state.lastEv = ev;
   // 兜底：同时把累加缓冲读回、在 CPU 上 tonemap 到 2D 画布，避免 WebGL 呈现问题导致黑屏
   try{
+    gl.viewport(0,0,j.res,j.res);
     const useMed=(medN>0 && gpuR.medProg);
     gl.bindFramebuffer(gl.FRAMEBUFFER, useMed ? ((medN%2===1)?gpuR.getMedFbo():gpuR.getMedFbo2()) : gpuR.getFbo());
     const raw=new Float32Array(j.res*j.res*4);
