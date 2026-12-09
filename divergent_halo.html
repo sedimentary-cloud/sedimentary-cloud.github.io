@@ -1571,7 +1571,6 @@ function renderCamEditor(){
   sel.value=String(c.lens);
   sel.addEventListener('change', ()=>{ c.lens=parseInt(sel.value); });
   row.append(l,sel); box.append(row);
-         v=>{ const e=+v||0; return e<=0 ? '关闭' : e.toFixed(2)+'°'; });
   const btn=document.createElement('button'); btn.textContent='看向选中光源'; btn.style.marginTop='8px'; btn.style.width='100%';
   btn.addEventListener('click', ()=>{
     const s=state.sources[state.sel]; if(!s) return;
