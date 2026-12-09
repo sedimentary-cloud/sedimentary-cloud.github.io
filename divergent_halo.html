@@ -1365,7 +1365,36 @@ function heatRGB(t){
 }
 // —— 3D 视图刷新：几何只在参数变化时重建，绘制每帧一次（视角拖动不需要重建） ——
 let _sceneDirty = true, _sceneR = 1;
+let _builtSig = 0;                // 上次重建时的输入指纹
 function invalidateScene(){ _sceneDirty = true; }
+// 3D 场景/地面表依赖的输入指纹。比每帧拼 groundSig 字符串便宜得多，
+// 也让「改了参数但忘了调 invalidateScene」的控件（例如相机滑块）自动生效。
+const _imul = Math.imul;
+function visualStateSig(){
+  let h = 2166136261 >>> 0;
+  const mix = (v)=>{ h = _imul(h ^ ((v*1024)|0), 16777619) >>> 0; };
+  const c=state.cam, L=state.layer, g=state.ground;
+  mix(c.x); mix(c.y); mix(c.z); mix(c.alt); mix(c.az); mix(c.fov); mix(c.lens);
+  mix(c.res); mix(state.sel);
+  mix(L.x0); mix(L.x1); mix(L.y0); mix(L.y1); mix(L.z0); mix(L.z1); mix(L.ext||0);
+  mix(g.on?1:0); mix(g.show3d?1:0); mix(g.alb); mix(g.prob); mix(g.depth);
+  mix(g.cap); mix(g.relErr?1:0); mix(g.x0); mix(g.x1); mix(g.y0); mix(g.y1);
+  const srcs=state.sources;
+  mix(srcs.length);
+  for(let i=0;i<srcs.length;i++){
+    const s=srcs[i], t=s.tint||[1,1,1];
+    mix(i+1); mix(s.x); mix(s.y); mix(s.z); mix(s.half===undefined?180:s.half);
+    mix(s.tilt||0); mix(s.az||0); mix(s.intensity||1); mix(s.on!==false?1:0);
+    mix(t[0]); mix(t[1]); mix(t[2]);
+  }
+  return h;
+}
+function maybeRebuildScene(){
+  const sig=visualStateSig();
+  if(!_sceneDirty && sig===_builtSig) return;
+  groundVisTable();               // 参数变了：让地面表按防抖重建（重建完会再置脏一次）
+  rebuildSceneGeometry();
+}
 function buildScene(){            // 立即重建并绘制（供各处事件处理调用）
   rebuildSceneGeometry();
   drawScene();
@@ -1376,6 +1405,7 @@ function drawScene(){
 }
 function rebuildSceneGeometry(){
   _sceneDirty = false;
+  _builtSig = visualStateSig();
   view.begin();
   const L=state.layer;
   const min=[L.x0,L.y0,L.z0], max=[L.x1,L.y1,L.z1];
@@ -3766,6 +3796,20 @@ if(qs.get('srcs')){
   renderAll();
 }
 if(qs.get('auto')==='1') startRender();
+if(qs.get('camtest')==='1'){
+  // 回归自检：只改 state.cam（不调用 buildScene），主循环应当靠输入指纹发现并重建 3D 场景
+  setTimeout(()=>{
+    const sig0=visualStateSig(), n0=view.lines.length;
+    let a0=0; for(const l of view.lines) a0+=l[0]+l[1]+l[2]+l[7]+l[8]+l[9];
+    state.cam.alt=20; state.cam.az=70;
+    setTimeout(()=>{
+      let a1=0; for(const l of view.lines) a1+=l[0]+l[1]+l[2]+l[7]+l[8]+l[9];
+      document.title='CAMTEST sig='+(sig0!==visualStateSig()?'changed':'SAME')
+        +' lines='+n0+'→'+view.lines.length
+        +' geo='+(Math.abs(a1-a0)>1e-9?'rebuilt':'UNCHANGED');
+    }, 350);
+  }, 600);
+}
 // 一致性校验放最后：先让上面所有场景开关生效，再跑 GPU→CPU 对比
 if(qs.get('gpucheck')==='1'){
   state.render.mwin=0; state.render.mcore=0;
@@ -3816,7 +3860,7 @@ runDevFlags(new URLSearchParams(location.search));
 // 主循环：几何只在脏时重建（视角拖动只重绘），每 30 帧重新量一次画布尺寸兜底布局变化
 let _staleTick=0;
 requestAnimationFrame(function loop(){
-  if(_sceneDirty) rebuildSceneGeometry();
+  maybeRebuildScene();
   if((_staleTick % 30)===0){ view._needMeasure = true; prev._needMeasure = true; }
   drawScene();
   if(_previewDirty){ _previewDirty = false; rebuildPreviewGeometry(); }
