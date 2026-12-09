@@ -771,7 +771,7 @@ const state = {
   selCrystal: 0,
   layer: { x0:-500, x1:500, y0:-500, y1:500, z0:0, z1:200, ext:0.003 },
   cam: { alt:90, az:0, fov:180, lens:1, res:512 },
-  render: { rays: 300e6, seed: 12345, mode: 'gpu' },
+  render: { rays: 300e6, seed: 12345, mode: 'gpu', mwin:3, mcore:0.5 },
 };
 function curCrystal(){ return state.crystals[state.selCrystal] || state.crystals[0]; }
 // 设备相关默认：竖屏/窄屏把预算降到 2M；没有 GPU 时只用 CPU
