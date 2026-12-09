@@ -1282,6 +1282,7 @@ prev.orbit = {az: 28*DEG, el: 14*DEG, dist: 2.4, target: [0,0,0]};
 let _gc={sig:'', builtSig:'', table:null, timer:0, onBuild:null};
 function groundSig(g){
   return [g.alb,g.R,g.depth,g.prob,g.relErr!==false?1:0,(g.cap||4096),(state.layer.ext||0),
+    (+state.cam.x||0),(+state.cam.y||0),(+state.cam.z||0),
     state.sources.map(s=>s.x+','+s.y+','+s.z+','+(s.intensity||1)+','+(s.half===undefined?180:s.half)+','
       +(s.tilt||0)+','+(s.az||0)+','+(s.on!==false?1:0)).join(';')].join('|');
 }
@@ -1838,9 +1839,9 @@ function renderGroundEditor(){
 function renderCamEditor(){
   const box=$('camEditor'); box.innerHTML='';
   const c=state.cam;
-  slider(box,'位置 X','x',-2000,2000,5,c,()=>{}, v=>Math.round(+v)+' m');
-  slider(box,'位置 Y','y',-2000,2000,5,c,()=>{}, v=>Math.round(+v)+' m');
-  slider(box,'离地高度','z',0,300,1,c,()=>{}, v=>Math.round(+v)+' m');
+  numberField(box,'位置 X（m）', ()=>+c.x||0, v=>{ c.x=v; }, 10);
+  numberField(box,'位置 Y（m）', ()=>+c.y||0, v=>{ c.y=v; }, 10);
+  numberField(box,'离地高度（m）', ()=>+c.z||0, v=>{ c.z=v; }, 5);
   slider(box,'视线高度','alt',-20,90,0.5,c,()=>{}, v=>fmt(v,1)+'°');
   slider(box,'视线方位','az',-180,180,1,c,()=>{}, v=>fmt(v,1)+'°');
   slider(box,'视场角','fov',30,180,1,c,()=>{}, v=>fmt(v,0)+'°');
