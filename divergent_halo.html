@@ -3097,23 +3097,63 @@ function buildGround(g){
     }
     return false;
   };
-  const leaves=[];
-  const rec=(x0,y0,sz,lv)=>{
-    const h=0.5*sz, cx=x0+h, cy=y0+h, e0=Ev(cx,cy);
-    if(lv<depth && leaves.length<CAP){
-      const e1=Ev(x0,y0), e2=Ev(x0+sz,y0), e3=Ev(x0,y0+sz), e4=Ev(x0+sz,y0+sz);
-      const mx=Math.max(e0,e1,e2,e3,e4), mn=Math.min(e0,e1,e2,e3,e4);
-      // 前 3 层强制细分（把马路这种强梯度先切开），之后按相对梯度自适应；
-      // 跨在光锥边界上的格一路细分到深度上限，让台阶更细
-      if(lv<3 || rims.length && onEdge(x0,y0,sz) || (mx>0 && (mx-mn) > 0.30*mx)){
-        rec(x0,y0,h,lv+1); rec(cx,y0,h,lv+1); rec(x0,cy,h,lv+1); rec(cx,cy,h,lv+1);
-        return;
+  // ---- 自适应四叉树：全局优先队列 + 误差等分布（CFD/AMR 的做法）----
+  // 每格用「中心 + 四角」5 个采样点：
+  //   e   = (4·中心 + 四角之和)/8      五点加权的格平均值（比只用中心点偏差小）
+  //   lap = (四角和 − 4·中心)/(2h²)     斜向 5 点拉普拉斯
+  //   err = h²·|lap| / e                相对曲率误差（中点式求积的主要误差项）
+  // 细分顺序按 err 从大到小（最大堆），预算 CAP 用完即停；
+  // 不同于 DFS，不会偏袒遍历顺序靠后的区域，误差是等分布的。
+  const THETA=0.05, BIG=1e9;
+  const heap=[];
+  const heapPush=(c)=>{
+    heap.push(c); let i=heap.length-1;
+    while(i>0){ const p=(i-1)>>1; if(heap[p].err>=heap[i].err) break;
+      const t=heap[p]; heap[p]=heap[i]; heap[i]=t; i=p; }
+  };
+  const heapPop=()=>{
+    const top=heap[0], last=heap.pop();
+    if(heap.length){
+      heap[0]=last; let i=0;
+      for(;;){
+        const l=2*i+1, r=l+1; let m=i;
+        if(l<heap.length && heap[l].err>heap[m].err) m=l;
+        if(r<heap.length && heap[r].err>heap[m].err) m=r;
+        if(m===i) break;
+        const t=heap[m]; heap[m]=heap[i]; heap[i]=t; i=m;
       }
     }
-    leaves.push({cx,cy,h,e:e0});
+    return top;
+  };
+  const mkCell=(x0,y0,sz,lv,c0,e1,e2,e3,e4)=>{
+    const h=0.5*sz;
+    const avg=(4*c0+e1+e2+e3+e4)/8;
+    const lap=(e1+e2+e3+e4-4*c0)/(2*h*h);
+    let err = avg>0 ? h*h*Math.abs(lap)/avg : 0;
+    if(lv<3) err=BIG;                                   // 前 3 层强制细分（先切开马路这类强梯度）
+    else if(rims.length && onEdge(x0,y0,sz)) err=BIG;    // 跨光锥边界的格一路细分到深度上限
+    return {x0,y0,sz,lv,c0,e1,e2,e3,e4,avg,err};
   };
   const base=4, step=2*R/base;
-  for(let i=0;i<base;i++) for(let j=0;j<base;j++) rec(-R+j*step, -R+i*step, step, 0);
+  for(let i=0;i<base;i++) for(let j=0;j<base;j++){
+    const x0=-R+j*step, y0=-R+i*step, sz=step, h=0.5*sz;
+    heapPush(mkCell(x0,y0,sz,0, Ev(x0+h,y0+h), Ev(x0,y0), Ev(x0+sz,y0), Ev(x0,y0+sz), Ev(x0+sz,y0+sz)));
+  }
+  const done=[];
+  while(heap.length){
+    if(done.length + heap.length + 3 > CAP) break;       // 再细分一格叶子数 +3；剩余堆内元素最终都成叶子
+    const c=heapPop();
+    if(c.lv>=depth || c.err<=THETA){ done.push(c); continue; }
+    const h=0.5*c.sz, x0=c.x0, y0=c.y0, sz=c.sz;
+    // 4 个边中点：新增 4 次采样，4 个子格的四角全部落在这张 3×3 网格上
+    const m01=Ev(x0+h,y0), m10=Ev(x0,y0+h), m11=Ev(x0+sz,y0+h), m12=Ev(x0+h,y0+sz);
+    heapPush(mkCell(x0,y0,h,c.lv+1, Ev(x0+0.25*sz,y0+0.25*sz), c.e1, m01, m10, c.c0));
+    heapPush(mkCell(x0+h,y0,h,c.lv+1, Ev(x0+0.75*sz,y0+0.25*sz), m01, c.e2, c.c0, m12));
+    heapPush(mkCell(x0,y0+h,h,c.lv+1, Ev(x0+0.25*sz,y0+0.75*sz), m10, c.c0, c.e3, m11));
+    heapPush(mkCell(x0+h,y0+h,h,c.lv+1, Ev(x0+0.75*sz,y0+0.75*sz), c.c0, m12, m11, c.e4));
+  }
+  while(heap.length) done.push(heapPop());
+  const leaves=done.map(c=>({cx:c.x0+0.5*c.sz, cy:c.y0+0.5*c.sz, h:0.5*c.sz, e:c.avg}));
   const N=leaves.length;
   const cdf=new Float32Array(N+1), lx=new Float32Array(N), ly=new Float32Array(N), lh=new Float32Array(N);
   const Lv=new Float32Array(N);
