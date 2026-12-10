@@ -269,7 +269,7 @@ let bandR = null, bandG = null, bandB = null, bandN = null, nB = 9;
 let camAlt = 0, camAz = 0, fov = 2.0, lens = 0, cosMax = 0.5, oneMinusCosMax = 0.5, tanMax = 1.7;
 let boxMin = null, boxMax = null, srcList = null, srcIndex = 0;
 let curSrc = null, perSource = 0, srcDone = 0, budget = 0, frameRays = 8192;
-let st = 1;
+let st = 1, seed0 = 1;   // seed0: 本任务种子；st: 当前光线的 PCG 流（每光线重置，与 GPU 一致）
 const TAU = 6.283185307179586;
 const PREVIEW_MS = 100;          // 画面刷新间隔（与主脚本的 PREVIEW_MS 保持一致）
 const proj = new Float32Array(20);
@@ -280,6 +280,11 @@ function pcg(){ st=(Math.imul(st,747796405)+2891336453)>>>0; const w=Math.imul((
 function rnd(){ return (pcg()>>>8)*5.960464477539063e-8; }
 
 let crystals=[], cryCum=[], cryTotal=1, curCry=-1;
+// 稳定的 Fresnel（与 GPU 完全同一公式）：ci=|cos_i|，ct=cos_t，rr=n1/n2
+function fresnel2(ci, ct, rr){
+  const Rs=(rr*ci-ct)/(rr*ci+ct), Rp=(ci-rr*ct)/(ci+rr*ct);
+  return 0.5*(Rs*Rs+Rp*Rp);
+}
 function gauss(){ let u=0,v=0; while(u<=0) u=rnd(); v=rnd(); return Math.sqrt(-2*Math.log(u))*Math.cos(TAU*v); }
 function sampleZenGauss(){
   // 折叠高斯提议 + sinθ 接受：精确得到 ∝ N(θ;θ0,σ)·sinθ 的分布，无 LUT 分辨率限制
@@ -338,7 +343,7 @@ function setup(c){
   srcList = c.sources; srcIndex = 0;
   setupGround(c.ground);
   acc = new Float32Array(W*H*3);
-  raysDone = 0; st = (c.seed>>>0) || 1;
+  raysDone = 0; seed0 = (c.seed>>>0) || 1; st = seed0;
   budget = c.budget || 1000000;
   perSource = Math.max(1, Math.ceil(budget / Math.max(1, srcList.length)));
   srcDone = 0;
@@ -394,13 +399,12 @@ function sampleTrap(A0,A1,B0,B1,r1,r2,w0,w1){
 
 function traceCrystal(dirx, diry, dirz, nrefr, outN){
   // 取向采样
+  // 抽取顺序必须与 GPU_TRACE_VS 一致：roll → zen → az，否则同一 ray 的随机数错位
   let zen, az, roll;
-  if(zenMode === 0){ zen = Math.acos(2*rnd()-1); az = TAU*rnd(); roll = sampleRoll(); }
-  else if(zenMode === 1){ zen = zenMean; az = TAU*rnd(); roll = sampleRoll(); }
-  else {
-    zen = sampleZenGauss();
-    az = TAU*rnd(); roll = sampleRoll();
-  }
+  roll = sampleRoll();
+  if(zenMode === 0){ zen = Math.acos(2*rnd()-1); az = TAU*rnd(); }
+  else if(zenMode === 1){ zen = zenMean; az = TAU*rnd(); }
+  else { zen = sampleZenGauss(); az = TAU*rnd(); }
   if(zen<0) zen=0; else if(zen>Math.PI) zen=Math.PI;
   // 取向基与 Lumice 一致（src/core/sample_transform.cpp:PoseEulerFactors）：
   //   R = Rz(az-π) · Ry(lat-π/2) · Rz(roll)，内到外依次 roll → 纬度 → 方位。
@@ -457,11 +461,11 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN){
   let w=ssum/(S*0.5);
   const cos0=fr(dcx*nfx+dcy*nfy+dcz*nfz);
   const rr0=1/nrefr;
-  const D0=(1-rr0*rr0)/(cos0*cos0)+rr0*rr0;
-  const sq0=Math.sqrt(Math.max(D0,0));
-  const sq=Math.sqrt(Math.max(D0,0));
-  const Rs=(rr0-sq)/(rr0+sq), Rp=(1-rr0*sq)/(1+rr0*sq);
-  const R0=0.5*(Rs*Rs+Rp*Rp);
+  // 稳定形式：ct = sqrt(1-rr^2*(1-ci^2))，掠射（ci→0）不会溢出成 Inf/NaN
+  const ci0=Math.max(Math.abs(cos0),1e-7);
+  const ct0=Math.sqrt(Math.max(0, 1-rr0*rr0*(1-ci0*ci0)));
+  const sq0=ct0/ci0;
+  const R0=fresnel2(ci0,ct0,rr0);
   // 入口外反射
   {
     const rx=fr(dcx-2*cos0*nfx), ry=fr(dcy-2*cos0*nfy), rz=fr(dcz-2*cos0*nfz);
@@ -490,15 +494,16 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN){
     const cb=fdx*nx+fdy*ny+fdz*nz;
     if(cb<=0) break;
     const rr1=nrefr;
-    const D1=(1-rr1*rr1)/(cb*cb)+rr1*rr1;
-    if(D1<=0){
+    const ci1=Math.max(cb,1e-7);
+    const ct2=1-rr1*rr1*(1-ci1*ci1);
+    if(ct2<=0){                       // 全反射
       fdx-=2*cb*nx; fdy-=2*cb*ny; fdz-=2*cb*nz;
       const dl=Math.hypot(fdx,fdy,fdz)||1; fdx/=dl;fdy/=dl;fdz/=dl;
       continue;
     }
-    const sb=Math.sqrt(D1);
-    const Rs1=(rr1-sb)/(rr1+sb), Rp1=(1-rr1*sb)/(1+rr1*sb);
-    const R1=0.5*(Rs1*Rs1+Rp1*Rp1);
+    const ct1=Math.sqrt(ct2);
+    const sb=ct1/ci1;
+    const R1=fresnel2(ci1,ct1,rr1);
     const ox=rr1*fdx-(rr1-sb)*cb*nx, oy=rr1*fdy-(rr1-sb)*cb*ny, oz=rr1*fdz-(rr1-sb)*cb*nz;
     const ol=Math.hypot(ox,oy,oz)||1;
     exD[slot*3]=bxx*(ox/ol)+byx*(oy/ol)+sax*(oz/ol);
@@ -646,7 +651,7 @@ function placeOne(sx,sy,sz,tx,ty,tz, ev, Dx,Dy,Dz, wfac, scale, out, base){
   return nout;
 }
 
-function placePoint(sx,sy,sz,tx,ty,tz,out){
+function placePoint(sx,sy,sz,tx,ty,tz,out,ray){
   const P = curSrc;
   const ev = preparePlace(sx,sy,sz,tx,ty,tz);
   if(!ev || ev.K <= 0) return 0;
@@ -656,7 +661,10 @@ function placePoint(sx,sy,sz,tx,ty,tz,out){
     let Dx = -P.lamp_d, Dy = 0, Dz = -P.lamp_h, wfac = 0;
     if(P.lamp_r > 0){
       const rho = P.lamp_r;
-      const u1 = rnd(), u2 = rnd(), u3 = rnd();
+      // 面光源采样点：与 splat 同一派生 hash32(seed ^ ray*C1 ^ pt*C2)，不消耗主流
+      const hu = hash32((seed0 ^ Math.imul(ray>>>0, 0x9e3779b9) ^ Math.imul(k, 0x85ebca6b)) >>> 0);
+      const ha = hash32(hu), hb = hash32(ha), hc = hash32(hb);
+      const u1 = (ha>>>8)/16777216, u2 = (hb>>>8)/16777216, u3 = (hc>>>8)/16777216;
       const cz = Math.cbrt(u1), rr = Math.sqrt(Math.max(0,1-cz*cz));
       const ang = 6.283185307179586*u2;
       const qx = rr*Math.cos(ang), qy = rr*Math.sin(ang);
@@ -666,7 +674,7 @@ function placePoint(sx,sy,sz,tx,ty,tz,out){
       if(ev.anz <= 1e-5){
         Dz = -P.lamp_h - c*(2*u3-1);
       } else {
-        if(!(c >= 1e-12*Math.max(rho,1))) continue;
+        if(!(c >= 1e-7*Math.max(rho,1))) continue;      // 与 GPU 同阈值
         const ulim = Math.sqrt((Dx*Dx+Dy*Dy)*Math.max(0,1-ev.nz*ev.nz))/ev.anz;
         const xlo_raw = (-P.lamp_h - c)/ulim, xhi_raw = (-P.lamp_h + c)/ulim;
         const xlo = Math.max(-1, Math.min(1, xlo_raw)), xhi = Math.max(-1, Math.min(1, xhi_raw));
@@ -748,21 +756,34 @@ function renderChunk(count){
   const S0 = (srcList && srcIndex>=0 && srcIndex<srcList.length) ? srcList[srcIndex] : curSrc;
   curSrc = S0;
   for(let r=0;r<count;r++){
-    // 光源选择：地面漫反射以 prob 的概率接管这一条光线
+    // ---- 每光线的取样全部是 (seed0, 全局光线号) 的纯函数，与 GPU_TRACE_VS 逐位同构 ----
+    // 这样同一条 ray 在两侧消费同一串随机数（差分测试才能逐样本比对），也消除了旧实现
+    // 「连续流 + 每批从 0 重数」导致的不可复现性。
+    const ray = (raysDone + r) >>> 0;
+    st = hash32((seed0 + Math.imul(ray, 0x9e3779b9)) >>> 0) >>> 0;      // 主流起点（PCG）
+    // 地面接管：GPU hash32(uSeed ^ ray*0x51ed270b ^ 0x27d4eb2d)
+    const hg = hash32((seed0 ^ Math.imul(ray, 0x51ed270b) ^ 0x27d4eb2d) >>> 0);
     let S = S0, cosE = 1;
-    if(gnd && rnd() < gnd.prob){
+    if(gnd && (hg>>>8)/16777216 < gnd.prob){
       S = gndPick();                       // 地面样本，等效点光源强度 = gnd.I
       cosE = 1;                             // 余弦因子在采样 sz 后乘
     }
     curSrc = S;
     const cum = S.wcum, inten = S.intensity||1;
-    // s0: 均匀球面（直接法要求光源按球面均匀发光）
-    const cz = 2*rnd()-1, sp = Math.sqrt(Math.max(0,1-cz*cz)), ph = TAU*rnd();
+    // s0: 球面均匀（与 GPU sampleS0 同一派生）
+    const h1 = hash32((seed0 ^ Math.imul(ray, 0x9e3779b9)) >>> 0);
+    const h2 = hash32((h1 ^ 0x85ebca6b) >>> 0);
+    const cz = 2*(h1>>>8)/16777216 - 1;
+    const ph = TAU*(h2>>>8)/16777216;
+    const sp = Math.sqrt(Math.max(0,1-cz*cz));
     const sx = sp*Math.cos(ph), sy = sp*Math.sin(ph), sz = cz;
-    let u=cryTotal*rnd(), ci=0;
+    // 冰晶选择：独立 hash，不扰动主流（GPU 按单元固定冰晶，等价于按权重抽样）
+    const uCry = (hash32((ray ^ 0x85ebca77) >>> 0)>>>8)/16777216;
+    let u=cryTotal*uCry, ci=0;
     while(ci<cryCum.length-1 && u>cryCum[ci]) ci++;
     if(ci!==curCry) useCrystal(ci);
-    const band = bandOf(rnd(), cum);
+    // 波段：与 GPU 同一派生（不带 seed）
+    const band = bandOf((hash32((ray ^ 0x85ebca6b) >>> 0)>>>8)/16777216, cum);
     const nrefr = bandN[band];
     if(S === gndSrc){
       // 朗伯面：出射余弦 = s_z（s 为地面点→晶体方向）；≤0 不可能出现，防御性丢弃
@@ -775,7 +796,7 @@ function renderChunk(count){
     const w0 = inten*cosE;
     const cr = bandR[band]*w0*tw[0], cg = bandG[band]*w0*tw[1], cb = bandB[band]*w0*tw[2];
     for(let j=SLOTMIN;j<n;j++){
-      const nr = placePoint(sx,sy,sz, exD[j*3],exD[j*3+1],exD[j*3+2], rootsBuf);
+      const nr = placePoint(sx,sy,sz, exD[j*3],exD[j*3+1],exD[j*3+2], rootsBuf, ray);
       for(let k=0;k<nr;k++){
         const o = k*4;
         const dx = -rootsBuf[o], dy = -rootsBuf[o+1], dz = -rootsBuf[o+2];
@@ -2866,6 +2887,7 @@ const GPU_TRACE_VS = `#version 300 es
 precision highp float;
 precision highp int;
 uniform uint uSeed;
+uniform uint uRayBase;      // 全局光线号基准：采样只依赖 (seed, 全局 ray)，与 batch 划分无关
 uniform vec4 uPlane[20];
 uniform float uArea[20];
 uniform int uFaceCount, uK, uHits;
@@ -2884,7 +2906,11 @@ out vec4 v6; out vec4 v7; out vec4 v8; out vec4 v9; out vec4 v10;
 uint hash32(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
 uint pcgNext(inout uint s){ s=s*747796405u+2891336453u; uint w=((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
 float rnd(inout uint s){ return float(pcgNext(s)>>8)*(1.0/16777216.0); }
-float fresnel(float D, float rr){ float sq=sqrt(max(D,0.0)); float Rs=(rr-sq)/(rr+sq); Rs*=Rs; float Rp=(1.0-rr*sq)/(1.0+rr*sq); Rp*=Rp; return 0.5*(Rs+Rp); }
+// 稳定的 Fresnel（与 CPU fresnel2 同一公式）：ci=|cos_i|，ct=cos_t，rr=n1/n2
+float fresnel2(float ci, float ct, float rr){
+  float Rs=(rr*ci-ct)/(rr*ci+ct), Rp=(ci-rr*ct)/(ci+rr*ct);
+  return 0.5*(Rs*Rs+Rp*Rp);
+}
 vec3 sampleTrap(vec3 A0,vec3 A1,vec3 B0,vec3 B1,float r1,float r2){
   float w0=length(A1-A0), w1=length(B1-B0), dw=w1-w0, ss;
   if(abs(dw)<1e-6) ss=r1; else ss=(-w0+sqrt(max(w0*w0+r1*(w1*w1-w0*w0),0.0)))/dw;
@@ -2893,7 +2919,7 @@ vec3 sampleTrap(vec3 A0,vec3 A1,vec3 B0,vec3 B1,float r1,float r2){
 }
 ` + S0_HASH + `
 void main(){
-  uint ray=uint(gl_VertexID);
+  uint ray=uint(gl_VertexID)+uRayBase;
   uint st=hash32(uSeed+ray*0x9e3779b9u);
   float uuB=float(hash32(ray ^ 0x85ebca6bu)>>8)*(1.0/16777216.0);
   int band=0; for(int i=0;i<9;i++){ if(uuB<=uCdf[i]){ band=i; break; } }
@@ -2972,9 +2998,10 @@ void main(){
   float w=ssum/(uS*0.5);
   float cos0=dot(dc,nf);
   float rr0=1.0/nrefr;
-  float D0=(1.0-rr0*rr0)/(cos0*cos0)+rr0*rr0;
-  float sq0=sqrt(max(D0,0.0));
-  float R0=fresnel(D0,rr0);
+  float ci0=max(abs(cos0),1e-7);
+  float ct0=sqrt(max(0.0, 1.0-rr0*rr0*(1.0-ci0*ci0)));
+  float sq0=ct0/ci0;
+  float R0=fresnel2(ci0,ct0,rr0);
   vec3 refl0=dc-2.0*cos0*nf;
   v0=vec4(normalize(R*refl0), w*R0);
   vec3 dir=normalize(rr0*dc-(rr0-sq0)*cos0*nf);
@@ -2995,10 +3022,12 @@ void main(){
     float cb=dot(dir,nb);
     if(cb<=0.0) break;
     float rr1=nrefr;
-    float D1=(1.0-rr1*rr1)/(cb*cb)+rr1*rr1;
-    if(D1<=0.0){ dir=normalize(dir-2.0*cb*nb); continue; }
-    float sb=sqrt(D1);
-    float R1=fresnel(D1,rr1);
+    float ci1=max(cb,1e-7);
+    float ct2=1.0-rr1*rr1*(1.0-ci1*ci1);
+    if(ct2<=0.0){ dir=normalize(dir-2.0*cb*nb); continue; }
+    float ct1=sqrt(ct2);
+    float sb=ct1/ci1;
+    float R1=fresnel2(ci1,ct1,rr1);
     vec3 dout=normalize(rr1*dir-(rr1-sb)*cb*nb);
     vec4 e=vec4(normalize(R*dout), w*(1.0-R1));
     if(slot==1) v1=e; else if(slot==2) v2=e; else if(slot==3) v3=e; else if(slot==4) v4=e;
@@ -3024,6 +3053,7 @@ const GPU_SPLAT_VS = `#version 300 es
 precision highp float;
 precision highp int;
 uniform uint uSeed;
+uniform uint uRayBase;      // 与 trace 一致：全局光线号基准
 uniform int uRoot, uK, uLens, uConeOn, uSlotMin, uHist, uProbe;
 uniform float uSrcScale;   // 每条光线的权重反比于该光源分到的预算（不等分但无偏）
 uniform float uLampD, uLampH, uAz, uExt, uLampR;
@@ -3067,7 +3097,7 @@ float boxExitT(vec3 p, vec3 d){
 }
 void main(){
   int vid=gl_VertexID;
-  int ray=vid/uK;
+  int ray=vid/uK+int(uRayBase);
   vec4 e=aExit;
   vColor=vec3(0.0);
   vIsG=0.0;
@@ -3413,7 +3443,7 @@ function gpuResetTrace(kmax){
   if(gpuR.traceProg) gl.deleteProgram(gpuR.traceProg);
   const p=gpuCompile(gl, GPU_TRACE_VS, GPU_TRACE_FS, traceVaryings(kmax));
   const tl={};
-  for(const n of ['uSeed','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(p,n);
+  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(p,n);
   gpuR.traceProg=p; gpuR.tl=tl; gpuR.K=kmax;
   gl.bindBuffer(gl.ARRAY_BUFFER, gpuR.tfBuf);
   gl.bufferData(gl.ARRAY_BUFFER, 262144*kmax*16, gl.DYNAMIC_COPY);
@@ -3477,8 +3507,8 @@ function initGPU(){
     gl.bindTexture(gl.TEXTURE_2D,null);
   }
   const tl={}, sl={}, ol={};
-  for(const n of ['uSeed','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(traceProg,n);
-  for(const n of ['uSeed','uRoot','uK','uLens','uConeOn','uSlotMin','uHist','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uLampR','uLampK','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe','uSrcScale']) sl[n]=gl.getUniformLocation(splatProg,n);
+  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(traceProg,n);
+  for(const n of ['uSeed','uRayBase','uRoot','uK','uLens','uConeOn','uSlotMin','uHist','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uLampR','uLampK','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe','uSrcScale']) sl[n]=gl.getUniformLocation(splatProg,n);
   for(const n of ['uAccum','uScale','uExposure']) ol[n]=gl.getUniformLocation(toneProg,n);
   const medProg=gpuCompile(gl, GPU_TONE_VS, GPU_MED_FS, null);
   const ml={}; for(const n of ['uSrc','uK']) ml[n]=gl.getUniformLocation(medProg,n);
@@ -3720,7 +3750,8 @@ function gpuBatch(){
   // trace
   gpuTimerStart('t');
   gl.useProgram(gpuR.traceProg);
-  gl.uniform1ui(tl.uSeed, (j.seedBase + j.traced)>>>0);
+  gl.uniform1ui(tl.uSeed, j.seedBase>>>0);
+  gl.uniform1ui(tl.uRayBase, j.traced>>>0);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
   gl.bindVertexArray(gpuR.traceVAO);
   gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, gpuR.tf);
@@ -3736,7 +3767,8 @@ function gpuBatch(){
   // splat
   gpuTimerStart('s');
   gl.useProgram(gpuR.splatProg);
-  gl.uniform1ui(sl.uSeed, (j.seedBase + j.traced)>>>0);
+  gl.uniform1ui(sl.uSeed, j.seedBase>>>0);
+  gl.uniform1ui(sl.uRayBase, j.traced>>>0);
   gl.uniform1i(sl.uK, K);
   gl.uniform1i(sl.uSlotMin, j.cfg.slotMin|0);
   // 主累加通道必须 uHist=0：直方图通道是另一趟独立的 draw（见下方 j.hist 分支）。
