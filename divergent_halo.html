@@ -3978,6 +3978,17 @@ function groundContext(g){
     THETA:0.05,
   };
   ctx.wsrc=ctx.srcList.map(s=>specCum(sourceWeights(s)));
+  // 光谱分桶：光谱形状由（色温 + tint）决定，场景里通常只有几种；逐格混色时按桶累加即可
+  {
+    const key2b=new Map(); const buckets=[];
+    ctx.wsrcB=ctx.wsrc.map(w=>{
+      const key=Array.from(w).map(v=>v.toFixed(5)).join(',');
+      let bi=key2b.get(key);
+      if(bi===undefined){ bi=buckets.length; buckets.push(w); key2b.set(key,bi); }
+      return bi;
+    });
+    ctx.buckets=buckets;
+  }
   ctx.cosHalf=ctx.srcList.map(s=>Math.cos(Math.min((s.half===undefined?180:s.half),90)*DEG));
   ctx.axs=ctx.srcList.map(sourceAxis);   // 光锥轴向（以前地面表只用半角、不看方向，上射灯会漏到地面上）
   let powEmit=0, powDown=0;
@@ -4104,7 +4115,8 @@ function groundLeaves(ctx){
 
 // 采样表：CDF、格中心/半宽、辐亮度、逐格混合光谱与统计量
 function groundTables(ctx, leaves){
-  const {alb,ex,ey,ez,X0,X1,Y0,Y1,srcList,cosHalf,wsrc,powEmit,powDown,prob,depth,R,axs}=ctx;
+  const {alb,ex,ey,ez,X0,X1,Y0,Y1,srcList,cosHalf,wsrc,wsrcB,buckets,powEmit,powDown,prob,depth,R,axs}=ctx;
+  const wb=new Float64Array(buckets.length);
   const ext=ctx.ext;
   const N=leaves.length;
   const cdf=new Float32Array(N+1), lx=new Float32Array(N), ly=new Float32Array(N);
@@ -4118,13 +4130,19 @@ function groundTables(ctx, leaves){
     fluxIn += L.e*area; S += L.L*area; if(L.L>fmax) fmax=L.L;
     lx[i]=L.cx; ly[i]=L.cy; lhx[i]=L.hx; lhy[i]=L.hy;
     sp.fill(0);
+    // 先按光谱桶累计权重（O(光源)），再对桶做 9 波段展开（O(桶×9)）
+    for(let b=0;b<wb.length;b++) wb[b]=0;
     for(let k=0;k<srcList.length;k++){
       const s=srcList[k];
       const dx=s.x-L.cx, dy=s.y-L.cy, dz=(s.z===undefined?15:s.z);
       const d2=dx*dx+dy*dy+dz*dz, d=Math.sqrt(d2)||1, cz=dz/d;
       const al=axs[k], dotA=(-dx)*al[0]+(-dy)*al[1]+(-dz)*al[2];
       if(dotA<cosHalf[k]) continue;
-      const w=(s.intensity||1)*cz/d2*Math.exp(-ext*d), wk=wsrc[k];
+      wb[wsrcB[k]]+=(s.intensity||1)*cz/d2*Math.exp(-ext*d);
+    }
+    for(let bi=0;bi<buckets.length;bi++){
+      const w=wb[bi]; if(!(w>0)) continue;
+      const wk=buckets[bi];
       for(let b=0;b<9;b++) sp[b]+=w*(b?wk[b]-wk[b-1]:wk[0]);
     }
     const cum=specCum(Array.from(sp));
