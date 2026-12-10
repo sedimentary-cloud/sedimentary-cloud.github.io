@@ -1,0 +1,1909 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ice Halo — 冰晶折射光线追踪</title>
+<style>
+  :root{
+    --bg:#0a0d12; --panel:#111820; --line:#1e2a36; --text:#d7e2ee; --dim:#7c8fa3;
+    --accent:#4fd1c5;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC",sans-serif}
+  #app{display:grid;grid-template-columns:1fr 320px;height:100vh}
+  #stage{position:relative;display:flex;align-items:center;justify-content:center;padding:14px}
+  canvas{width:min(calc(100vh - 28px),calc(100vw - 348px));height:auto;aspect-ratio:1/1;
+    background:#000;border-radius:10px;box-shadow:0 0 0 1px var(--line)}
+  #hud{position:absolute;left:24px;top:22px;font:11px/1.5 ui-monospace,monospace;color:#8fa3b8;
+    background:rgba(6,9,13,.6);border:1px solid var(--line);padding:6px 9px;border-radius:7px;pointer-events:none}
+  #err{position:absolute;inset:14px;display:none;background:rgba(40,8,10,.92);border:1px solid #7a2b33;
+    border-radius:8px;padding:14px;color:#ffb4b4;font:12px/1.5 ui-monospace,monospace;overflow:auto;white-space:pre-wrap}
+  aside{background:var(--panel);border-left:1px solid var(--line);padding:16px 16px 22px;overflow:auto}
+  h1{margin:0 0 2px;font-size:15px;letter-spacing:.3px}
+  .sub{color:var(--dim);font-size:11.5px;margin-bottom:14px}
+  h2{margin:16px 0 8px;font-size:11px;color:#8ea3b8;letter-spacing:.08em;text-transform:uppercase}
+  .row{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;margin:7px 0}
+  .row label{color:#b9c8d6;font-size:12px}
+  .row .val{font:11px/1.2 ui-monospace,monospace;color:var(--accent);min-width:64px;text-align:right}
+  input[type=range]{grid-column:1/3;width:100%;accent-color:var(--accent);height:18px}
+  input[type=text],input[type=number]{background:#18222d;color:var(--text);border:1px solid #2a3a4a;
+    border-radius:7px;padding:4px 7px;font-size:12px;width:100%;font-family:inherit}
+  select,button{background:#18222d;color:var(--text);border:1px solid #2a3a4a;border-radius:7px;
+    padding:5px 8px;font-size:12px;width:100%}
+  button{cursor:pointer}
+  button:hover{background:#1f2c3a}
+  button.primary{background:#1d4b45;border-color:#2f8a7f;color:#d9fff9}
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  .note{color:#6e8296;font-size:11px;line-height:1.5;margin-top:12px}
+  .hint{color:#6e8296;font-size:10.5px;text-transform:none;letter-spacing:0}
+  .card{border:1px solid var(--line);border-radius:8px;padding:3px 8px 6px;margin:6px 0;background:#0c1218}
+  .cardT{font-size:9px;letter-spacing:.06em;color:var(--dim);margin:0 0 2px}
+  .cryRow{display:grid;grid-template-columns:64px 1fr auto;align-items:center;gap:8px;
+    padding:5px 7px;border:1px solid var(--line);border-radius:7px;cursor:pointer;margin-bottom:5px;background:#0e141b}
+  .cryRow:hover{border-color:#2a4055}
+  .cryRow .nm2{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cryRow .mono2{font:10px ui-monospace,monospace;color:var(--dim);white-space:nowrap}
+  .row3{display:flex;gap:8px;align-items:flex-end;margin:4px 0 2px}
+  .row3>div{flex:1;min-width:0}
+  .row3 .mono2{font-size:9px;color:var(--dim);margin-bottom:2px}
+  .row3 input{padding:3px 5px;font-size:12px}
+  .stat{font:11px/1.6 ui-monospace,monospace;color:#8fa3b8;margin-top:6px}
+  .stat b{color:var(--text);font-weight:600}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="view" width="1024" height="1024"></canvas>
+    <canvas id="view2d" width="1024" height="1024" style="display:none"></canvas>
+    <div id="hud">冰晶折射光线追踪 · WebGL2</div>
+    <div id="err"></div>
+  </div>
+  <aside>
+    <h1>Ice Halo</h1>
+    <div class="sub">六角冰晶 · 折射 / 全反射 / 菲涅尔 · GPU 蒙特卡洛</div>
+
+    <h2>光源</h2>
+    <div class="row"><label>太阳高度角</label><span class="val" id="vAlt">20°</span></div>
+    <input type="range" id="sAlt" min="-10" max="90" step="0.5" value="20">
+    <div class="row"><label>太阳角直径</label><span class="val" id="vDia">0.5°</span></div>
+    <input type="range" id="sDia" min="0" max="4" step="0.1" value="0.5">
+
+    <h2>冰晶 <span class="hint">按权重分配光线</span></h2>
+    <div id="crystalList"></div>
+    <div class="hint" style="margin:-2px 0 6px">权重决定光线分配比例（1:1 = 各 50%）</div>
+    <div id="crystalEditor"></div>
+    <div class="card">
+      <div class="cardT">追踪参数</div>
+      <div class="row"><label>最大内部反射次数</label><span class="val" id="vHits">6</span></div>
+      <input type="range" id="sHits" min="1" max="12" step="1" value="6">
+      <div class="row"><label>多次散射概率 p</label><span class="val" id="vProb">0.00</span></div>
+      <input type="range" id="sProb" min="0" max="0.9" step="0.01" value="0">
+      <div class="row"><label>最多散射层数</label><span class="val" id="vLayers">2</span></div>
+      <input type="range" id="sLayers" min="1" max="3" step="1" value="2">
+      <div class="row"><label>出射支数</label>
+        <select id="exitK" style="width:130px">
+          <option value="4">4 支（完整）</option>
+          <option value="2">2 支（快 ~25%）</option>
+        </select>
+      </div>
+      <div class="row"><label>权重截断阈值</label>
+        <select id="wminSel" style="width:130px">
+          <option value="0">关闭</option>
+          <option value="0.00001">1e-5</option>
+          <option value="0.0001" selected>1e-4</option>
+          <option value="0.001">1e-3</option>
+        </select>
+      </div>
+    </div>
+
+    <h2>相机</h2>
+    <div class="row"><label>分辨率</label>
+      <select id="resSel" style="width:150px">
+        <option value="512">512 × 512</option>
+        <option value="768">768 × 768</option>
+        <option value="1024" selected>1024 × 1024</option>
+        <option value="1280">1280 × 1280</option>
+        <option value="1536">1536 × 1536</option>
+        <option value="2048">2048 × 2048</option>
+      </select>
+    </div>
+    <div class="row"><label>投影</label>
+      <select id="lens" style="width:150px">
+        <option value="0">等面积鱼眼</option>
+        <option value="1">等距鱼眼</option>
+        <option value="2">直线透视</option>
+      </select>
+    </div>
+    <div class="row"><label>视场角</label><span class="val" id="vFov">120°</span></div>
+    <input type="range" id="sFov" min="30" max="180" step="1" value="120">
+    <div class="row"><label>视角高度</label><span class="val" id="vCamAlt">20°</span></div>
+    <input type="range" id="sCamAlt" min="-20" max="90" step="0.5" value="20">
+    <div class="row"><label>视角方位</label><span class="val" id="vCamAz">0°</span></div>
+    <input type="range" id="sCamAz" min="-180" max="180" step="1" value="0">
+    <div class="row"><label>地平线遮挡</label><span class="val"><input type="checkbox" id="groundChk" checked style="width:auto"></span></div>
+
+    <h2>渲染</h2>
+    <div class="row"><label>自动曝光</label><span class="val"><input type="checkbox" id="autoExp" checked style="width:auto"></span></div>
+    <div class="row"><label>曝光补偿</label><span class="val" id="vExp">0.0 EV</span></div>
+    <input type="range" id="sExp" min="-8" max="8" step="0.5" value="0">
+    <div class="row"><label>每帧光线</label><span class="val" id="vBatch">262k</span></div>
+    <input type="range" id="sBatch" min="14" max="21" step="1" value="18">
+
+    <div class="btns">
+      <button id="btnRun" class="primary">▶ 开始</button>
+      <button id="btnClear">清空</button>
+      <button id="btnShot">保存 PNG</button>
+      <button id="btnExp">手动曝光</button>
+      <button id="btnBench">⚡ 基准测试</button>
+    </div>
+    <div class="stat" id="stat">就绪</div>
+    <div class="note">
+      入口按投影面积采样，每次界面按菲涅尔分成反射/折射两支，折射出射计入图像；
+      多次散射时出射光线按概率 p 继续进入下一个晶层（沿权重采样主支链，近似 C++ 的全树展开）。
+      光谱按 9 个波段逐光线采样（冰的色散用 Sellmeier 公式）。
+    </div>
+  </aside>
+</div>
+
+<script id="cpuSrc" type="text/plain">
+'use strict';
+// 冰晶晕 CPU 回退渲染器：SoA 标量 + 分块，结构参照 C++ legacy CPU 路径
+// （面在外/光线在内的求交、branch-free 面测试、出生分类、权重截断）。
+let cfg = null;
+let W = 0, H = 0, y0 = 0, y1 = 0, sh = 0, acc = null, rays = 0, running = false;
+let planes = null, areas = null, fc = 8, A = 0.433, h2 = 1.2, zTop = 0.6, zBot = -0.6, aTop = 0.433, aBot = 0.433, S = 4.9;
+let hits = 6, K = 4, wmin = 1e-4, prob = 0, layers = 1;
+let sunX = 0, sunY = 0, sunZ = 1, sunRad = 0, zenMode = 0, zenMean = 0, zenStd = 0, zenLut = null, zenTheta = null;
+let camR0 = 1, camR1 = 0, camR2 = 0, camU0 = 0, camU1 = 0, camU2 = 1, camF0 = 0, camF1 = 0, camF2 = 0;
+let lens = 0, fov = 2.0, ground = 1, cosMax = 0.5, oneMinusCosMax = 0.5, tanMax = 1.7;
+let bandR = null, bandG = null, bandB = null, bandN = null, nB = 9;
+let autoExp = true, expBias = 0;
+let st = 1, ev = 16, lastPost = 0, lastEv = 0, startT = 0;
+const TAU = 6.283185307179586;
+const proj = new Float32Array(20);
+const exD = new Float32Array(12), exW = new Float32Array(4);
+
+function hash32(x) {
+  x = x >>> 0;
+  x ^= x >>> 16; x = Math.imul(x, 0x7feb352d) >>> 0;
+  x ^= x >>> 15; x = Math.imul(x, 0x846ca68b) >>> 0;
+  x ^= x >>> 16; return x >>> 0;
+}
+function pcg() {
+  st = (Math.imul(st, 747796405) + 2891336453) >>> 0;
+  const w = Math.imul((((st >>> ((st >>> 28) + 4)) ^ st) >>> 0), 277803737) >>> 0;
+  return ((w >>> 22) ^ w) >>> 0;
+}
+function rnd() { return (pcg() >>> 8) * 5.960464477539063e-8; }
+
+let crystals=[], cryCum=[], cryTotal=1, curCryIdx=-1;
+let rollMode=0, rollMean=0, rollStd=0;
+function gaussW(){ let u=0,v=0; while(u<=0) u=rnd(); v=rnd(); return Math.sqrt(-2*Math.log(u))*Math.cos(TAU*v); }
+function sampleRollW(){ return rollMode ? (rollMean + rollStd*gaussW()) : (TAU*rnd()); }
+function useCrystal(ci){
+  const q=crystals[ci]; if(!q) return;
+  curCryIdx=ci;
+  planes=q.planes; areas=q.areas; fc=q.faceCount; A=q.A; h2=q.h2; zTop=q.zTop; zBot=q.zBot; aTop=q.aTop; aBot=q.aBot; S=q.S;
+  zenMode=q.zenMode; zenMean=q.zenMean; zenStd=q.zenStd; zenLut=q.zenLut; zenTheta=q.zenTheta;
+  rollMode=q.rollMode||0; rollMean=q.rollMean||0; rollStd=q.rollStd||0;
+}
+
+function setup(c) {
+  cfg = c;
+  W = c.W; H = c.H; y0 = c.y0 | 0; y1 = c.y1 | 0; sh = y1 - y0;
+  crystals = (c.crystals||[]).map(q=>({
+    planes:new Float32Array(q.planes), areas:new Float32Array(q.areas), faceCount:q.faceCount,
+    A:q.A, h2:q.h2, zTop:q.zTop, zBot:q.zBot, aTop:q.aTop, aBot:q.aBot, S:q.S,
+    zenMode:q.zenMode, zenMean:q.zenMean, zenStd:q.zenStd,
+    zenLut:new Float32Array(q.zenLut||[]), zenTheta:new Float32Array(q.zenTheta||[]),
+    rollMode:q.rollMode||0, rollMean:q.rollMean||0, rollStd:q.rollStd||0, weight:q.weight||1
+  }));
+  cryCum=[]; let cw=0; for(const q of crystals){ cw+=q.weight; cryCum.push(cw); }
+  cryTotal=cw||1; curCryIdx=-1; useCrystal(0);
+  hits = c.hits; K = c.k; wmin = c.wmin; prob = c.prob; layers = c.layers;
+  sunX = c.sun[0]; sunY = c.sun[1]; sunZ = c.sun[2]; sunRad = c.sunRad;
+  camR0 = c.camR[0]; camR1 = c.camR[1]; camR2 = c.camR[2];
+  camU0 = c.camU[0]; camU1 = c.camU[1]; camU2 = c.camU[2];
+  camF0 = c.camF[0]; camF1 = c.camF[1]; camF2 = c.camF[2];
+  lens = c.lens; fov = c.fov; ground = c.ground;
+  bandR = new Float32Array(c.bandR); bandG = new Float32Array(c.bandG);
+  bandB = new Float32Array(c.bandB); bandN = new Float32Array(c.bandN); nB = c.bandR.length;
+  autoExp = c.autoExp; expBias = c.expBias;
+  const thmax = c.fov * 0.5;
+  cosMax = Math.cos(thmax); oneMinusCosMax = 1 - cosMax; tanMax = Math.max(Math.tan(thmax), 1e-6);
+  acc = new Float32Array(W * sh * 3);
+  rays = 0; st = (c.seed >>> 0) || 1; startT = 0;
+  postStripe();
+}
+
+function addPixel(dx, dy, dz, w, cr, cg, cb) {
+  // sky = -dir
+  const sx = -dx, sy = -dy, sz = -dz;
+  if (ground === 1 && sz < 0) return;
+  const cx = camR0 * sx + camR1 * sy + camR2 * sz;
+  const cy = camU0 * sx + camU1 * sy + camU2 * sz;
+  const cz = camF0 * sx + camF1 * sy + camF2 * sz;
+  const rxy = Math.sqrt(Math.max(1 - cz * cz, 0));
+  let r;
+  if (lens === 0) {
+    if (cz < cosMax) return;
+    r = Math.sqrt(Math.max(1 - cz, 0) / Math.max(oneMinusCosMax, 1e-12));
+  } else if (lens === 1) {
+    const th = Math.acos(cz > 1 ? 1 : (cz < -1 ? -1 : cz));
+    if (th > fov * 0.5) return;
+    r = th / (fov * 0.5);
+  } else {
+    if (cz < cosMax) return;
+    r = (rxy / Math.max(cz, 1e-6)) / tanMax;
+  }
+  const nx = rxy > 1e-7 ? (cx / rxy) * r : 0;
+  const ny = rxy > 1e-7 ? (cy / rxy) * r : 0;
+  const px = ((nx * 0.5 + 0.5) * W) | 0;
+  const py = ((1 - (ny * 0.5 + 0.5)) * H) | 0;
+  if (px < 0 || px >= W || py < 0 || py >= H) return;
+  if (py < y0 || py >= y1) return;
+  const o = (((py - y0) * W) + px) * 3;
+  acc[o] += w * cr; acc[o + 1] += w * cg; acc[o + 2] += w * cb;
+}
+
+function traceCrystal(dirx, diry, dirz, nrefr, outN) {
+  let zen, az, roll;
+  if (zenMode === 0) { zen = Math.acos(2 * rnd() - 1); az = TAU * rnd(); roll = sampleRollW(); }
+  else if (zenMode === 1) { zen = zenMean; az = TAU * rnd(); roll = sampleRollW(); }
+  else {
+    // 高斯天顶：折叠高斯提议 + sinθ 接受（解析，无 LUT 分辨率限制）
+    const L = Math.PI/2 - zenMean;
+    const sg = Math.max(zenStd, 1e-6);
+    const thMax = Math.min(Math.PI/2, zenMean + 3*sg);
+    const sinMax = Math.max(1e-6, Math.sin(thMax));
+    zen = zenMean;
+    for (let i = 0; i < 128; i++) {
+      const lat = L + sg*gaussW();
+      let th = Math.PI/2 - lat;
+      th = th % (2*Math.PI); if (th < 0) th += 2*Math.PI; if (th > Math.PI) th = 2*Math.PI - th;
+      zen = th;
+      if (rnd()*sinMax <= Math.sin(th)) break;
+    }
+    az = TAU * rnd(); roll = sampleRollW();
+  }
+  if (zen < 0) zen = 0; else if (zen > Math.PI) zen = Math.PI;
+  const sax = Math.sin(zen) * Math.cos(az), say = Math.sin(zen) * Math.sin(az), saz = Math.cos(zen);
+  let ux, uy, uz;
+  if (Math.abs(saz) < 0.9) { ux = 0; uy = 0; uz = 1; } else { ux = 1; uy = 0; uz = 0; }
+  let cxx = uy * saz - uz * say, cxy = uz * sax - ux * saz, cxz = ux * say - uy * sax;
+  const cl = Math.hypot(cxx, cxy, cxz) || 1;
+  cxx /= cl; cxy /= cl; cxz /= cl;
+  const cyx = say * cxz - saz * cxy, cyy = saz * cxx - sax * cxz, cyz = sax * cxy - say * cxx;
+  const crr = Math.cos(roll), srr = Math.sin(roll);
+  const bxx = cxx * crr + cyx * srr, bxy = cxy * crr + cyy * srr, bxz = cxz * crr + cyz * srr;
+  const byx = cyx * crr - cxx * srr, byy = cyy * crr - cxy * srr, byz = cyz * crr - cxz * srr;
+  const dcx = bxx * dirx + bxy * diry + bxz * dirz;
+  const dcy = byx * dirx + byy * diry + byz * dirz;
+  const dcz = sax * dirx + say * diry + saz * dirz;
+
+  let ssum = 0;
+  for (let i = 0; i < fc; i++) {
+    const nx = planes[i * 4], ny = planes[i * 4 + 1], nz = planes[i * 4 + 2];
+    const dp = -(dcx * nx + dcy * ny + dcz * nz);
+    if (dp > 0) { const p = dp * areas[i]; proj[i] = p; ssum += p; } else proj[i] = 0;
+  }
+  if (ssum <= 1e-12) { outN[0] = 0; return 0; }
+  let pick = rnd() * ssum, fi = fc - 1;
+  for (let i = 0; i < fc; i++) { pick -= proj[i]; if (pick <= 0) { fi = i; break; } }
+  const nfx = planes[fi * 4], nfy = planes[fi * 4 + 1], nfz = planes[fi * 4 + 2];
+  let px, py, pz;
+  const Rv = A / Math.cos(0.5235987755982988);
+  const Rtop = aTop / Math.cos(0.5235987755982988);
+  const Rbot = aBot / Math.cos(0.5235987755982988);
+  if (fi < 6) {
+    const t = fi * 1.0471975511965976;
+    const ct = Math.cos(t), stt = Math.sin(t);
+    const e = (2 * rnd() - 1) * (A * 0.5773502691896258);
+    px = ct * A - stt * e;
+    py = stt * A + ct * e;
+    pz = h2 * (rnd() - 0.5);
+  } else if (fi < 12) {
+    const k = fi - 6;
+    const t0 = k * 1.0471975511965976 - 0.5235987755982988;
+    const t1 = t0 + 1.0471975511965976;
+    const A0x = Rv * Math.cos(t0), A0y = Rv * Math.sin(t0), A1x = Rv * Math.cos(t1), A1y = Rv * Math.sin(t1);
+    const B0x = Rtop * Math.cos(t0), B0y = Rtop * Math.sin(t0), B1x = Rtop * Math.cos(t1), B1y = Rtop * Math.sin(t1);
+    const w0 = Math.hypot(A1x - A0x, A1y - A0y), w1 = Math.hypot(B1x - B0x, B1y - B0y);
+    const dw = w1 - w0;
+    const r1 = rnd(), r2 = rnd();
+    const s = Math.abs(dw) < 1e-6 ? r1 : (-w0 + Math.sqrt(Math.max(w0 * w0 + r1 * (w1 * w1 - w0 * w0), 0))) / dw;
+    const E0x = A0x + (B0x - A0x) * s, E0y = A0y + (B0y - A0y) * s, E0z = 0.5 * h2 + (zTop - 0.5 * h2) * s;
+    const E1x = A1x + (B1x - A1x) * s, E1y = A1y + (B1y - A1y) * s;
+    px = E0x + (E1x - E0x) * r2; py = E0y + (E1y - E0y) * r2; pz = E0z;
+  } else if (fi < 18) {
+    const k = fi - 12;
+    const t0 = k * 1.0471975511965976 - 0.5235987755982988;
+    const t1 = t0 + 1.0471975511965976;
+    const A0x = Rv * Math.cos(t0), A0y = Rv * Math.sin(t0), A1x = Rv * Math.cos(t1), A1y = Rv * Math.sin(t1);
+    const B0x = Rbot * Math.cos(t0), B0y = Rbot * Math.sin(t0), B1x = Rbot * Math.cos(t1), B1y = Rbot * Math.sin(t1);
+    const w0 = Math.hypot(A1x - A0x, A1y - A0y), w1 = Math.hypot(B1x - B0x, B1y - B0y);
+    const dw = w1 - w0;
+    const r1 = rnd(), r2 = rnd();
+    const s = Math.abs(dw) < 1e-6 ? r1 : (-w0 + Math.sqrt(Math.max(w0 * w0 + r1 * (w1 * w1 - w0 * w0), 0))) / dw;
+    const E0x = A0x + (B0x - A0x) * s, E0y = A0y + (B0y - A0y) * s, E0z = -0.5 * h2 + (zBot + 0.5 * h2) * s;
+    const E1x = A1x + (B1x - A1x) * s, E1y = A1y + (B1y - A1y) * s;
+    px = E0x + (E1x - E0x) * r2; py = E0y + (E1y - E0y) * r2; pz = E0z;
+  } else {
+    const k = (rnd() * 6) | 0;
+    const th0 = (30 + 60 * k) * 0.017453292519943295;
+    const th1 = (30 + 60 * (k + 1)) * 0.017453292519943295;
+    const capTop = (fi === 6 || fi === 18) ? 1 : 0;
+    const aa = capTop ? aTop : aBot;
+    const zz = capTop ? zTop : zBot;
+    const Rr = aa / Math.cos(0.5235987755982988);
+    const v0x = Rr * Math.cos(th0), v0y = Rr * Math.sin(th0), v1x = Rr * Math.cos(th1), v1y = Rr * Math.sin(th1);
+    const uu = Math.sqrt(rnd()), vr = rnd();
+    px = v0x * (1 - uu) + v1x * (uu * (1 - vr));
+    py = v0y * (1 - uu) + v1y * (uu * (1 - vr));
+    pz = zz;
+  }
+
+  let w = ssum / (S * 0.5);
+  const cos0 = dcx * nfx + dcy * nfy + dcz * nfz;
+  const rr0 = 1 / nrefr;
+  const D0 = (1 - rr0 * rr0) / (cos0 * cos0) + rr0 * rr0;
+  let sq0 = Math.sqrt(D0 > 0 ? D0 : 0);
+  let R0;
+  {
+    const sq = Math.sqrt(D0 > 0 ? D0 : 0);
+    const Rs = (rr0 - sq) / (rr0 + sq); const Rp = (1 - rr0 * sq) / (1 + rr0 * sq);
+    R0 = 0.5 * (Rs * Rs + Rp * Rp);
+  }
+  // 入口外反射（世界方向）
+  {
+    const rx = dcx - 2 * cos0 * nfx, ry = dcy - 2 * cos0 * nfy, rz = dcz - 2 * cos0 * nfz;
+    exD[0] = bxx * rx + byx * ry + sax * rz;
+    exD[1] = bxy * rx + byy * ry + say * rz;
+    exD[2] = bxz * rx + byz * ry + saz * rz;
+    exW[0] = w * R0;
+  }
+  // 折射进入
+  let fdx = rr0 * dcx - (rr0 - sq0) * cos0 * nfx;
+  let fdy = rr0 * dcy - (rr0 - sq0) * cos0 * nfy;
+  let fdz = rr0 * dcz - (rr0 - sq0) * cos0 * nfz;
+  {
+    const dl = Math.hypot(fdx, fdy, fdz) || 1; fdx /= dl; fdy /= dl; fdz /= dl;
+  }
+  w *= (1 - R0);
+  let slot = 1;
+  for (let b = 0; b < hits && slot < K; b++) {
+    if (w < wmin) break;
+    let best = 1e30, bi = -1;
+    for (let i = 0; i < fc; i++) {
+      const nx = planes[i * 4], ny = planes[i * 4 + 1], nz = planes[i * 4 + 2];
+      const den = fdx * nx + fdy * ny + fdz * nz;
+      if (den <= 1e-7) continue;
+      const t = (planes[i * 4 + 3] - (px * nx + py * ny + pz * nz)) / den;
+      if (t > 1e-5 && t < best) { best = t; bi = i; }
+    }
+    if (bi < 0) break;
+    px += fdx * best; py += fdy * best; pz += fdz * best;
+    const nx = planes[bi * 4], ny = planes[bi * 4 + 1], nz = planes[bi * 4 + 2];
+    const cb = fdx * nx + fdy * ny + fdz * nz;
+    if (cb <= 0) break;
+    const rr1 = nrefr;
+    const D1 = (1 - rr1 * rr1) / (cb * cb) + rr1 * rr1;
+    if (D1 <= 0) {
+      fdx -= 2 * cb * nx; fdy -= 2 * cb * ny; fdz -= 2 * cb * nz;
+      const dl = Math.hypot(fdx, fdy, fdz) || 1; fdx /= dl; fdy /= dl; fdz /= dl;
+      continue;
+    }
+    const sb = Math.sqrt(D1);
+    const Rs = (rr1 - sb) / (rr1 + sb), Rp = (1 - rr1 * sb) / (1 + rr1 * sb);
+    const R1 = 0.5 * (Rs * Rs + Rp * Rp);
+    const ox = rr1 * fdx - (rr1 - sb) * cb * nx;
+    const oy = rr1 * fdy - (rr1 - sb) * cb * ny;
+    const oz = rr1 * fdz - (rr1 - sb) * cb * nz;
+    const ol = Math.hypot(ox, oy, oz) || 1;
+    exD[slot * 3] = bxx * (ox / ol) + byx * (oy / ol) + sax * (oz / ol);
+    exD[slot * 3 + 1] = bxy * (ox / ol) + byy * (oy / ol) + say * (oz / ol);
+    exD[slot * 3 + 2] = bxz * (ox / ol) + byz * (oy / ol) + saz * (oz / ol);
+    exW[slot] = w * (1 - R1);
+    slot++;
+    fdx -= 2 * cb * nx; fdy -= 2 * cb * ny; fdz -= 2 * cb * nz;
+    const dl = Math.hypot(fdx, fdy, fdz) || 1; fdx /= dl; fdy /= dl; fdz /= dl;
+    w *= R1;
+  }
+  outN[0] = slot;
+  return slot;
+}
+
+function renderChunk(count) {
+  const cosSunRad = Math.cos(sunRad);
+  let e1x = 0, e1y = 0, e1z = 0, e2x = 0, e2y = 0, e2z = 0;
+  if (sunRad > 1e-6) {
+    const upz = Math.abs(sunZ) < 0.999;
+    const ux = upz ? 0 : 1, uy = 0, uz = upz ? 1 : 0;
+    e1x = uy * sunZ - uz * sunY; e1y = uz * sunX - ux * sunZ; e1z = ux * sunY - uy * sunX;
+    const l = Math.hypot(e1x, e1y, e1z) || 1; e1x /= l; e1y /= l; e1z /= l;
+    e2x = sunY * e1z - sunZ * e1y; e2y = sunZ * e1x - sunX * e1z; e2z = sunX * e1y - sunY * e1x;
+  }
+  const cnt = new Float32Array(1);
+  for (let r = 0; r < count; r++) {
+    const ray = rays + r;
+    const band = hash32(ray ^ 0x85ebca6b) % nB;
+    const nrefr = bandN[band], cr = bandR[band], cg = bandG[band], cb2 = bandB[band];
+    let sx = sunX, sy = sunY, sz = sunZ;
+    if (sunRad > 1e-6) {
+      const cz = 1 - rnd() * (1 - cosSunRad);
+      const sp = Math.sqrt(Math.max(0, 1 - cz * cz));
+      const ph = TAU * rnd();
+      const cp = Math.cos(ph), sp2 = Math.sin(ph);
+      sx = sunX * cz + (e1x * cp + e2x * sp2) * sp;
+      sy = sunY * cz + (e1y * cp + e2y * sp2) * sp;
+      sz = sunZ * cz + (e1z * cp + e2z * sp2) * sp;
+    }
+    let uCry = cryTotal * rnd(), ci = 0;
+    while (ci < cryCum.length - 1 && uCry > cryCum[ci]) ci++;
+    if (ci !== curCryIdx) useCrystal(ci);
+    let cx = sx, cy = sy, cz2 = sz, chainW = 1;
+    const maxL = (prob > 0) ? layers : 1;
+    for (let L = 0; L < maxL; L++) {
+      if (chainW < wmin) break;
+      const n = traceCrystal(cx, cy, cz2, nrefr, cnt);
+      if (n <= 0) break;
+      const esc = (1 - prob) * chainW;
+      for (let j = 0; j < n; j++) addPixel(exD[j * 3], exD[j * 3 + 1], exD[j * 3 + 2], exW[j] * esc, cr, cg, cb2);
+      if (L === maxL - 1 || prob <= 0) break;
+      let tot = 0;
+      for (let j = 0; j < n; j++) tot += exW[j];
+      if (tot <= 0) break;
+      let rr = rnd() * tot, jj = 0;
+      for (let j = 0; j < n; j++) { rr -= exW[j]; if (rr <= 0) { jj = j; break; } }
+      cx = exD[jj * 3]; cy = exD[jj * 3 + 1]; cz2 = exD[jj * 3 + 2];
+      chainW *= tot * prob;
+    }
+  }
+  rays += count;
+}
+
+function postStripe() {
+  const copy = acc.slice();
+  self.postMessage({ type: 'stripe', y0: y0, y1: y1, buf: copy.buffer, rays: rays }, [copy.buffer]);
+}
+
+let tickCount = 0;
+function tick() {
+  if (!running) return;
+  for (let i = 0; i < 3; i++) renderChunk(8192);
+  if ((++tickCount & 1) === 0) postStripe();
+  if (running) setTimeout(tick, 0);
+}
+
+self.onmessage = function (e) {
+  const m = e.data;
+  self.postMessage({ type: 'msg', got: m && m.type });
+  if (m.type === 'config') {
+    self.postMessage({ type: 'before' });
+    try { setup(m.cfg); self.postMessage({ type: 'cfgok', fc: fc, w: W, h: H }); }
+    catch (err) { self.postMessage({ type: 'cfgerr', msg: String(err && err.stack || err) }); }
+    self.postMessage({ type: 'after' });
+  }
+  else if (m.type === 'run') { if (!running) { running = true; if (!startT) startT = Date.now(); for (let i = 0; i < 4; i++) renderChunk(8192); postStripe(); tick(); } }
+  else if (m.type === 'pause') { running = false; postStripe(); }
+  else if (m.type === 'reset') { acc.fill(0); rays = 0; postStripe(); }
+};
+
+self.postMessage({ type: 'ready' });
+
+</script>
+<script>
+"use strict";
+const DEG = Math.PI/180;
+const $ = id => document.getElementById(id);
+const errBox = $('err');
+function fail(msg){ errBox.style.display='block'; errBox.textContent += msg + "\n"; console.error(msg); }
+
+// ---------------- GL ----------------
+const WANT_CPU = new URLSearchParams(location.search).get('cpu') === '1';
+const canvas = $('view');
+const cpuCanvas = $('view2d');
+const cpuCtx = cpuCanvas.getContext('2d');
+const CPU_N = parseInt(new URLSearchParams(location.search).get('cpuN') || '0', 10);
+if(CPU_N > 0){ cpuCanvas.width = CPU_N; cpuCanvas.height = CPU_N; }
+const gl = canvas.getContext('webgl2', {alpha:false, antialias:false, preserveDrawingBuffer:true});
+if(!gl){ fail("无法创建 WebGL2 上下文：此浏览器/环境不支持 WebGL2。"); }
+const extCBF = gl && gl.getExtension('EXT_color_buffer_float');
+if(gl && !extCBF){ fail("缺少 EXT_color_buffer_float：无法使用浮点累加缓冲。"); }
+
+let W = canvas.width, H = canvas.height;
+
+// ---------------- 光谱 ----------------
+// 9 波段（400..700nm），Wyman 的 CIE 1931 拟合 -> 线性 sRGB；n 用 Sellmeier。
+const NBANDS = 9;
+const BAND_LAMBDA = [];
+for(let i=0;i<NBANDS;i++) BAND_LAMBDA.push(400 + i*(300/(NBANDS-1)));
+function gaussLobe(x, mu, s1, s2){
+  const s = x < mu ? s1 : s2;
+  const t = (x-mu)/s;
+  return Math.exp(-0.5*t*t);
+}
+function cieXYZ(lam){
+  const x = 1.056*gaussLobe(lam,599.8,37.9,31.0) + 0.362*gaussLobe(lam,442.0,16.0,26.7) - 0.065*gaussLobe(lam,501.1,20.4,26.2);
+  const y = 0.821*gaussLobe(lam,568.8,46.9,40.5) + 0.286*gaussLobe(lam,530.9,16.3,31.1);
+  const z = 1.217*gaussLobe(lam,437.0,11.8,36.0) + 0.681*gaussLobe(lam,459.0,26.0,13.8);
+  return [x,y,z];
+}
+function iceN(lamNm){
+  const w = lamNm/1000;
+  const n2 = 1 + 0.701777/(1-0.884400e-2/(w*w)) + 1.091144/(1-0.796950e2/(w*w));
+  return Math.sqrt(n2);
+}
+const bandData = new Float32Array(NBANDS*4);
+{
+  let sumY = 0;
+  const raw = [];
+  for(let i=0;i<NBANDS;i++){
+    const [X,Y,Z] = cieXYZ(BAND_LAMBDA[i]);
+    let r =  3.2406*X -1.5372*Y -0.4986*Z;
+    let g = -0.9689*X +1.8758*Y +0.0415*Z;
+    let b =  0.0557*X -0.2040*Y +1.0570*Z;
+    raw.push([r,g,b]);
+    sumY += Y;
+  }
+  const k = 1/sumY;
+  for(let i=0;i<NBANDS;i++){
+    bandData[i*4+0] = raw[i][0]*k;
+    bandData[i*4+1] = raw[i][1]*k;
+    bandData[i*4+2] = raw[i][2]*k;
+    bandData[i*4+3] = iceN(BAND_LAMBDA[i]);
+  }
+}
+
+// ---------------- 着色器 ----------------
+function traceVS(k){ return `#version 300 es
+#define KEXITS ${k}
+precision highp float;
+precision highp int;
+uniform uint uSeed;
+uniform vec3 uSunDir;
+uniform float uSunRad;
+uniform int uZenMode;
+uniform float uZenMean;
+uniform float uZenStd;
+uniform int uRollMode;
+uniform float uRollMean;
+uniform float uRollStd;
+uniform float uZenLut[257];
+uniform float uZenTheta[257];
+uniform float uA;
+uniform float uH2;
+uniform float uZTop;
+uniform float uZBot;
+uniform float uATop;
+uniform float uABot;
+uniform vec4 uPlane[20];
+uniform float uFaceArea[20];
+uniform float uS;
+uniform int uFaceCount;
+uniform int uPyr;
+uniform int uMaxHits;
+uniform float uWMin;
+uniform int uLayers;
+uniform float uEscape;
+uniform sampler2D uBandTex;
+uniform int uNB;
+out vec4 v0; out vec4 v1;
+#if KEXITS > 2
+out vec4 v2; out vec4 v3;
+#endif
+
+uint hash32(uint x){ x ^= x>>16; x *= 0x7feb352du; x ^= x>>15; x *= 0x846ca68bu; x ^= x>>16; return x; }
+uint pcgNext(inout uint s){
+  s = s*747796405u + 2891336453u;
+  uint w = ((s >> ((s>>28u)+4u)) ^ s) * 277803737u;
+  return (w>>22u) ^ w;
+}
+float rnd(inout uint s){ return float(pcgNext(s)>>8) * (1.0/16777216.0); }
+float fresnel(float D, float rr){
+  float sq = sqrt(max(D,0.0));
+  float Rs = (rr-sq)/(rr+sq); Rs*=Rs;
+  float Rp = (1.0-rr*sq)/(1.0+rr*sq); Rp*=Rp;
+  return 0.5*(Rs+Rp);
+}
+vec3 sampleTrap(vec3 A0, vec3 A1, vec3 B0, vec3 B1, float r1, float r2){
+  float w0 = length(A1-A0), w1 = length(B1-B0);
+  float dw = w1-w0, s;
+  if(abs(dw) < 1e-6) s = r1;
+  else s = (-w0 + sqrt(max(w0*w0 + r1*(w1*w1-w0*w0), 0.0)))/dw;
+  vec3 E0 = mix(A0,B0,s), E1 = mix(A1,B1,s);
+  return mix(E0,E1,r2);
+}
+struct ExitSet { vec4 a; vec4 b; vec4 c; vec4 d; int n; };
+
+ExitSet traceCrystal(vec3 din, float nrefr, inout uint st){
+  ExitSet es;
+  es.a = vec4(0.0); es.b = vec4(0.0); es.c = vec4(0.0); es.d = vec4(0.0); es.n = 0;
+
+  float zen, az, roll;
+  if(uRollMode == 1){
+    float u1 = 1e-7;
+    for(int i=0;i<6;i++){ u1 = rnd(st); if(u1 > 1e-7) break; }
+    float u2 = rnd(st);
+    roll = radians(uRollMean) + radians(uRollStd)*sqrt(-2.0*log(max(u1,1e-7)))*cos(6.283185307179586*u2);
+  } else {
+    roll = 6.283185307179586*rnd(st);
+  }
+  if(uZenMode == 0){
+    zen = acos(clamp(2.0*rnd(st)-1.0,-1.0,1.0));
+    az = 6.283185307179586*rnd(st);
+  } else if(uZenMode == 1){
+    zen = radians(uZenMean); az = 6.283185307179586*rnd(st);
+  } else {
+    // 高斯天顶：折叠高斯提议 + sinθ 接受（解析，无 LUT 分辨率限制）
+    float zenRad = radians(uZenMean);
+    float L = 1.5707963267948966 - zenRad;
+    float sg = max(radians(uZenStd), 1e-6);
+    float thMax = min(1.5707963267948966, zenRad + 3.0*sg);
+    float sinMax = max(1e-6, sin(thMax));
+    zen = zenRad;
+    for(int i=0;i<128;i++){
+      float u1=max(rnd(st),1e-7), u2=rnd(st);
+      float g=sqrt(-2.0*log(u1))*cos(6.283185307179586*u2);
+      float lat=L+sg*g;
+      float th=1.5707963267948966-lat;
+      th=mod(th,6.283185307179586); if(th<0.0) th+=6.283185307179586; if(th>3.141592653589793) th=6.283185307179586-th;
+      zen=th;
+      if(rnd(st)*sinMax <= sin(th)) break;
+    }
+    az = 6.283185307179586*rnd(st);
+  }
+  zen = clamp(zen, 0.0, 3.14159265358979);
+  vec3 axis = vec3(sin(zen)*cos(az), sin(zen)*sin(az), cos(zen));
+  vec3 upv = abs(axis.z) < 0.9 ? vec3(0.0,0.0,1.0) : vec3(1.0,0.0,0.0);
+  vec3 cx = normalize(cross(upv,axis));
+  vec3 cy = cross(axis,cx);
+  float cr = cos(roll), sr = sin(roll);
+  vec3 bx = cx*cr + cy*sr;
+  vec3 by = cy*cr - cx*sr;
+  mat3 R = mat3(bx,by,axis);
+  vec3 dc = transpose(R)*din;
+
+  float proj[20];
+  float ssum = 0.0;
+  for(int i=0;i<uFaceCount;i++){ proj[i] = max(-dot(dc,uPlane[i].xyz),0.0)*uFaceArea[i]; ssum += proj[i]; }
+  if(ssum <= 1e-12) return es;
+  float pick = rnd(st)*ssum;
+  int fi = uFaceCount-1;
+  for(int i=0;i<uFaceCount;i++){ pick -= proj[i]; if(pick <= 0.0){ fi = i; break; } }
+
+  vec3 nf = uPlane[fi].xyz;
+  vec3 p;
+  float Rv = uA/cos(0.5235987755982988);
+  float Rtop = uATop/cos(0.5235987755982988);
+  float Rbot = uABot/cos(0.5235987755982988);
+  if(fi < 6){
+    float t = float(fi)*1.0471975511965976;
+    vec3 e = vec3(-sin(t), cos(t), 0.0);
+    p = vec3(cos(t), sin(t), 0.0)*uA + e*((2.0*rnd(st)-1.0)*(uA*0.5773502691896258));
+    p.z = uH2*(rnd(st)-0.5);
+  } else if(uPyr == 1 && fi < 12){
+    int k = fi-6;
+    float t0 = float(k)*1.0471975511965976 - 0.5235987755982988;
+    float t1 = t0 + 1.0471975511965976;
+    vec3 A0 = vec3(Rv*cos(t0), Rv*sin(t0), 0.5*uH2);
+    vec3 A1 = vec3(Rv*cos(t1), Rv*sin(t1), 0.5*uH2);
+    vec3 B0 = vec3(Rtop*cos(t0), Rtop*sin(t0), uZTop);
+    vec3 B1 = vec3(Rtop*cos(t1), Rtop*sin(t1), uZTop);
+    p = sampleTrap(A0,A1,B0,B1, rnd(st), rnd(st));
+  } else if(uPyr == 1 && fi < 18){
+    int k = fi-12;
+    float t0 = float(k)*1.0471975511965976 - 0.5235987755982988;
+    float t1 = t0 + 1.0471975511965976;
+    vec3 A0 = vec3(Rv*cos(t0), Rv*sin(t0), -0.5*uH2);
+    vec3 A1 = vec3(Rv*cos(t1), Rv*sin(t1), -0.5*uH2);
+    vec3 B0 = vec3(Rbot*cos(t0), Rbot*sin(t0), uZBot);
+    vec3 B1 = vec3(Rbot*cos(t1), Rbot*sin(t1), uZBot);
+    p = sampleTrap(A0,A1,B0,B1, rnd(st), rnd(st));
+  } else {
+    int k = int(rnd(st)*6.0);
+    float th0 = radians(30.0 + 60.0*float(k));
+    float th1 = radians(30.0 + 60.0*float(k+1));
+    int capTop = (fi == 6 || fi == 18) ? 1 : 0;
+    float aa = (capTop == 1) ? uATop : uABot;
+    float zz = (capTop == 1) ? uZTop : uZBot;
+    float Rr = aa/cos(0.5235987755982988);
+    vec3 vv0 = vec3(Rr*cos(th0), Rr*sin(th0), 0.0);
+    vec3 vv1 = vec3(Rr*cos(th1), Rr*sin(th1), 0.0);
+    float uu = sqrt(rnd(st)), vr = rnd(st);
+    vec3 q = vv0*(1.0-uu) + vv1*(uu*(1.0-vr));
+    p = vec3(q.xy, zz);
+  }
+
+  float w = ssum/(uS*0.5);
+  float cos0 = dot(dc, nf);
+  float rr0 = 1.0/nrefr;
+  float D0 = (1.0-rr0*rr0)/(cos0*cos0) + rr0*rr0;
+  float sq0 = sqrt(max(D0,0.0));
+  float R0 = fresnel(D0, rr0);
+  vec3 refl0 = dc - 2.0*cos0*nf;
+  es.a = vec4(normalize(R*refl0), w*R0);
+  es.n = 1;
+  vec3 dir = normalize(rr0*dc - (rr0-sq0)*cos0*nf);
+  w *= (1.0-R0);
+  int slot = 1;
+  for(int b=0;b<uMaxHits && slot<KEXITS;b++){
+    if(w < uWMin) break;
+    float best = 1e30; int bi = -1;
+    for(int i=0;i<uFaceCount;i++){
+      float den = dot(dir, uPlane[i].xyz);
+      if(den <= 1e-7) continue;
+      float t = (uPlane[i].w - dot(p,uPlane[i].xyz))/den;
+      if(t > 1e-5 && t < best){ best = t; bi = i; }
+    }
+    if(bi < 0) break;
+    p = p + dir*best;
+    vec3 nb = uPlane[bi].xyz;
+    float cb = dot(dir, nb);
+    if(cb <= 0.0) break;
+    float rr1 = nrefr;
+    float D1 = (1.0-rr1*rr1)/(cb*cb) + rr1*rr1;
+    if(D1 <= 0.0){ dir = normalize(dir - 2.0*cb*nb); continue; }
+    float sb = sqrt(D1);
+    float R1 = fresnel(D1, rr1);
+    vec3 dout = normalize(rr1*dir - (rr1-sb)*cb*nb);
+    vec4 e = vec4(normalize(R*dout), w*(1.0-R1));
+    if(slot == 1) es.b = e; else if(slot == 2) es.c = e; else es.d = e;
+    slot++;
+    dir = normalize(dir - 2.0*cb*nb);
+    w *= R1;
+  }
+  es.n = slot;
+  return es;
+}
+
+void main(){
+  uint ray = uint(gl_VertexID);
+  uint st = hash32(uSeed + ray*0x9e3779b9u);
+  int band = int(hash32(ray ^ 0x85ebca6bu) % uint(uNB));
+  float nrefr = texelFetch(uBandTex, ivec2(band,0), 0).a;
+
+  vec3 sun = uSunDir;
+  if(uSunRad > 1e-6){
+    float cz = 1.0 - rnd(st)*(1.0-cos(uSunRad));
+    float sp = sqrt(max(0.0,1.0-cz*cz));
+    float ph = 6.283185307179586*rnd(st);
+    vec3 up = abs(sun.z) < 0.999 ? vec3(0.0,0.0,1.0) : vec3(1.0,0.0,0.0);
+    vec3 e1 = normalize(cross(up,sun));
+    vec3 e2 = cross(sun,e1);
+    sun = normalize(sun*cz + (e1*cos(ph)+e2*sin(ph))*sp);
+  }
+
+  vec3 cur = sun;
+  float chainW = 1.0;
+  for(int L=0; L<uLayers; L++){
+    if(chainW < uWMin) break;
+    ExitSet es = traceCrystal(cur, nrefr, st);
+    if(es.n <= 0) break;
+    if(L == uLayers-1){
+      float g = chainW*uEscape;
+      v0 = vec4(es.a.xyz, es.a.w*g);
+      v1 = (es.n > 1) ? vec4(es.b.xyz, es.b.w*g) : vec4(0.0);
+#if KEXITS > 2
+      v2 = (es.n > 2) ? vec4(es.c.xyz, es.c.w*g) : vec4(0.0);
+      v3 = (es.n > 3) ? vec4(es.d.xyz, es.d.w*g) : vec4(0.0);
+#endif
+      return;
+    }
+    float tot = 0.0;
+    for(int i=0;i<4;i++){
+      if(i==0) tot += es.a.w; else if(i==1) tot += es.b.w; else if(i==2) tot += es.c.w; else tot += es.d.w;
+    }
+    if(tot <= 0.0) break;
+    float r = rnd(st)*tot;
+    vec4 pickE = es.a;
+    for(int i=0;i<4;i++){
+      float ww = (i==0) ? es.a.w : (i==1) ? es.b.w : (i==2) ? es.c.w : es.d.w;
+      r -= ww;
+      if(r <= 0.0){
+        pickE = (i==0) ? es.a : (i==1) ? es.b : (i==2) ? es.c : es.d;
+        break;
+      }
+    }
+    cur = normalize(pickE.xyz);
+    chainW *= tot;
+  }
+  v0 = vec4(0.0); v1 = vec4(0.0);
+#if KEXITS > 2
+  v2 = vec4(0.0); v3 = vec4(0.0);
+#endif
+}`; }
+
+const TRACE_FS = `#version 300 es
+precision highp float;
+out vec4 o; void main(){ o = vec4(0.0); }`;
+
+const SPLAT_VS = `#version 300 es
+precision highp float;
+precision highp int;
+layout(location=0) in vec4 a_dw;
+uniform mat3 uCam;
+uniform float uFov;
+uniform float uCosMax;
+uniform float uOneMinusCosMax;
+uniform float uTanMax;
+uniform int uLens;
+uniform int uK;
+uniform int uNB;
+uniform int uGround;
+uniform sampler2D uBandTex;
+out vec3 vColor;
+uint hash32(uint x){ x ^= x>>16; x *= 0x7feb352du; x ^= x>>15; x *= 0x846ca68bu; x ^= x>>16; return x; }
+void main(){
+  vColor = vec3(0.0);
+  if(a_dw.w <= 0.0){ gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 1.0; return; }
+  vec3 skyDir = -a_dw.xyz;
+  if(uGround == 1 && skyDir.z < 0.0){ gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 1.0; return; }
+  vec3 c = uCam*skyDir;
+  float cz = clamp(c.z,-1.0,1.0);
+  float rxy = sqrt(max(1.0 - cz*cz, 0.0));
+  float r;
+  if(uLens == 0){
+    // 等积：r = sqrt((1-cz)/(1-cos thmax))，无三角函数
+    if(cz < uCosMax){ gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 1.0; return; }
+    r = sqrt(max(1.0 - cz, 0.0) / max(uOneMinusCosMax, 1e-12));
+  } else if(uLens == 1){
+    float th = acos(cz);
+    float thmax = 0.5*uFov;
+    if(thmax <= 1e-6 || th > thmax){ gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 1.0; return; }
+    r = th/thmax;
+  } else {
+    // 直线：r = (sqrt(1-cz^2)/cz)/tan(thmax)
+    if(cz < uCosMax || uTanMax <= 1e-6){ gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 1.0; return; }
+    r = (rxy / max(cz, 1e-6)) / uTanMax;
+  }
+  vec2 ndc = rxy > 1e-7 ? (c.xy/rxy)*r : vec2(0.0);
+  gl_Position = vec4(ndc, 0.0, 1.0);
+  gl_PointSize = 1.0;
+  int ray = gl_VertexID/uK;
+  int band = int(hash32(uint(ray) ^ 0x85ebca6bu) % uint(uNB));
+  vec4 bc = texelFetch(uBandTex, ivec2(band,0), 0);
+  vColor = bc.rgb * a_dw.w;
+}`;
+
+const SPLAT_FS = `#version 300 es
+precision highp float;
+in vec3 vColor;
+out vec4 o;
+void main(){ o = vec4(vColor, 1.0); }`;
+
+const TONE_VS = `#version 300 es
+precision highp float;
+out vec2 vUV;
+void main(){
+  vec2 p = vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2));
+  vUV = p;
+  gl_Position = vec4(p*2.0-1.0, 0.0, 1.0);
+}`;
+const TONE_FS = `#version 300 es
+precision highp float;
+precision highp int;
+uniform sampler2D uAccum;
+uniform float uScale;
+uniform float uExposure;
+out vec4 o;
+void main(){
+  ivec2 ip = ivec2(gl_FragCoord.xy);
+  vec3 x = texelFetch(uAccum, ip, 0).rgb * uScale * exp2(uExposure);
+  x = max(x, 0.0);
+  x = x/(1.0+x);
+  o = vec4(pow(x, vec3(1.0/2.2)), 1.0);
+}`;
+
+// ---------------- GL helpers ----------------
+function compile(type, src, name){
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)){
+    fail(name + " 编译失败:\n" + gl.getShaderInfoLog(s));
+    return null;
+  }
+  return s;
+}
+function makeProgram(vsSrc, fsSrc, tfVaryings, name){
+  const vs = compile(gl.VERTEX_SHADER, vsSrc, name+'.vs');
+  const fs = compile(gl.FRAGMENT_SHADER, fsSrc, name+'.fs');
+  if(!vs || !fs) return null;
+  const p = gl.createProgram();
+  gl.attachShader(p, vs); gl.attachShader(p, fs);
+  if(tfVaryings) gl.transformFeedbackVaryings(p, tfVaryings, gl.INTERLEAVED_ATTRIBS);
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p, gl.LINK_STATUS)){
+    fail(name + " 链接失败:\n" + gl.getProgramInfoLog(p));
+    return null;
+  }
+  return p;
+}
+
+const K = 4;                       // 缓冲区按 4 出射分配
+const GL_OK = !!(gl && extCBF);
+let traceProg2 = null, traceProg4 = null, splatProg = null, toneProg = null;
+let TU2 = null, TU4 = null, SU = null, OU = null;
+let bandTex = null, accumTex = null, fbo = null, tfBuf = null, traceVAO = null, splatVAO = null, tf = null;
+const MAX_BATCH = 1<<21;
+let tfCap = 0;
+
+function locs(p, names){
+  const o = {};
+  for(const n of names) o[n] = gl.getUniformLocation(p, n);
+  return o;
+}
+const TU_NAMES = ['uSeed','uSunDir','uSunRad','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uA','uH2','uZTop','uZBot','uATop','uABot',
+  'uPlane','uFaceArea','uS','uFaceCount','uPyr','uMaxHits','uWMin','uLayers','uEscape','uZenLut','uZenTheta','uBandTex','uNB'];
+
+if(GL_OK){
+  traceProg2 = makeProgram(traceVS(2), TRACE_FS, ['v0','v1'], 'trace2');
+  traceProg4 = makeProgram(traceVS(4), TRACE_FS, ['v0','v1','v2','v3'], 'trace4');
+  splatProg = makeProgram(SPLAT_VS, SPLAT_FS, null, 'splat');
+  toneProg  = makeProgram(TONE_VS, TONE_FS, null, 'tone');
+  TU2 = locs(traceProg2, TU_NAMES);
+  TU4 = locs(traceProg4, TU_NAMES);
+  SU = locs(splatProg, ['uCam','uFov','uCosMax','uOneMinusCosMax','uTanMax','uLens','uK','uNB','uGround','uBandTex']);
+  OU = locs(toneProg, ['uAccum','uScale','uExposure']);
+
+  // ---------------- 资源 ----------------
+  bandTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, bandTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, NBANDS, 1, 0, gl.RGBA, gl.FLOAT, bandData);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+  initAccum();
+
+  tfBuf = gl.createBuffer();
+  tfCap = 1<<18;
+  gl.bindBuffer(gl.ARRAY_BUFFER, tfBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, tfCap*K*4*4, gl.DYNAMIC_COPY);
+
+  traceVAO = gl.createVertexArray();
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, tfBuf);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0);   // 每个出射 = 一个 vec4 = 16 字节
+  gl.bindVertexArray(null);
+  splatVAO = vao;
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);   // 不能与 TF 绑定点同时占用
+
+  tf = gl.createTransformFeedback();
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tf);
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, tfBuf);
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+}
+
+// ---------------- 状态 ----------------
+const ORIENT_PRESETS = {
+  column: { label:'柱状 column',  short:'柱状',   type:0, height:1.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:90, zenStd:1.5, rollMode:0, rollMean:0, rollStd:0 },
+  plate:  { label:'片状 plate',   short:'片状',   type:0, height:0.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:0,  zenStd:1.5, rollMode:0, rollMean:0, rollStd:0 },
+  parry:  { label:'Parry',        short:'Parry',  type:0, height:1.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:90, zenStd:1.5, rollMode:1, rollMean:0, rollStd:1 },
+  lowitz: { label:'Lowitz',       short:'Lowitz', type:0, height:0.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:0,  zenStd:40,  rollMode:1, rollMean:0, rollStd:1 },
+  random: { label:'随机取向',      short:'随机',   type:0, height:1.2, upper:0.3, lower:0.3, wedge:28, zenMode:0, zenMean:0,  zenStd:0,   rollMode:0, rollMean:0, rollStd:0 },
+};
+const state = {
+  alt: 20, dia: 0.5, zenMode: 0, zen: 0, std: 8, h: 1.2, hits: 6,
+  crystals: [ Object.assign({id:1, name:'随机', weight:1}, ORIENT_PRESETS.random) ],
+  selCrystal: 0,
+  type: 0, h1: 0.3, h3: 0.3, wedge: 28, prob: 0, layers: 2, k: 4, wmin: 1e-4,
+  lens: 0, fov: 120, camAlt: 20, camAz: 0, exp: 0, batchLog2: 18,
+  running: false, samples: 0, seed: (Math.random()*1e9)|0, scaleTotal: 0, autoExp: true, autoEV: 16, ground: true,
+};
+const A = Math.sqrt(3)/4; // 面距（与 C++ 的 face_distance=1 同单位）
+const TAN30 = Math.tan(30*DEG);
+let planes = new Float32Array(80), faceAreas = new Float32Array(20);
+let S = 0, h2 = 1.2, zTop = 0, zBot = 0, aTop = 0, aBot = 0, faceCount = 8, isPyr = 0;
+
+// gauss 天顶角采样：折叠纬度 proposal × sin(theta) 面积雅可比，逆 CDF（对齐 C++ LatLut）
+// 关键改进：theta 节点用 cos 间隔（两极密、赤道疏），把 θ≈0 处的节点间距从 0.7° 降到 ~0.007°，
+// 避免"第一个区间内线性插值"在极点附近堆出假的小尖峰。
+const _zenLutCache = new Map();
+function buildZenLut(meanDeg, stdDeg){
+  const key = meanDeg.toFixed(4) + '|' + stdDeg.toFixed(4);
+  const hit = _zenLutCache.get(key);
+  if(hit) return hit;
+  const N = 256, KN = N + 1, PI = Math.PI;
+  const theta = new Float32Array(KN), cdf = new Float32Array(KN);
+  for(let i=0;i<KN;i++) theta[i] = 0.5*PI*(1 - Math.cos(PI*i/N));
+  const L = (90 - meanDeg) * DEG;
+  const s = stdDeg * DEG;
+  if(s > 1e-9){
+    const NQ = 65536;
+    const lo = L - 12*s, hi = L + 12*s, dL = (hi - lo) / NQ;
+    const mass = new Float64Array(N);
+    for(let i=0;i<NQ;i++){
+      const lat = lo + (i + 0.5) * dL;
+      const d = lat - L;
+      const w = Math.exp(-d*d / (2*s*s));
+      let th = PI/2 - lat;
+      th = th % (2*PI); if(th < 0) th += 2*PI;
+      if(th > PI) th = 2*PI - th;
+      const ww = w * Math.sin(th);
+      if(ww <= 0) continue;
+      let fi = (N / PI) * Math.acos(Math.max(-1, Math.min(1, 1 - 2*th/PI)));
+      let bin = Math.floor(fi);
+      if(bin < 0) bin = 0; else if(bin > N-1) bin = N-1;
+      mass[bin] += ww;
+    }
+    let acc = 0;
+    for(let i=0;i<N;i++){ cdf[i] = acc; acc += mass[i]; }
+    cdf[N] = acc;
+    const inv = acc > 0 ? 1/acc : 0;
+    for(let i=0;i<KN;i++) cdf[i] *= inv;
+  } else {
+    let th = PI/2 - L;
+    th = th % (2*PI); if(th < 0) th += 2*PI;
+    if(th > PI) th = 2*PI - th;
+    for(let i=0;i<KN;i++) cdf[i] = (theta[i] < th) ? 0 : 1;
+  }
+  const out = { theta, cdf };
+  _zenLutCache.set(key, out);
+  return out;
+}
+
+function buildShape(){
+  const h2 = state.h;
+  const pyr = state.type === 1;
+  const h1 = pyr ? state.h1 : 0, h3 = pyr ? state.h3 : 0;
+  const w = state.wedge*DEG, sw = Math.sin(w), cw = Math.cos(w), tw = Math.tan(w);
+  zTop = h2*0.5 + (h1 > 0 ? h1*A/tw : 0);
+  zBot = -h2*0.5 - (h3 > 0 ? h3*A/tw : 0);
+  aTop = A - (zTop - h2*0.5)*tw;
+  aBot = A - ((-h2*0.5) - zBot)*tw;
+  for(let k=0;k<6;k++){
+    const t = k*60*DEG, ct = Math.cos(t), st = Math.sin(t);
+    planes[k*4+0]=ct; planes[k*4+1]=st; planes[k*4+2]=0; planes[k*4+3]=A;
+  }
+  const side = 2*A*TAN30, latArea = side*h2;
+  if(!pyr){
+    faceCount = 8; isPyr = 0;
+    planes[24]=0; planes[25]=0; planes[26]=1;  planes[27]=zTop;
+    planes[28]=0; planes[29]=0; planes[30]=-1; planes[31]=-zBot;
+    const capT = 2*Math.sqrt(3)*aTop*aTop, capB = 2*Math.sqrt(3)*aBot*aBot;
+    for(let k=0;k<6;k++) faceAreas[k]=latArea;
+    faceAreas[6]=capT; faceAreas[7]=capB;
+    S = 6*latArea + capT + capB;
+  } else {
+    faceCount = 20; isPyr = 1;
+    for(let k=0;k<6;k++){
+      const t = k*60*DEG, ct = Math.cos(t), st = Math.sin(t);
+      planes[(6+k)*4+0]=ct*cw;  planes[(6+k)*4+1]=st*cw;  planes[(6+k)*4+2]=sw;  planes[(6+k)*4+3]=A*cw + h2*0.5*sw;
+      planes[(12+k)*4+0]=ct*cw; planes[(12+k)*4+1]=st*cw; planes[(12+k)*4+2]=-sw; planes[(12+k)*4+3]=A*cw + h2*0.5*sw;
+    }
+    planes[72]=0; planes[73]=0; planes[74]=1;  planes[75]=zTop;
+    planes[76]=0; planes[77]=0; planes[78]=-1; planes[79]=-zBot;
+    const upArea = (h1 > 0) ? 0.5*(side + 2*aTop*TAN30)*(h1*A/sw) : 0;
+    const loArea = (h3 > 0) ? 0.5*(side + 2*aBot*TAN30)*(h3*A/sw) : 0;
+    const capT = 2*Math.sqrt(3)*aTop*aTop;
+    const capB = 2*Math.sqrt(3)*aBot*aBot;
+    for(let k=0;k<6;k++){ faceAreas[k]=latArea; faceAreas[6+k]=upArea; faceAreas[12+k]=loArea; }
+    faceAreas[18]=capT; faceAreas[19]=capB;
+    S = 6*(latArea + upArea + loArea) + capT + capB;
+  }
+}
+
+// ---------------- 多冰晶（与 divergent_halo 对齐） ----------------
+function buildShapeFor(c){
+  const h2=c.height, pyr=c.type===1;
+  const h1=pyr?c.upper:0, h3=pyr?c.lower:0;
+  const w=c.wedge*DEG, sw=Math.sin(w), cw=Math.cos(w), tw=Math.tan(w);
+  const zTop=h2*0.5 + (h1>0 ? h1*A/tw : 0);
+  const zBot=-h2*0.5 - (h3>0 ? h3*A/tw : 0);
+  const aTop=A - (zTop-h2*0.5)*tw;
+  const aBot=A - ((-h2*0.5)-zBot)*tw;
+  const planes=new Float32Array(80), areas=new Float32Array(20);
+  for(let k=0;k<6;k++){
+    const t=k*60*DEG, ct=Math.cos(t), st=Math.sin(t);
+    planes[k*4+0]=ct; planes[k*4+1]=st; planes[k*4+2]=0; planes[k*4+3]=A;
+  }
+  const side=2*A*TAN30, latArea=side*h2;
+  let faceCount, S;
+  if(!pyr){
+    faceCount=8;
+    planes[24]=0; planes[25]=0; planes[26]=1;  planes[27]=zTop;
+    planes[28]=0; planes[29]=0; planes[30]=-1; planes[31]=-zBot;
+    const capT=2*Math.sqrt(3)*aTop*aTop, capB=2*Math.sqrt(3)*aBot*aBot;
+    for(let k=0;k<6;k++) areas[k]=latArea;
+    areas[6]=capT; areas[7]=capB;
+    S=6*latArea+capT+capB;
+  } else {
+    faceCount=20;
+    for(let k=0;k<6;k++){
+      const t=k*60*DEG, ct=Math.cos(t), st=Math.sin(t);
+      planes[(6+k)*4+0]=ct*cw;  planes[(6+k)*4+1]=st*cw;  planes[(6+k)*4+2]=sw;  planes[(6+k)*4+3]=A*cw+h2*0.5*sw;
+      planes[(12+k)*4+0]=ct*cw; planes[(12+k)*4+1]=st*cw; planes[(12+k)*4+2]=-sw; planes[(12+k)*4+3]=A*cw+h2*0.5*sw;
+    }
+    planes[72]=0; planes[73]=0; planes[74]=1;  planes[75]=zTop;
+    planes[76]=0; planes[77]=0; planes[78]=-1; planes[79]=-zBot;
+    const upArea=(h1>0)?0.5*(side+2*aTop*TAN30)*(h1*A/sw):0;
+    const loArea=(h3>0)?0.5*(side+2*aBot*TAN30)*(h3*A/sw):0;
+    const capT=2*Math.sqrt(3)*aTop*aTop, capB=2*Math.sqrt(3)*aBot*aBot;
+    for(let k=0;k<6;k++){ areas[k]=latArea; areas[6+k]=upArea; areas[12+k]=loArea; }
+    areas[18]=capT; areas[19]=capB;
+    S=6*(latArea+upArea+loArea)+capT+capB;
+  }
+  return {planes, areas, faceCount, A, h2, zTop, zBot, aTop, aBot, S, isPyr:pyr?1:0};
+}
+
+let crystalSets=[];
+let curCry=null;
+function pickCrystal(){
+  const tot=state.crystals.reduce((a,c)=>a+Math.max(0,c.weight||0),0)||1;
+  let u=Math.random()*tot;
+  for(let i=0;i<state.crystals.length;i++){
+    u-=Math.max(0,state.crystals[i].weight||0);
+    if(u<=0) return i;
+  }
+  return Math.max(0,state.crystals.length-1);
+}
+function curCrystal(){ return state.crystals[state.selCrystal] || state.crystals[0]; }
+function buildCrystal(){
+  crystalSets = state.crystals.map(buildShapeFor);
+  const c=curCrystal();
+  if(c){
+    state.h=c.height; state.type=c.type; state.h1=c.upper; state.h3=c.lower; state.wedge=c.wedge;
+    state.zenMode=c.zenMode; state.zen=c.zenMean; state.std=c.zenStd;
+  }
+  buildShape();
+}
+function crystalAt(i){ return crystalSets[i] || buildShapeFor(state.crystals[i]); }
+
+function uniqueCrystalName(base, except){
+  const used=new Set(state.crystals.filter(x=>x!==except).map(x=>x.name));
+  if(!used.has(base)) return base;
+  let i=2; while(used.has(base+' '+i)) i++;
+  return base+' '+i;
+}
+function card(parent, title){
+  const d=document.createElement('div'); d.className='card';
+  if(title){ const h=document.createElement('div'); h.className='cardT'; h.textContent=title; d.append(h); }
+  parent.append(d); return d;
+}
+function crySlider(parent, label, key, min, max, step, obj, onChange, fmtFn){
+  const row=document.createElement('div'); row.className='row';
+  const l=document.createElement('label'); l.textContent=label;
+  const v=document.createElement('span'); v.className='val'; v.textContent=(fmtFn||(x=>x))(obj[key]);
+  row.append(l,v);
+  const inp=document.createElement('input'); inp.type='range'; inp.min=min; inp.max=max; inp.step=step; inp.value=obj[key];
+  inp.addEventListener('input', ()=>{ obj[key]=parseFloat(inp.value); v.textContent=(fmtFn||(x=>x))(obj[key]); if(onChange) onChange(); });
+  parent.append(row, inp);
+  return inp;
+}
+function renderCrystalList(){
+  const box=$('crystalList'); if(!box) return;
+  box.innerHTML='';
+  const tot=state.crystals.reduce((a,c)=>a+Math.max(0,c.weight||0),0)||1;
+  state.crystals.forEach((c,i)=>{
+    const row=document.createElement('div'); row.className='cryRow';
+    if(i===state.selCrystal) row.style.borderColor='var(--accent)';
+    const w=document.createElement('input'); w.type='number'; w.min='0'; w.step='0.1'; w.value=String(c.weight??1);
+    w.style.width='64px'; w.title='权重：占比 = 本权重 / 总权重';
+    w.addEventListener('click', e=>e.stopPropagation());
+    w.addEventListener('change', ()=>{ c.weight=Math.max(0,parseFloat(w.value)||0); renderCrystalList(); });
+    const nm=document.createElement('div'); nm.className='nm2'; nm.textContent=c.name;
+    const pct=Math.round(100*Math.max(0,c.weight||0)/tot);
+    const tag=document.createElement('div'); tag.className='mono2'; tag.textContent=`${c.type?'锥面':'棱柱'} · ${pct}%`;
+    row.append(w,nm,tag);
+    row.addEventListener('click', ()=>{ state.selCrystal=i; buildCrystal(); renderCrystalList(); renderCrystalEditor(); });
+    box.appendChild(row);
+  });
+}
+function renderCrystalEditor(){
+  const box=$('crystalEditor'); if(!box) return;
+  box.innerHTML='';
+  renderCrystalList();
+  const c=curCrystal(); if(!c) return;
+  const nameRow=document.createElement('div'); nameRow.className='row';
+  const nl=document.createElement('label'); nl.textContent='名称';
+  const ni=document.createElement('input'); ni.type='text'; ni.value=c.name||'';
+  ni.addEventListener('input', ()=>{ c.name=ni.value; renderCrystalList(); });
+  nameRow.append(nl,ni); box.append(nameRow);
+  const preRow=document.createElement('div'); preRow.className='row';
+  const pl=document.createElement('label'); pl.textContent='取向预设';
+  const ps=document.createElement('select');
+  ps.innerHTML=Object.entries(ORIENT_PRESETS).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join('');
+  ps.value=c.preset||'random';
+  ps.addEventListener('change', ()=>{
+    const p=ORIENT_PRESETS[ps.value];
+    Object.assign(c, {preset:ps.value}, p);
+    c.name=uniqueCrystalName(p.short||ps.value, c);
+    buildCrystal(); renderCrystalEditor();
+  });
+  preRow.append(pl,ps); box.append(preRow);
+
+  const cShape=card(box,'形状');
+  const tr=document.createElement('div'); tr.className='row';
+  const tl=document.createElement('label'); tl.textContent='类型';
+  const ts=document.createElement('select');
+  ts.innerHTML='<option value="0">六角棱柱</option><option value="1">锥面（pyramid）</option>';
+  ts.value=String(c.type);
+  ts.addEventListener('change', ()=>{ c.type=parseInt(ts.value); buildCrystal(); renderCrystalEditor(); });
+  tr.append(tl,ts); cShape.append(tr);
+  crySlider(cShape,'高/宽比','height',0.1,4,0.05,c,()=>buildCrystal(), v=>v.toFixed(2));
+  if(c.type===1){
+    crySlider(cShape,'上锥高比例','upper',0,1,0.01,c,()=>buildCrystal(), v=>v.toFixed(2));
+    crySlider(cShape,'下锥高比例','lower',0,1,0.01,c,()=>buildCrystal(), v=>v.toFixed(2));
+    crySlider(cShape,'锥面楔角','wedge',10,60,0.5,c,()=>buildCrystal(), v=>v.toFixed(1)+'°');
+  }
+  const cOri=card(box,'取向');
+  const zr=document.createElement('div'); zr.className='row';
+  const zl=document.createElement('label'); zl.textContent='天顶分布';
+  const zs=document.createElement('select');
+  zs.innerHTML='<option value="0">球面均匀</option><option value="1">固定天顶</option><option value="2">高斯天顶</option>';
+  zs.value=String(c.zenMode);
+  zs.addEventListener('change', ()=>{ c.zenMode=parseInt(zs.value); buildCrystal(); renderCrystalEditor(); });
+  zr.append(zl,zs); cOri.append(zr);
+  if(c.zenMode!==0){
+    crySlider(cOri,'天顶角均值','zenMean',0,180,1,c,buildCrystal, v=>v.toFixed(0)+'°');
+    if(c.zenMode===2) crySlider(cOri,'天顶角 σ','zenStd',0.5,60,0.5,c,buildCrystal, v=>v.toFixed(1)+'°');
+  }
+  const rr=document.createElement('div'); rr.className='row';
+  const rl=document.createElement('label'); rl.textContent='滚转分布';
+  const rs=document.createElement('select');
+  rs.innerHTML='<option value="0">均匀 roll</option><option value="1">高斯 roll</option>';
+  rs.value=String(c.rollMode||0);
+  rs.addEventListener('change', ()=>{ c.rollMode=parseInt(rs.value); if(c.rollMode && !(c.rollStd>0)) c.rollStd=1; buildCrystal(); renderCrystalEditor(); });
+  rr.append(rl,rs); cOri.append(rr);
+  if(c.rollMode===1){
+    crySlider(cOri,'滚转均值','rollMean',0,360,1,c,()=>{}, v=>v.toFixed(0)+'°');
+    crySlider(cOri,'滚转 σ','rollStd',0.5,90,0.5,c,()=>{}, v=>v.toFixed(1)+'°');
+  }
+  const btns=document.createElement('div'); btns.className='btns';
+  const add=document.createElement('button'); add.textContent='+ 添加冰晶';
+  add.addEventListener('click', ()=>{
+    const p=ORIENT_PRESETS.column;
+    state.crystals.push(Object.assign({id:state.crystals.length+1, name:uniqueCrystalName('冰晶'), weight:1}, p));
+    state.selCrystal=state.crystals.length-1;
+    buildCrystal(); renderCrystalEditor();
+  });
+  const del=document.createElement('button'); del.textContent='删除此冰晶';
+  del.addEventListener('click', ()=>{
+    if(state.crystals.length<=1) return;
+    state.crystals.splice(state.selCrystal,1);
+    state.selCrystal=Math.max(0,state.selCrystal-1);
+    buildCrystal(); renderCrystalEditor();
+  });
+  btns.append(add,del); box.append(btns);
+}
+
+function sunDir(){
+  const a = state.alt*DEG;
+  // 太阳在天上的方向（观测者 -> 太阳）
+  const sky = [Math.cos(a), 0, Math.sin(a)];
+  return sky; // 世界坐标：方位 0
+}
+function cameraMatrix(altDeg, azDeg){
+  const a = altDeg*DEG, z = (azDeg||0)*DEG;
+  const f = [Math.cos(a)*Math.cos(z), Math.cos(a)*Math.sin(z), Math.sin(a)];
+  const upW = [0,0,1];
+  let r = cross(f, upW);
+  if(len(r) < 1e-6) r = [0,1,0];
+  r = norm(r);
+  const u = cross(r, f);
+  // 世界 -> 相机：rows r,u,f（列主序上传）
+  return new Float32Array([r[0],u[0],f[0], r[1],u[1],f[1], r[2],u[2],f[2]]);
+}
+function cross(a,b){ return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
+function len(a){ return Math.hypot(a[0],a[1],a[2]); }
+function norm(a){ const l=len(a)||1; return [a[0]/l,a[1]/l,a[2]/l]; }
+
+function initAccum(){
+  if(!GL_OK) return;
+  if(accumTex) gl.deleteTexture(accumTex);
+  if(fbo) gl.deleteFramebuffer(fbo);
+  accumTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, accumTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, W, H, 0, gl.RGBA, gl.FLOAT, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, accumTex, 0);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) fail("浮点帧缓冲不完整。");
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+
+function clearAccum(){
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.viewport(0,0,W,H);
+  gl.clearColor(0,0,0,0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  state.samples = 0;
+}
+
+// ---------------- 渲染 ----------------
+function ensureTF(n){
+  if(!GL_OK || n <= tfCap) return;
+  let cap = Math.max(1<<18, tfCap);
+  while(cap < n) cap <<= 1;
+  gl.bindBuffer(gl.ARRAY_BUFFER, tfBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, cap*K*4*4, gl.DYNAMIC_COPY);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  tfCap = cap;
+}
+
+function renderPass(n, layers, esc, seed, kx){
+  ensureTF(n);
+  const prog = (kx === 2) ? traceProg2 : traceProg4;
+  const U = (kx === 2) ? TU2 : TU4;
+  const sun = sunDir();
+  const sunProp = [-sun[0], -sun[1], -sun[2]];
+  gl.useProgram(prog);
+  gl.uniform1ui(U.uSeed, seed >>> 0);
+  gl.uniform3f(U.uSunDir, sunProp[0], sunProp[1], sunProp[2]);
+  gl.uniform1f(U.uSunRad, state.dia*0.5*DEG);
+  const _cr = curCry || curCrystal();
+  gl.uniform1i(U.uZenMode, _cr.zenMode);
+  gl.uniform1f(U.uZenMean, _cr.zenMean);
+  gl.uniform1f(U.uZenStd, _cr.zenStd);
+  gl.uniform1i(U.uRollMode, _cr.rollMode||0);
+  gl.uniform1f(U.uRollMean, _cr.rollMean||0);
+  gl.uniform1f(U.uRollStd, _cr.rollStd||0);
+  {
+    const zl = buildZenLut(_cr.zenMean, _cr.zenStd);
+    gl.uniform1fv(U.uZenLut, zl.cdf);
+    gl.uniform1fv(U.uZenTheta, zl.theta);
+  }
+  gl.uniform1f(U.uA, A);
+  gl.uniform1f(U.uH2, state.h);
+  gl.uniform1f(U.uZTop, zTop);
+  gl.uniform1f(U.uZBot, zBot);
+  gl.uniform1f(U.uATop, aTop);
+  gl.uniform1f(U.uABot, aBot);
+  gl.uniform4fv(U.uPlane, planes);
+  gl.uniform1fv(U.uFaceArea, faceAreas);
+  gl.uniform1f(U.uS, S);
+  gl.uniform1i(U.uFaceCount, faceCount);
+  gl.uniform1i(U.uPyr, isPyr);
+  gl.uniform1i(U.uMaxHits, state.hits);
+  gl.uniform1f(U.uWMin, state.wmin);
+  gl.uniform1i(U.uLayers, layers);
+  gl.uniform1f(U.uEscape, esc);
+  gl.uniform1i(U.uNB, NBANDS);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, bandTex);
+  gl.uniform1i(U.uBandTex, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  gl.bindVertexArray(traceVAO);
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tf);
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, tfBuf);
+  gl.enable(gl.RASTERIZER_DISCARD);
+  gl.beginTransformFeedback(gl.POINTS);
+  gl.drawArrays(gl.POINTS, 0, n);
+  gl.endTransformFeedback();
+  gl.disable(gl.RASTERIZER_DISCARD);
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+
+  if(window.__nosplat) return;
+  gl.useProgram(splatProg);
+  gl.uniformMatrix3fv(SU.uCam, false, cameraMatrix(state.camAlt, state.camAz));
+  {
+    const thmax = state.fov*DEG*0.5;
+    gl.uniform1f(SU.uFov, 2.0*thmax);
+    gl.uniform1f(SU.uCosMax, Math.cos(thmax));
+    gl.uniform1f(SU.uOneMinusCosMax, 1.0 - Math.cos(thmax));
+    gl.uniform1f(SU.uTanMax, Math.max(Math.tan(thmax), 1e-6));
+  }
+  gl.uniform1i(SU.uLens, state.lens);
+  gl.uniform1i(SU.uK, kx);
+  gl.uniform1i(SU.uNB, NBANDS);
+  gl.uniform1i(SU.uGround, state.ground ? 1 : 0);
+  gl.uniform1i(SU.uBandTex, 0);
+  gl.bindVertexArray(splatVAO);
+  gl.drawArrays(gl.POINTS, 0, n*kx);
+  gl.bindVertexArray(null);
+}
+
+function renderBatch(n, skipTone){
+  const _ci=pickCrystal();
+  curCry=state.crystals[_ci];
+  const _d=crystalAt(_ci);
+  planes=_d.planes; faceAreas=_d.areas; faceCount=_d.faceCount;
+  h2=_d.h2; zTop=_d.zTop; zBot=_d.zBot; aTop=_d.aTop; aBot=_d.aBot; S=_d.S; isPyr=_d.isPyr;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.viewport(0,0,W,H);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  gl.disable(gl.DEPTH_TEST);
+  const pr = Math.min(0.95, Math.max(0, state.prob));
+  const nL = Math.max(1, Math.min(3, state.layers));
+  const kx = (state.k === 2) ? 2 : 4;
+  for(let k=0;k<nL;k++){
+    const esc = (1.0 - pr) * Math.pow(pr, k);
+    if(esc < 1e-5) break;
+    renderPass(n, k+1, esc, (state.seed + state.samples + k*0x85ebca6b) >>> 0, kx);
+  }
+  if(skipTone){ state.samples += n; return; }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0,0,W,H);
+  gl.disable(gl.BLEND);
+  gl.useProgram(toneProg);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, accumTex);
+  gl.uniform1i(OU.uAccum, 0);
+  const total = state.samples + n;
+  gl.uniform1f(OU.uScale, 1.0/Math.max(total,1));
+  gl.uniform1f(OU.uExposure, (state.autoExp ? state.autoEV : 0) + state.exp);
+  gl.bindVertexArray(traceVAO);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindVertexArray(null);
+  state.samples += n;
+}
+
+let lastT = 0, fps = 0, rafId = 0, frameCount = 0;
+function autoExpose(){
+  if(!state.samples) return;
+  const RW = Math.min(W, 520), RH = Math.min(H, 520);
+  const x0 = ((W-RW)/2)|0, y0 = ((H-RH)/2)|0;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  const px = new Float32Array(RW*RH*4);
+  gl.readPixels(x0, y0, RW, RH, gl.RGBA, gl.FLOAT, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const sc = 1/Math.max(state.samples,1);
+  const vals = [];
+  for(let y=0;y<RH;y+=3) for(let x=0;x<RW;x+=3){
+    const i=(y*RW+x)*4;
+    vals.push((px[i]+px[i+1]+px[i+2])*sc);
+  }
+  vals.sort((a,b)=>a-b);
+  const p = vals[Math.min(vals.length-1, Math.floor(vals.length*0.995))] || 1e-12;
+  const ev = Math.log2(1.5/Math.max(p,1e-12));
+  state.autoEV = Math.max(-12, Math.min(40, ev));
+}
+function applyResolution(size){
+  size = Math.max(256, Math.min(2048, size|0));
+  if(size === W && size === H) return;
+  W = size; H = size;
+  canvas.width = W; canvas.height = H;
+  state.samples = 0; state.autoEV = 16; perf.t0 = 0;
+  if(GL_OK){ initAccum(); clearAccum(); renderToneOnly(); }
+  if(cpuMode){ cpuCanvas.width = W; cpuCanvas.height = H; cpuRestart(); }
+}
+$('resSel').addEventListener('change', e=>{ applyResolution(parseInt(e.target.value, 10)); });
+
+const perf = { t0: 0, rays0: 0, hist: [], lastFrame: 0, fps: 0 };
+function loop(t){
+  rafId = requestAnimationFrame(loop);
+  if(!state.running){ perf.t0 = 0; perf.lastFrame = 0; return; }
+  const now = performance.now();
+  if(!perf.t0){
+    perf.t0 = now; perf.rays0 = state.samples;
+    perf.hist = [{ t: now, r: state.samples }];
+    perf.lastFrame = now; perf.fps = 0;
+  }
+  const n = 1 << state.batchLog2;
+  if(window.__frames){
+    window.__frames--;
+    if(window.__frames <= 0){ state.running = false; }
+  }
+  renderBatch(n);
+  const t1 = performance.now();
+  if(state.autoExp){ frameCount++; if(frameCount % 12 === 0) autoExpose(); }
+  // 累计平均 + 2 秒滑动平均（避开 WebGL 异步提交造成的单帧 dt 误差）
+  perf.hist.push({ t: t1, r: state.samples });
+  while(perf.hist.length > 2 && t1 - perf.hist[0].t > 2000) perf.hist.shift();
+  const h0 = perf.hist[0];
+  const cum = (state.samples - perf.rays0) / Math.max((t1 - perf.t0)/1000, 1e-6);
+  const win = (state.samples - h0.r) / Math.max((t1 - h0.t)/1000, 1e-6);
+  const fpsInst = 1000 / Math.max(t1 - perf.lastFrame, 0.1);
+  perf.fps = perf.fps ? 0.85*perf.fps + 0.15*fpsInst : fpsInst;
+  perf.lastFrame = t1;
+  $('stat').innerHTML = `采样 <b>${(state.samples/1e6).toFixed(1)}M</b>`
+    + ` · 平均 <b>${(cum/1e6).toFixed(1)}</b> · 近2s ${(win/1e6).toFixed(1)} Mray/s`
+    + ` · ${perf.fps.toFixed(0)} fps`
+    + (state.autoExp ? ` · EV ${state.autoEV.toFixed(1)}` : '');
+}
+
+// ---------------- UI ----------------
+function bindRange(id, key, fmt, after){
+  const el = $(id), out = $('v'+id.slice(1));
+  const apply = ()=>{
+    state[key] = parseFloat(el.value);
+    if(out) out.textContent = fmt(state[key]);
+    if(after) after();
+  };
+  el.addEventListener('input', apply);
+  apply();
+}
+bindRange('sAlt','alt', v=>v.toFixed(1)+'°', ()=>{ state.camAlt = state.alt; $('sCamAlt').value = state.alt; $('vCamAlt').textContent = state.alt.toFixed(1)+'°'; });
+bindRange('sDia','dia', v=>v.toFixed(1)+'°');
+bindRange('sProb','prob', v=>v.toFixed(2));
+bindRange('sLayers','layers', v=>v.toFixed(0));
+bindRange('sHits','hits', v=>v.toFixed(0));
+bindRange('sFov','fov', v=>v.toFixed(0)+'°');
+bindRange('sCamAlt','camAlt', v=>v.toFixed(1)+'°');
+bindRange('sCamAz','camAz', v=>v.toFixed(1)+'°');
+bindRange('sExp','exp', v=>v.toFixed(1)+' EV');
+bindRange('sBatch','batchLog2', v=>{ const n=1<<v; return n>=1e6? (n/1e6).toFixed(1)+'M' : (n/1e3).toFixed(0)+'k'; });
+$('exitK').addEventListener('change', e=>{ state.k = parseInt(e.target.value); });
+$('wminSel').addEventListener('change', e=>{ state.wmin = parseFloat(e.target.value); });
+$('lens').addEventListener('change', e=>{ state.lens = parseInt(e.target.value); });
+$('btnRun').addEventListener('click', ()=>{
+  state.running = !state.running;
+  $('btnRun').textContent = state.running ? '⏸ 暂停' : '▶ 继续';
+  if(cpuMode){ cpuRunState(); return; }
+  if(state.running && !rafId) loop(performance.now());
+});
+$('btnClear').addEventListener('click', ()=>{
+  if(cpuMode){ cpuReset(); return; }
+  clearAccum(); renderToneOnly();
+});
+$('btnShot').addEventListener('click', ()=>{
+  (cpuMode ? cpuCanvas : canvas).toBlob(b=>{
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = 'ice_halo.png'; a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+  }, 'image/png');
+});
+$('autoExp').addEventListener('change', e=>{ state.autoExp = e.target.checked; });
+$('groundChk').addEventListener('change', e=>{ state.ground = e.target.checked; });
+$('btnExp').addEventListener('click', ()=>{ state.autoExp = false; $('autoExp').checked = false; });
+
+// 同步基准：背靠背提交多帧（跳过 tonemap），最后 readPixels 强制完成，排除 vsync/提交队列的影响
+$('btnBench').addEventListener('click', ()=>{
+  if(cpuMode){
+    $('hud').textContent = 'CPU 回退模式下请直接看统计里的 Mray/s（多线程合并后）';
+    return;
+  }
+  if(!GL_OK) return;
+  const wasRunning = state.running;
+  state.running = false;
+  const n = 1 << state.batchLog2;
+  const s0 = state.samples;
+  const t0 = performance.now();
+  let frames = 0;
+  do {
+    renderBatch(n, true);
+    frames++;
+  } while((performance.now() - t0 < 1200 || frames < 4) && frames < 400);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  const syncPx = new Float32Array(4);
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, syncPx);
+  const dt = (performance.now() - t0) / 1000;
+  const rays = state.samples - s0;
+  if(state.autoExp) autoExpose();
+  renderToneOnly();
+  state.running = wasRunning;
+  $('hud').textContent = `BENCH 同步 ${(rays/1e6).toFixed(1)}M rays / ${dt.toFixed(2)}s = ${(rays/Math.max(dt,1e-6)/1e6).toFixed(1)} Mray/s`;
+});
+
+function renderToneOnly(){
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0,0,W,H);
+  gl.disable(gl.BLEND);
+  gl.useProgram(toneProg);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, accumTex);
+  gl.uniform1i(OU.uAccum, 0);
+  gl.uniform1f(OU.uScale, 1.0/Math.max(state.samples,1));
+  gl.uniform1f(OU.uExposure, (state.autoExp ? state.autoEV : 0) + state.exp);
+  gl.bindVertexArray(traceVAO);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindVertexArray(null);
+}
+
+// 拖拽旋转视角
+(function(){
+  let drag=false, lx=0, ly=0;
+  for(const el of [canvas, cpuCanvas]){
+  el.addEventListener('pointerdown', e=>{ drag=true; lx=e.clientX; ly=e.clientY; el.setPointerCapture(e.pointerId); });
+  el.addEventListener('pointerup', ()=>{ drag=false; });
+  el.addEventListener('pointermove', e=>{
+    if(!drag) return;
+    const dx=e.clientX-lx, dy=e.clientY-ly; lx=e.clientX; ly=e.clientY;
+    state.camAz = Math.max(-180, Math.min(180, state.camAz - dx*0.25));
+    state.camAlt = Math.max(-20, Math.min(90, state.camAlt + dy*0.25));
+    const sa=$('sCamAlt'), sz=$('sCamAz');
+    sa.value = state.camAlt; sz.value = state.camAz;
+    $('vCamAlt').textContent = state.camAlt.toFixed(1)+'°';
+    $('vCamAz').textContent = state.camAz.toFixed(1)+'°';
+  });
+  }
+})();
+
+buildShape();
+if(GL_OK && !WANT_CPU){
+  clearAccum();
+  renderToneOnly();
+  requestAnimationFrame(loop);
+}
+
+// 调试：?probe=1 跑一帧并读回 TF 与累加纹理
+if(GL_OK && new URLSearchParams(location.search).get('probe') === '1'){
+  setTimeout(()=>{
+    try{
+      // --- 最小 TF 自检 ---
+      const testVS = `#version 300 es
+      precision highp float;
+      out vec4 t0;
+      void main(){ t0 = vec4(float(gl_VertexID), 2.0, 3.0, 4.0); gl_Position = vec4(0.0); }`;
+      const testFS = `#version 300 es
+      precision highp float; out vec4 o; void main(){ o=vec4(0.0); }`;
+      const tp = makeProgram(testVS, testFS, ['t0'], 'tfTest');
+      while(gl.getError()){}
+      const steps=[];
+      const chk=t=>{ const e=gl.getError(); if(e) steps.push(t+'='+e); };
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      gl.useProgram(tp); chk('use');
+      gl.bindVertexArray(traceVAO); chk('vao');
+      gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tf); chk('bindTF');
+      gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, tfBuf); chk('bindBase');
+      gl.enable(gl.RASTERIZER_DISCARD); chk('discard');
+      steps.push('tfProg='+(tp?'ok':'null')+' tfBinding='+gl.getParameter(gl.TRANSFORM_FEEDBACK_BINDING)+' bufBase='+gl.getParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING));
+      gl.beginTransformFeedback(gl.POINTS); chk('begin');
+      gl.drawArrays(gl.POINTS, 0, 4); chk('draw');
+      gl.endTransformFeedback(); chk('end');
+      gl.disable(gl.RASTERIZER_DISCARD);
+      gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+      gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+      window.__steps = steps;
+      const tfTest = new Float32Array(16);
+      gl.bindBuffer(gl.ARRAY_BUFFER, tfBuf);
+      gl.getBufferSubData(gl.ARRAY_BUFFER, 0, tfTest);
+      const tfErr = gl.getError();
+      renderBatch(1024);
+      const f = new Float32Array(1024*K*4);
+      gl.bindBuffer(gl.ARRAY_BUFFER, tfBuf);
+      gl.getBufferSubData(gl.ARRAY_BUFFER, 0, f);
+      let lines = ['steps: ' + (window.__steps||[]).join(' | '), 'tfTest = ' + Array.from(tfTest).map(x=>x.toFixed(2)).join(',') + '  glErr='+tfErr];
+      lines.push('TF[0..7] = ' + Array.from(f.slice(0,8)).map(x=>x.toFixed(4)).join(','));
+      lines.push('TF[4..11] = ' + Array.from(f.slice(4,12)).map(x=>x.toFixed(4)).join(','));
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      const px = new Float32Array(W*H*4);
+      gl.readPixels(0,0,W,H,gl.RGBA,gl.FLOAT,px);
+      let maxv=0, sum=0, cnt=0, mx=0, my=0;
+      for(let i=0;i<W*H;i++){ const v=px[i*4]+px[i*4+1]+px[i*4+2]; if(v>0){cnt++; sum+=v; if(v>maxv){maxv=v;mx=i%W;my=(i/W)|0;}} }
+      lines.push(`accum: nonzero=${cnt} sum=${sum.toFixed(2)} max=${maxv.toFixed(3)} at (${mx},${my})`);
+      const sa=20*Math.PI/180, sunSky=[Math.cos(sa),0,Math.sin(sa)];
+      let inFov=0, inFovW=0, cosSum=0;
+      for(let r=0;r<1024;r++){
+        for(let sl=0;sl<4;sl++){
+          const w=f[r*16+sl*4+3]; if(!(w>0)) continue;
+          const dx=-f[r*16+sl*4], dy=-f[r*16+sl*4+1], dz=-f[r*16+sl*4+2];
+          const cs=dx*sunSky[0]+dy*sunSky[1]+dz*sunSky[2];
+          cosSum+=cs;
+          if(cs>0.5){ inFov++; inFovW+=w; }
+        }
+      }
+      let nz=0, wsum=0, zeroRays=0;
+      for(let r=0;r<1024;r++){ let any=false;
+        for(let sl=0;sl<4;sl++){ const w=f[r*16+sl*4+3]; if(w>0){nz++; wsum+=w; any=true;} }
+        if(!any) zeroRays++;
+      }
+      lines.push('uK='+gl.getUniform(splatProg, SU.uK)+' pts='+window.__pts+' cam='+Array.from(cameraMatrix(state.camAlt, state.camAz||0)).map(x=>x.toFixed(2)).join(','));
+      lines.push(`slots>0=${nz} wsum=${wsum.toFixed(2)} zeroExitRays=${zeroRays} inFov=${inFov} inFovW=${inFovW.toFixed(2)} meanCos=${(cosSum/Math.max(nz,1)).toFixed(3)}`);
+      $('hud').style.whiteSpace='pre';
+      $('hud').textContent = lines.join('\n');
+    }catch(e){ fail('probe: '+e.message+'\n'+e.stack); }
+  }, 300);
+}
+
+// ---------------- CPU 回退渲染（多 Worker 分条带） ----------------
+let cpuMode = false, cpuSig = '';
+const cpuState = { acc: null, W: 0, H: 0, workers: [], ev: 16, lastEv: 0, lastTone: 0, rateT: 0, rateRays: 0, rateT0: 0 };
+let _cpuLut = null;
+function cpuGammaLUT(){
+  if(!_cpuLut){ _cpuLut = new Uint8ClampedArray(1024); for(let i=0;i<1024;i++) _cpuLut[i] = 255*Math.pow(i/1023, 1/2.2); }
+  return _cpuLut;
+}
+
+function cpuCfgFor(y0, y1, seed){
+  const sun = sunDir(), cam = cameraMatrix(state.camAlt, state.camAz);
+  const bandR = [], bandG = [], bandB = [], bandN = [];
+  for(let i=0;i<NBANDS;i++){ bandR.push(bandData[i*4]); bandG.push(bandData[i*4+1]); bandB.push(bandData[i*4+2]); bandN.push(bandData[i*4+3]); }
+  const crystals = state.crystals.map((c,i)=>{
+    const d = crystalAt(i);
+    const zl = buildZenLut(c.zenMean, c.zenStd);
+    return { planes:Array.from(d.planes), areas:Array.from(d.areas), faceCount:d.faceCount,
+      A:d.A, h2:d.h2, zTop:d.zTop, zBot:d.zBot, aTop:d.aTop, aBot:d.aBot, S:d.S,
+      zenMode:c.zenMode, zenMean:c.zenMean*DEG, zenStd:c.zenStd*DEG,
+      zenLut:Array.from(zl.cdf), zenTheta:Array.from(zl.theta),
+      rollMode:c.rollMode||0, rollMean:(c.rollMean||0)*DEG, rollStd:(c.rollStd||0)*DEG,
+      weight:c.weight??1 };
+  });
+  return {
+    W: cpuCanvas.width, H: cpuCanvas.height, y0, y1,
+    crystals,
+    hits: state.hits, k: state.k, wmin: state.wmin, prob: state.prob, layers: state.layers,
+    sun: [-sun[0], -sun[1], -sun[2]], sunRad: state.dia*0.5*DEG,
+    camR: [cam[0], cam[3], cam[6]], camU: [cam[1], cam[4], cam[7]], camF: [cam[2], cam[5], cam[8]],
+    lens: state.lens, fov: state.fov*DEG, ground: state.ground ? 1 : 0,
+    bandR, bandG, bandB, bandN, seed
+  };
+}
+
+function cpuTone(){
+  const W = cpuState.W, H = cpuState.H, acc = cpuState.acc;
+  const now = performance.now();
+  if(state.autoExp && now - cpuState.lastEv > 600){
+    cpuState.lastEv = now;
+    const vals = [];
+    for(let i=0;i<acc.length;i+=48) vals.push(acc[i]+acc[i+1]+acc[i+2]);
+    vals.sort((a,b)=>a-b);
+    const p = vals[Math.min(vals.length-1, (vals.length*0.995)|0)] || 1e-12;
+    cpuState.ev = Math.max(-12, Math.min(40, Math.log2(1.5/Math.max(p,1e-12))));
+  }
+  const scale = Math.pow(2, cpuState.ev + state.exp);
+  const LUT = cpuGammaLUT();
+  const img = cpuCtx.createImageData(W, H);
+  const d = img.data;
+  for(let i=0,o=0;i<W*H*3;i+=3,o+=4){
+    let x=acc[i]*scale, y=acc[i+1]*scale, z=acc[i+2]*scale;
+    x=x/(1+x); y=y/(1+y); z=z/(1+z);
+    d[o]=LUT[(x*1023)|0]; d[o+1]=LUT[(y*1023)|0]; d[o+2]=LUT[(z*1023)|0]; d[o+3]=255;
+  }
+  cpuCtx.putImageData(img, 0, 0);
+  const totalRays = cpuState.workers.reduce((a,r)=>a+r.rays, 0);
+  let cum = 0, win = 0;
+  if(totalRays > 0){
+    if(!cpuState.perf) cpuState.perf = { t0: now, r0: totalRays, hist: [{ t: now, r: totalRays }] };
+    const hp = cpuState.perf;
+    hp.hist.push({ t: now, r: totalRays });
+    while(hp.hist.length > 2 && now - hp.hist[0].t > 2000) hp.hist.shift();
+    cum = (totalRays - hp.r0) / Math.max((now - hp.t0)/1000, 1e-6);
+    win = (totalRays - hp.hist[0].r) / Math.max((now - hp.hist[0].t)/1000, 1e-6);
+  }
+  cpuState.rate = cum;
+  $('stat').innerHTML = `CPU 回退 · ${cpuState.workers.length} 线程 · 采样 <b>${(totalRays/1e6).toFixed(2)}M</b>`
+    + ` · 平均 <b>${(cum/1e6).toFixed(2)}</b> · 近2s ${(win/1e6).toFixed(2)} Mray/s · EV ${cpuState.ev.toFixed(1)}`;
+}
+
+function cpuMerge(m){
+  const W = cpuState.W, acc = cpuState.acc;
+  if(!acc) return;
+  const src = new Float32Array(m.buf);
+  const inv = 1/Math.max(m.rays, 1);
+  const base = (m.y0|0) * W * 3;
+  const n = Math.min(src.length, acc.length - base);
+  for(let k=0;k<n;k++) acc[base+k] = src[k]*inv;
+  const now = performance.now();
+  if(now - cpuState.lastTone < 90) return;
+  cpuState.lastTone = now;
+  cpuTone();
+}
+
+function cpuSpawn(i, n){
+  const W = cpuCanvas.width, H = cpuCanvas.height;
+  const y0 = Math.floor(H*i/n), y1 = Math.floor(H*(i+1)/n);
+  let w;
+  try{ w = new Worker(URL.createObjectURL(new Blob([$('cpuSrc').textContent], {type:'text/javascript'}))); }
+  catch(e){ fail('无法创建 CPU 工作线程: ' + e.message); return; }
+  const rec = { w, y0, y1, rays: 0 };
+  w.onerror = (e)=>{ fail('CPU 工作线程错误: ' + (e.message || e.type)); };
+  w.onmessage = (e)=>{ const m = e.data; if(m.type === 'cfgerr'){ fail('CPU 配置错误: ' + m.msg); return; } if(m.type !== 'stripe') return; rec.rays = m.rays; cpuMerge(m); };
+  cpuState.workers.push(rec);
+  w.postMessage({type:'config', cfg: cpuCfgFor(y0, y1, (state.seed + i*7919) >>> 0)});
+  if(state.running) w.postMessage({type:'run'});
+}
+
+function cpuRestart(){
+  for(const r of cpuState.workers){ try{ r.w.terminate(); }catch(e){} }
+  cpuState.workers = [];
+  cpuState.W = cpuCanvas.width; cpuState.H = cpuCanvas.height;
+  cpuState.acc = new Float32Array(cpuState.W * cpuState.H * 3);
+  cpuState.ev = 16; cpuState.lastEv = 0; cpuState.lastTone = 0; cpuState.rate = 0; cpuState.perf = null;
+  const n = Math.min(8, Math.max(1, (navigator.hardwareConcurrency || 4) - 1));
+  for(let i=0;i<n;i++) cpuSpawn(i, n);
+  cpuTone();
+}
+
+function cpuApply(force){
+  if(!cpuMode) return;
+  const cfg = cpuCfgFor(0, 1, 0);
+  const sig = JSON.stringify(cfg);
+  if(force || sig !== cpuSig){ cpuSig = sig; cpuRestart(); }
+}
+
+function cpuRunState(){
+  for(const r of cpuState.workers) r.w.postMessage({type: state.running ? 'run' : 'pause'});
+}
+
+function cpuReset(){
+  for(const r of cpuState.workers) r.w.postMessage({type:'reset'});
+  cpuTone();
+}
+
+function enterCpuMode(msg){
+  if(cpuMode) return;
+  cpuMode = true;
+  if(!CPU_N){ cpuCanvas.width = W; cpuCanvas.height = H; }
+  canvas.style.display = 'none';
+  cpuCanvas.style.display = 'block';
+  $('hud').textContent = '冰晶折射光线追踪 · CPU 回退' + (msg ? ' · ' + msg : '');
+  cpuApply(true);
+}
+
+setInterval(()=>{ if(cpuMode) cpuApply(false); }, 500);
+
+// 调试/自动化：?auto=1 自动开始；?rays=N 累计到 N 条光线后停止
+const qs = new URLSearchParams(location.search);
+window.__nosplat = qs.get('nosplat') === '1';
+if(qs.get('seed')) state.seed = parseInt(qs.get('seed'),10) >>> 0;
+if(qs.get('aexp') === '0'){ state.autoExp = false; $('autoExp').checked = false; }
+if(qs.get('bench') === '1'){ setTimeout(()=>{ const b = $('btnBench'); if(b) b.click(); }, 150); }
+if(qs.get('auto') === '1'){
+  if(qs.get('batch')) state.batchLog2 = Math.min(21, Math.max(14, parseInt(qs.get('batch'),10)));
+  window.__frames = parseInt(qs.get('frames')||'0',10);
+  state.running = true;
+  $('btnRun').textContent = '⏸ 暂停';
+}
+
+// URL 参数覆盖（便于分享/复现）
+for(const [k,f] of [['alt','alt'],['dia','dia'],['zen','zen'],['std','std'],['h','h'],['fov','fov'],['lens','lens'],['zm','zenMode'],['hits','hits'],['exp','exp'],['batch','batchLog2'],['type','type'],['h1','h1'],['h3','h3'],['wedge','wedge'],['prob','prob'],['layers','layers'],['camAz','camAz'],['camAlt','camAlt'],['k','k'],['wmin','wmin']]){
+  if(qs.get(k) !== null && qs.get(k) !== ''){
+    state[f] = parseFloat(qs.get(k));
+    const sid = {alt:'sAlt',dia:'sDia',zen:'sZen',std:'sStd',h:'sH',fov:'sFov',lens:'lens',zenMode:'zenMode',hits:'sHits',exp:'sExp',batchLog2:'sBatch',type:'cryType',h1:'sH1',h3:'sH3',wedge:'sWedge',prob:'sProb',layers:'sLayers',camAz:'sCamAz',camAlt:'sCamAlt',k:'exitK',wmin:'wminSel'}[f];
+    if(sid){ const el=$(sid); if(el){ if(el.tagName==='SELECT') el.value=String(state[f]); else el.value=state[f]; } }
+    const vid = {alt:'vAlt',dia:'vDia',zen:'vZen',std:'vStd',h:'vH',fov:'vFov',hits:'vHits',exp:'vExp',batchLog2:'vBatch',h1:'vH1',h3:'vH3',wedge:'vWedge',prob:'vProb',layers:'vLayers',camAz:'vCamAz',camAlt:'vCamAlt'}[f];
+    if(vid && $(vid)){ $(vid).textContent = f==='batchLog2' ? ((1<<state.batchLog2)/1000).toFixed(0)+'k' : String(state[f]); }
+  }
+}
+
+// 初始化冰晶 UI；URL 参数里的冰晶字段写进第一个冰晶
+if(qs.get('h')||qs.get('zen')||qs.get('std')||qs.get('type')||qs.get('h1')||qs.get('h3')||qs.get('wedge')||qs.get('zm')){
+  const c0=state.crystals[0];
+  c0.height=state.h; c0.type=state.type; c0.upper=state.h1; c0.lower=state.h3; c0.wedge=state.wedge;
+  c0.zenMode=state.zenMode; c0.zenMean=state.zen; c0.zenStd=state.std;
+  c0.preset='custom';
+}
+buildCrystal();
+renderCrystalEditor();
+
+if(qs.get('res')){
+  const rz = parseInt(qs.get('res'), 10);
+  if(rz >= 256 && rz <= 2048){ $('resSel').value = String(rz); applyResolution(rz); }
+}
+
+if(GL_OK && parseInt(qs.get('batches')||'0',10) > 0){
+  setTimeout(()=>{
+    const nb = parseInt(qs.get('batches'),10);
+    const t0 = performance.now();
+    for(let i=0;i<nb;i++) renderBatch(1<<state.batchLog2, true);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    const syncPx = new Float32Array(4);
+    gl.readPixels(0,0,1,1,gl.RGBA,gl.FLOAT,syncPx);
+    const dtB = (performance.now()-t0)/1000;
+    const raysB = nb*(1<<state.batchLog2);
+    if(state.autoExp) autoExpose();
+    renderToneOnly();
+    $('stat').innerHTML = `bench ${(raysB/1e6).toFixed(1)}M rays / ${dtB.toFixed(2)}s = <b>${(raysB/Math.max(dtB,1e-6)/1e6).toFixed(2)} Mray/s</b>`;
+    $('hud').textContent = 'BENCH ' + (raysB/Math.max(dtB,1e-6)/1e6).toFixed(2) + ' Mray/s  (' + dtB.toFixed(2) + 's, ' + (raysB/1e6).toFixed(1) + 'M rays)';
+  }, 150);
+}
+
+// ---------------- 路径选择：GPU 不可用时自动回退 ----------------
+if(qs.get('cpuinfo')==='1'){
+  try{
+    const cfg=cpuCfgFor(0,64,1);
+    document.title='CPUINFO crystals='+cfg.crystals.length+' c0={'+cfg.crystals[0].faceCount+','+cfg.crystals[0].h2+'} sun='+cfg.sun.map(x=>x.toFixed(2)).join(',');
+  }catch(e){ document.title='CPUINFO ERR '+e.message; }
+}
+if(qs.get('crys')){
+  const keys=qs.get('crys').split(',').filter(Boolean);
+  if(keys.length && keys.every(k=>ORIENT_PRESETS[k])){
+    state.crystals=keys.map((k,i)=>Object.assign({id:i+1, name:ORIENT_PRESETS[k].short, weight:(qs.get('w'+i)?parseFloat(qs.get('w'+i)):1)}, ORIENT_PRESETS[k]));
+    state.selCrystal=0; buildCrystal(); renderCrystalEditor();
+  }
+}
+if(!GL_OK || qs.get('cpu') === '1'){
+  enterCpuMode(!GL_OK ? 'WebGL2 不可用' : '手动 ?cpu=1');
+  if(state.running){
+    $('btnRun').textContent = '⏸ 暂停';
+    cpuRunState();
+  }
+}
+</script>
+</body>
+</html>

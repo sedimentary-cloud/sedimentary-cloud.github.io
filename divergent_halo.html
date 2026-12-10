@@ -4121,6 +4121,13 @@ if(qs.get('wfcount')==='1') state.wfcount=true;
 if(qs.get('phihist')==='1') state.phihist=true;
 if(qs.get('sampledump')==='1') state.sampledump=true;
 if(qs.get('elevhist')==='1') state.elevHist=true;
+if(qs.get('gpuinfo')==='1'){
+  try{
+    const gl2=$('viewgpu').getContext('webgl2');
+    const dbg=gl2 && gl2.getExtension('WEBGL_debug_renderer_info');
+    document.title='GPURENDERER='+(dbg? gl2.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : (gl2?gl2.getParameter(gl2.RENDERER):'no-webgl'));
+  }catch(e){ document.title='GPURENDERER=err '+e.message; }
+}
 if(qs.get('rays')) state.render.rays=parseFloat(qs.get('rays'));
 if(qs.get('res')) state.cam.res=parseInt(qs.get('res'),10);
 if(qs.get('ground')==='0') state.ground.on=false;
