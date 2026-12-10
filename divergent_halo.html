@@ -1598,10 +1598,33 @@ function buildPreview(){          // 立即重建并绘制
   rebuildPreviewGeometry();
   prev.draw();
 }
+// 预览用的取向：高斯/固定天顶取均值角，均匀分布则按 0 摆放；roll 同理
+function previewOrientation(){
+  const c=curCrystal()||{};
+  const zen=((c.zenMode|0)===0 ? 0 : (c.zenMean||0))*DEG;
+  const roll=((c.rollMode|0)===1 ? (c.rollMean||0) : 0)*DEG;
+  return {zen, roll};
+}
 function rebuildPreviewGeometry(){
   prev.begin();
   const d=crystalData;
   const {verts, faces}=polyFromPlanes(d.planes, d.faceCount);
+  // 与追迹一致的取向基（az=0）：R = Rz(-π)·Ry(-θ)·Rz(ψ)
+  const {zen, roll}=previewOrientation();
+  const ct=Math.cos(zen), st=Math.sin(zen), cr=Math.cos(roll), sr=Math.sin(roll);
+  const bx=[-ct*cr, -sr, st*cr], by=[ct*sr, -cr, -st*sr], azv=[st, 0, ct];
+  const rot=(p)=>[bx[0]*p[0]+by[0]*p[1]+azv[0]*p[2],
+                  bx[1]*p[0]+by[1]*p[1]+azv[1]*p[2],
+                  bx[2]*p[0]+by[2]*p[1]+azv[2]*p[2]];
+  // 参照系：水平面网格 + 竖直轴，方便看出天顶角/横滚
+  const G=1.05, gc=[0.30,0.40,0.52,0.30], vc=[0.36,0.50,0.64,0.55];
+  for(let i=-2;i<=2;i++){
+    const t=i*G*0.5;
+    prev.line([-G,t,0],[G,t,0],gc);
+    prev.line([t,-G,0],[t,G,0],gc);
+  }
+  prev.line([0,0,-G],[0,0,G],vc);
+  prev.point([0,0,0],[0.45,0.6,0.75,0.6]);
   const col=[0.55,0.8,0.95,0.9];
   const fc=[0.25,0.55,0.7,0.26];
   const light=[0.45,-0.6,0.66];
@@ -1609,7 +1632,7 @@ function rebuildPreviewGeometry(){
     const dt=Math.max(0, f.n[0]*light[0]+f.n[1]*light[1]+f.n[2]*light[2]);
     const k=0.55+0.45*dt;
     const c=[0.25*k,0.52*k,0.72*k,0.30];
-    const p=f.pts;
+    const p=f.pts.map(rot);
     for(let i=1;i<p.length-1;i++) prev.tri(p[0],p[i],p[i+1],c);
     for(let i=0;i<p.length;i++) prev.line(p[i],p[(i+1)%p.length],col);
   }
@@ -1846,7 +1869,8 @@ function renderCrystalEditor(){
   const sel=document.createElement('select');
   sel.innerHTML='<option value="0">六角棱柱</option><option value="1">锥面（pyramid）</option>';
   sel.value=String(c.type);
-  sel.addEventListener('change', ()=>{ c.type=parseInt(sel.value); buildCrystal(); buildPreview(); });
+  sel.addEventListener('change', ()=>{ c.type=parseInt(sel.value); buildCrystal(); buildPreview(); renderCrystalEditor(); });
+  typeRow.append(tl,sel);          // 之前这里漏了 append，类型下拉框根本没进 DOM
   const delBtn=document.createElement('button');
   delBtn.textContent='删除此冰晶'; delBtn.style.width='100%'; delBtn.style.marginTop='6px';
   delBtn.addEventListener('click',()=>{
@@ -1878,10 +1902,10 @@ function renderCrystalEditor(){
   const zs=document.createElement('select');
   zs.innerHTML='<option value="0">球面均匀</option><option value="1">固定天顶</option><option value="2">高斯天顶</option>';
   zs.value=String(c.zenMode);
-  zs.addEventListener('change', ()=>{ c.zenMode=parseInt(zs.value); renderCrystalEditor(); });
+  zs.addEventListener('change', ()=>{ c.zenMode=parseInt(zs.value); renderCrystalEditor(); buildPreview(); });
   zr.append(zl,zs); cOri.append(zr);
   if(c.zenMode!==0){
-    slider(cOri,'天顶角均值','zenMean',0,180,1,c,()=>{}, v=>fmt(v,0)+'°');
+    slider(cOri,'天顶角均值','zenMean',0,180,1,c,()=>{ buildPreview(); }, v=>fmt(v,0)+'°');
     if(c.zenMode===2) slider(cOri,'天顶角 σ','zenStd',0,40,0.5,c,()=>{}, v=>fmt(v,1)+'°');
   }
   const rr=document.createElement('div'); rr.className='row';
@@ -1889,10 +1913,10 @@ function renderCrystalEditor(){
   const rs=document.createElement('select');
   rs.innerHTML='<option value="0">均匀 roll</option><option value="1">高斯 roll</option>';
   rs.value=String(c.rollMode||0);
-  rs.addEventListener('change', ()=>{ c.rollMode=parseInt(rs.value); if(c.rollMode && !(c.rollStd>0)) c.rollStd=5; renderCrystalEditor(); });
+  rs.addEventListener('change', ()=>{ c.rollMode=parseInt(rs.value); if(c.rollMode && !(c.rollStd>0)) c.rollStd=5; renderCrystalEditor(); buildPreview(); });
   rr.append(rl,rs); cOri.append(rr);
   if(c.rollMode===1){
-    slider(cOri,'滚转均值','rollMean',0,360,1,c,()=>{}, v=>fmt(v,0)+'°');
+    slider(cOri,'滚转均值','rollMean',0,360,1,c,()=>{ buildPreview(); }, v=>fmt(v,0)+'°');
     slider(cOri,'滚转 σ','rollStd',0,90,0.5,c,()=>{}, v=>fmt(v,1)+'°');
   }
   const btnRow=document.createElement('div'); btnRow.className='btns';
