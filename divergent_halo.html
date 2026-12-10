@@ -3567,11 +3567,17 @@ function renderGPU(){
   gl.uniform1fv(tl.uBandN, new Float32Array(cfg.bandN));
   gl.uniform1i(tl.uNB, 9);
   const nSrc=Math.max(1,cfg.sources.length);
+
   const total=Math.round(state.render.rays);
   const nCry=Math.max(1,cfg.crystals.length);
   const cryW=cfg.crystals.map(c=>Math.max(0,c.weight||0));
   const cryTot=cryW.reduce((a,b)=>a+b,0)||1;
-  gpuJob={cfg,gl,tl,sl,res,nSrc,nCry,cryW,cryTot,total,probe:state.gpuProbe||0,hist:state.elevHist?1:0,perSrc:Math.ceil(total/nSrc),
+  // 光线预算不再每个光源均分：按「强度 x 立体角」加权（Neyman 一阶近似）
+  const wSrc=cfg.sources.map(s=>Math.max(1e-12,(s.intensity||1)*(s.cone_on?Math.max(1e-4,1-s.cone_cos):2)));
+  const wTot=wSrc.reduce((p,q)=>p+q,0)||1;
+  const minR=Math.max(256, Math.round(total/(nSrc*800)));
+  const budget=wSrc.map(w=>Math.max(minR, Math.round(total*w/wTot)));
+  gpuJob={cfg,gl,tl,sl,res,nSrc,nCry,cryW,cryTot,total,probe:state.gpuProbe||0,hist:state.elevHist?1:0,perSrc:Math.ceil(total/nSrc),budget,minR,
           si:0,ci:0,remain:0,traced:0,seedBase:0,stop:false,raf:0,lastPresent:0,lastPresentRays:0,lastEv:16,K:gpuR.K,t0:performance.now()};
   renderedSig=null; staleShown=false;
   gpuTiming.trace=0; gpuTiming.splat=0; gpuTiming.pending=[];
@@ -3584,7 +3590,7 @@ function startUnitJob(){
   const j=gpuJob, gl=j.gl, tl=j.tl;
   const src=j.cfg.sources[j.si], cr=j.cfg.crystals[j.ci];
   if(!src || !cr){ return; }
-  j.remain=Math.max(1, Math.round(j.perSrc * (j.cryW[j.ci]/j.cryTot)));
+  j.remain=Math.max(1, Math.round((j.budget[j.si]||j.perSrc) * (j.cryW[j.ci]/j.cryTot)));
   j.seedBase=((j.cfg.seed + j.si*7717)>>>0) ^ 0;
   const thmax=j.cfg.fov*0.5;
   j.cam={alt:j.cfg.camAlt,az:j.cfg.camAz,fov:j.cfg.fov,lens:j.cfg.lens,
