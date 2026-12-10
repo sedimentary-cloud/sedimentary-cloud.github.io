@@ -430,6 +430,104 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
 }
 </script>
 
+<script type="text/kernel" id="kernPlace">// ── 盒子出射距离（消光用）──
+func kBoxExitT(@f px, @f py, @f pz, @f dx, @f dy, @f dz,
+               @f mnx, @f mny, @f mnz, @f mxx, @f mxy, @f mxz){
+  @fv t = 1e30;
+  if(abs(dx) > 1e-9){ @fv tx = ((dx > 0.0 ? mxx : mnx) - px)/dx; if(tx > 0.0 && tx < t) t = tx; }
+  if(abs(dy) > 1e-9){ @fv ty = ((dy > 0.0 ? mxy : mny) - py)/dy; if(ty > 0.0 && ty < t) t = ty; }
+  if(abs(dz) > 1e-9){ @fv tz = ((dz > 0.0 ? mxz : mnz) - pz)/dz; if(tz > 0.0 && tz < t) t = tz; }
+  return t;
+}
+
+// ── 放置求解器：第 root 个根。返回 1 表示产生一个发光方向（写入 pOutX/Y/Z/F）──
+// 依赖 shim：fr() diagPhi() diagBoxPass() diagSample() pOutX/Y/Z/F
+func kPlaceOne(@f sx, @f sy, @f sz, @f tx, @f ty, @f tz,
+               @f nnx, @f nny,
+               @f Dx, @f Dy, @f Dz, @f wfac, @f scale, @i root, @f azS,
+               @i coneOn, @f coneCos, @f cax, @f cay, @f caz,
+               @f mnx, @f mny, @f mnz, @f mxx, @f mxy, @f mxz,
+               @f ext, @f jeps){
+  @fv Dh2 = Dx*Dx + Dy*Dy;
+  if(!(Dh2 > 0.0)) return 0.0;
+  @bv elimA = abs(sz) >= abs(tz);
+  @fv al0 = 0.0, al1 = 0.0, c0 = 0.0, c1 = 0.0, d0 = 0.0, d1 = 0.0;
+  if(elimA){
+    if(abs(sz) < 1e-12) return 0.0;
+    al0 = Dz/sz; al1 = -tz/sz;
+    c0 = al0*sx; c1 = al1*sx + tx;
+    d0 = al0*sy; d1 = al1*sy + ty;
+  } else {
+    if(abs(tz) < 1e-12) return 0.0;
+    al0 = Dz/tz; al1 = -sz/tz;
+    c0 = al0*tx; c1 = sx + al1*tx;
+    d0 = al0*ty; d1 = sy + al1*ty;
+  }
+  @fv qa = fr(fr(c1*c1) + fr(d1*d1));
+  @fv qb = fr(fr(c0*c1) + fr(d0*d1));
+  @fv qc = fr(fr(fr(c0*c0) + fr(d0*d0)) - Dh2);
+  @fv r0 = 0.0, r1 = 0.0;
+  @iv nr = 0;
+  if(qa < 1e-300){
+    if(abs(qb) > 0.0){ r0 = -qc/(2.0*qb); nr = 1; }
+  } else {
+    @fv disc = qb*qb - qa*qc;
+    if(disc > 0.0){
+      @fv sqd = sqrt(disc);
+      @fv qq = -(qb + (qb >= 0.0 ? sqd : -sqd));
+      r0 = qq/qa; nr = 1;
+      if(qq != 0.0){ r1 = qc/qq; nr = 2; }
+    }
+  }
+  if(root >= nr) return 0.0;
+  @fv x = (root == 0) ? r0 : r1;
+  @fv a = elimA ? al0 + al1*x : x;
+  @fv bb = elimA ? x : al0 + al1*x;
+  if(!(a > 0.0) || !(bb > 0.0)) return 0.0;
+  @fv hx = c0 + c1*x, hy = d0 + d1*x;
+  @fv J = fr(fr(-fr(hy*nnx)) + fr(hx*nny));
+  if(J == 0.0) return 0.0;
+  @fv h2 = hx*hx + hy*hy;
+  if(!(h2 > 0.0)) return 0.0;
+  pOutJ = J;
+  @fv inv = 1.0/sqrt(h2*Dh2);
+  @fv cph = fr(fr(fr(hx*Dx) + fr(hy*Dy))*inv);
+  @fv sph = fr(fr(fr(hx*Dy) - fr(hy*Dx))*inv);
+  @fv pzs = -bb*tz;
+  if(pzs < mnz || pzs > mxz) return 0.0;
+  // 位置必须和出射方向转同样的 φ，否则盒子检查与发光方向脱钩
+  @fv px0 = -bb*tx, py0 = -bb*ty;
+  @fv pxs = cph*px0 - sph*py0, pys = sph*px0 + cph*py0;
+  @fv cA = cos(azS), sA = sin(azS);
+  @fv wx = cA*pxs - sA*pys, wy = sA*pxs + cA*pys;
+  diagPhi(atan2(sph, cph), bb, J, wfac);
+  if(wx < mnx || wx > mxx || wy < mny || wy > mxy) return 0.0;
+  diagBoxPass(atan2(sph, cph));
+  diagSample(atan2(sph, cph), bb, J, wfac);
+  if(coneOn != 0){
+    @fv ux = cph*sx - sph*sy, uy = sph*sx + cph*sy;
+    if(ux*cax + uy*cay + sz*caz < coneCos) return 0.0;
+  }
+  @fv ttx = cph*tx - sph*ty, tty = sph*tx + cph*ty;
+  pOutX = cA*ttx - sA*tty;
+  pOutY = sA*ttx + cA*tty;
+  pOutZ = tz;
+  @fv Dlen = sqrt(Dx*Dx + Dy*Dy + Dz*Dz);
+  @fv fv = wfac;
+  if(!(wfac > 0.0)) fv = 2.0/max(abs(J), jeps*Dlen);
+  fv = fv*scale;
+  if(ext > 0.0){
+    @fv lx = -(cA*sx - sA*sy), ly = -(sA*sx + cA*sy), lz = -sz;
+    @fv tL = min(a, kBoxExitT(wx, wy, pzs, lx, ly, lz, mnx, mny, mnz, mxx, mxy, mxz));
+    @fv tE = min(bb, kBoxExitT(wx, wy, pzs, pOutX, pOutY, pOutZ, mnx, mny, mnz, mxx, mxy, mxz));
+    fv = fv*exp(-ext*(tL + tE));
+  }
+  pOutF = fv;
+  return 1.0;
+}
+
+</script>
+
 <script id="workerSrc" type="text/plain">const DEG=Math.PI/180;
 // 子午线方向中值滤波：只把显著高于窗口中值的像素压到中值，去掉单条光线造成的亮斑。
 // 开销 O(W·H·(2K+1)² log)，用复用的类型数组收集邻居，避免逐像素分配。
@@ -600,6 +698,21 @@ function areaOf(i){ return areas[i]; }
 function projSet(i,v){ kProj[i]=v; }
 function projGet(i){ return kProj[i]; }
 function emit(slot,x,y,z,w){ exD[slot*3]=x; exD[slot*3+1]=y; exD[slot*3+2]=z; exW[slot]=w; }
+let pOutX = 0, pOutY = 0, pOutZ = 0, pOutF = 0;
+function diagPhi(phi, bv, J, wfac){
+  if(!PHIH) return;
+  const b0 = Math.min(35, Math.floor((phi*180/Math.PI + 180)/10));
+  PHIH.n[b0]++;
+}
+function diagBoxPass(phi){
+  if(!PHIH) return;
+  const b1 = Math.min(35, Math.floor((phi*180/Math.PI + 180)/10));
+  PHIH.pass[b1]++;
+}
+function diagSample(phi, bv, J, wfac){
+  if(SD) LASTS = {phi, b:bv, J, wfac};
+}
+
 
 // 薄包装：保留原来的调用签名，逻辑全在共享内核里
 function traceCrystal(dirx, diry, dirz, nrefr, outN){
@@ -617,13 +730,6 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN){
 }
 
 // ---- 放置求解器（C++ divergent_core 的移植） ----
-function boxExitT(px,py,pz, dx,dy,dz){
-  let t=1e30;
-  if(Math.abs(dx)>1e-9){ const tx=((dx>0?boxMax[0]:boxMin[0])-px)/dx; if(tx>0 && tx<t) t=tx; }
-  if(Math.abs(dy)>1e-9){ const ty=((dy>0?boxMax[1]:boxMin[1])-py)/dy; if(ty>0 && ty<t) t=ty; }
-  if(Math.abs(dz)>1e-9){ const tz=((dz>0?boxMax[2]:boxMin[2])-pz)/dz; if(tz>0 && tz<t) t=tz; }
-  return t;
-}
 let layerExt=0;
 let jeps=1e-4;   // |J| 下限 = jeps*|D|，抑制近退化样本
 let F32=false;                              // ?f32=1：解三角用 Math.fround 模拟 float32
@@ -658,85 +764,18 @@ function placeOne(sx,sy,sz,tx,ty,tz, ev, Dx,Dy,Dz, wfac, scale, out, base){
   const P = curSrc;
   if(F32){ sx=Math.fround(sx); sy=Math.fround(sy); sz=Math.fround(sz);
            tx=Math.fround(tx); ty=Math.fround(ty); tz=Math.fround(tz); }
-  const Dh2 = Dx*Dx + Dy*Dy;
-  if(!(Dh2 > 0)) return 0;
-  const nx=ev.nx, ny=ev.ny;
-  const elimA = Math.abs(sz) >= Math.abs(tz);
-  let al0, al1, c0, c1, d0, d1;
-  if(elimA){
-    if(Math.abs(sz) < 1e-12) return 0;
-    al0 = Dz/sz; al1 = -tz/sz;
-    c0 = al0*sx; c1 = al1*sx + tx;
-    d0 = al0*sy; d1 = al1*sy + ty;
-  } else {
-    if(Math.abs(tz) < 1e-12) return 0;
-    al0 = Dz/tz; al1 = -sz/tz;
-    c0 = al0*tx; c1 = sx + al1*tx;
-    d0 = al0*ty; d1 = sy + al1*ty;
-  }
-  const qa = fr(fr(c1*c1) + fr(d1*d1)), qb = fr(fr(c0*c1) + fr(d0*d1)), qc = fr(fr(fr(c0*c0) + fr(d0*d0)) - Dh2);
-  const roots = [];
-  if(qa < 1e-300){
-    if(Math.abs(qb) > 0) roots.push(-qc/(2*qb));
-  } else {
-    const disc = qb*qb - qa*qc;
-    if(disc > 0){
-      const sq = Math.sqrt(disc);
-      const q = -(qb + (qb >= 0 ? sq : -sq));
-      roots.push(q/qa);
-      if(q !== 0) roots.push(qc/q);
-    }
-  }
+  const coneOn = P.cone_on ? 1 : 0;
   let nout = 0;
-  for(let k=0;k<roots.length;k++){
-    const x = roots[k];
-    const a = elimA ? al0 + al1*x : x;
-    const b = elimA ? x : al0 + al1*x;
-    if(!(a > 0) || !(b > 0)) continue;
-    const hx = c0 + c1*x, hy = d0 + d1*x;
-    const J = fr(fr(-fr(hy*nx)) + fr(hx*ny));
-    if(J === 0) continue;
-    const h2 = hx*hx + hy*hy;
-    if(!(h2 > 0)) continue;
-    const inv = 1/Math.sqrt(h2*Dh2);
-    const cph = fr(fr(fr(hx*Dx) + fr(hy*Dy))*inv);
-    const sph = fr(fr(fr(hx*Dy) - fr(hy*Dx))*inv);
-    const pz = -b*tz;
-    if(pz < boxMin[2] || pz > boxMax[2]) continue;
-    // 位置必须和出射方向转同样的 φ，否则"盒子检查的位置"和"发光方向"脱钩：
-    // 晶体在视线方向 -t 上，光却按 -R(φ)t 落到另一个像素，盒子就形同虚设。
-    const px0 = -b*tx, py0 = -b*ty;
-    const px = cph*px0 - sph*py0, py = sph*px0 + cph*py0;
-    const cA = Math.cos(P.az), sA = Math.sin(P.az);
-    const wx = cA*px - sA*py, wy = sA*px + cA*py;
-    if(PHIH){ const b0 = Math.min(35, Math.floor((Math.atan2(sph, cph)*180/Math.PI + 180)/10)); PHIH.n[b0]++; }
-    if(wx < boxMin[0] || wx > boxMax[0] || wy < boxMin[1] || wy > boxMax[1]) continue;
-    if(PHIH){ const b1 = Math.min(35, Math.floor((Math.atan2(sph, cph)*180/Math.PI + 180)/10)); PHIH.pass[b1]++; }
-    if(SD) LASTS = {phi:Math.atan2(sph,cph), b, J, wfac};
-    if(P.cone_on){
-      const ux = cph*sx - sph*sy, uy = sph*sx + cph*sy;
-      if(ux*P.cone_ax[0] + uy*P.cone_ax[1] + sz*P.cone_ax[2] < P.cone_cos) continue;
-    }
-    const ttx = cph*tx - sph*ty, tty = sph*tx + cph*ty;
-    const dx = cA*ttx - sA*tty, dy = sA*ttx + cA*tty, dz = tz;
-    let f;
-    if(wfac > 0) f = wfac;
-    else {
-      const Dlen = Math.hypot(Dx, Dy, Dz);
-      const Jmin = jeps * Dlen;
-      f = 2 / Math.max(Math.abs(J), Jmin);
-    }
-    f *= scale;
-    if(layerExt > 0){
-      // 只统计冰晶层盒子内的路径长度（灯→晶体、晶体→眼各行一段）
-      const lx = -(cA*sx - sA*sy), ly = -(sA*sx + cA*sy), lz = -sz;
-      const tL = Math.min(a, boxExitT(wx, wy, pz, lx, ly, lz));
-      const tE = Math.min(b, boxExitT(wx, wy, pz, dx, dy, dz));
-      f *= Math.exp(-layerExt * (tL + tE));
-    }
+  for(let k=0;k<2;k++){
+    const ok = kPlaceOne(sx, sy, sz, tx, ty, tz, ev.nx, ev.ny,
+      Dx, Dy, Dz, wfac, scale, k, P.az,
+      coneOn, P.cone_cos, P.cone_ax[0], P.cone_ax[1], P.cone_ax[2],
+      boxMin[0], boxMin[1], boxMin[2], boxMax[0], boxMax[1], boxMax[2],
+      layerExt, jeps);
+    if(!(ok > 0.0)) continue;
     curWfac = (wfac > 0) ? 1 : 0; curRoot = k;
     const o = (base + nout)*4;
-    out[o] = dx; out[o+1] = dy; out[o+2] = dz; out[o+3] = f;
+    out[o] = pOutX; out[o+1] = pOutY; out[o+2] = pOutZ; out[o+3] = pOutF;
     nout++;
   }
   return nout;
@@ -969,10 +1008,11 @@ const $ = id => document.getElementById(id);
 // 方言：@f = float 标注；func 关键字在 GLSL 侧变 float；只允许标量与 return。
 function kernelToJS(src){
   const MATH = 'const sqrt=Math.sqrt,abs=Math.abs,min=Math.min,max=Math.max,cos=Math.cos,sin=Math.sin,'
-             + 'acos=Math.acos,log=Math.log,floor=Math.floor,float=(x)=>x;\n';
+             + 'acos=Math.acos,atan2=Math.atan2,log=Math.log,exp=Math.exp,floor=Math.floor,float=(x)=>x;\n';
   return MATH + src
     .replace(/@fv /g, 'let ')
     .replace(/@iv /g, 'let ')
+    .replace(/@bv /g, 'let ')
     .replace(/@f /g, '')
     .replace(/@i /g, '')
     .replace(/\bproc\b/g, 'function')
@@ -984,13 +1024,16 @@ function kernelToGLSL(src){
     .replace(/\bconst\b/g, 'float')
     .replace(/@fv /g, 'float ')
     .replace(/@iv /g, 'int ')
+    .replace(/@bv /g, 'bool ')
     .replace(/@i /g, 'int ')
     .replace(/\bproc\b/g, 'void')
     .replace(/\bfunc(?:tion)?\b/g, 'float');
 }
 const KERNEL_SRC = (()=>{ const el=document.getElementById('kernShared'); return el ? el.textContent : ''; })();
-const KERNEL_JS = kernelToJS(KERNEL_SRC);
-const KERNEL_GLSL = kernelToGLSL(KERNEL_SRC);
+const KERNEL_PLACE_SRC = (()=>{ const el=document.getElementById('kernPlace'); return el ? el.textContent : ''; })();
+const KERNEL_JS = kernelToJS(KERNEL_SRC + '\n' + KERNEL_PLACE_SRC);   // worker 两块都要（一次转译，别名只注入一次）
+const KERNEL_TRACE_GLSL = kernelToGLSL(KERNEL_SRC);                        // 只进 trace VS
+const KERNEL_PLACE_GLSL = kernelToGLSL(KERNEL_PLACE_SRC);                  // 只进 splat VS
 // 观察者眼睛离地高度（米）：相机位置 (x,y,z) 中 z 是脚下高度，光路以眼睛为原点
 const EYE_HEIGHT = 1.6;
 // 拖动画面转视角：每像素改变的角度（度）与拖动中的重启节流（毫秒）
@@ -3035,6 +3078,7 @@ float kProj[20];
 float trapX = 0.0, trapY = 0.0, trapZ = 0.0;
 uint kSt;
 float fr(float x){ return x; }
+float atan2(float y, float x){ return atan(y, x); }
 float rnd(){ return float(pcgNext(kSt)>>8)*(1.0/16777216.0); }
 float planeX(int i){ return uPlane[i].x; }
 float planeY(int i){ return uPlane[i].y; }
@@ -3043,13 +3087,18 @@ float planeD(int i){ return uPlane[i].w; }
 float areaOf(int i){ return uArea[i]; }
 void projSet(int i, float v){ kProj[i] = v; }
 float projGet(int i){ return kProj[i]; }
+
+float pOutX = 0.0, pOutY = 0.0, pOutZ = 0.0, pOutF = 0.0, pOutJ = 0.0;
+void diagPhi(float phi, float bv, float J, float wfac){}
+void diagBoxPass(float phi){}
+void diagSample(float phi, float bv, float J, float wfac){}
 void emit(int s, float x, float y, float z, float w){
   vec4 e = vec4(x, y, z, w);
   if(s == 0) v0 = e; else if(s == 1) v1 = e; else if(s == 2) v2 = e; else if(s == 3) v3 = e;
   else if(s == 4) v4 = e; else if(s == 5) v5 = e; else if(s == 6) v6 = e; else if(s == 7) v7 = e;
   else if(s == 8) v8 = e; else if(s == 9) v9 = e; else v10 = e;
 }
-` + KERNEL_GLSL + S0_HASH + `
+` + KERNEL_TRACE_GLSL + S0_HASH + `
 void main(){
   uint ray=uint(gl_VertexID)+uRayBase;
   uint st=hash32(uSeed+ray*0x9e3779b9u);
@@ -3113,13 +3162,15 @@ vec3 sampleS0(uint seed, uint ray){
   float sp = sqrt(max(0.0,1.0-cz*cz));
   return vec3(sp*cos(ph), sp*sin(ph), cz);
 }
-float boxExitT(vec3 p, vec3 d){
-  float t=1e30;
-  if(abs(d.x)>1e-9) t=min(t, ((d.x>0.0?uBoxMax.x:uBoxMin.x)-p.x)/d.x);
-  if(abs(d.y)>1e-9) t=min(t, ((d.y>0.0?uBoxMax.y:uBoxMin.y)-p.y)/d.y);
-  if(abs(d.z)>1e-9) t=min(t, ((d.z>0.0?uBoxMax.z:uBoxMin.z)-p.z)/d.z);
-  return t;
-}
+` + `
+float pOutX = 0.0, pOutY = 0.0, pOutZ = 0.0, pOutF = 0.0;
+float pOutJ = 0.0;
+float fr(float x){ return x; }
+float atan2(float y, float x){ return atan(y, x); }
+void diagPhi(float phi, float bv, float J, float wfac){}
+void diagBoxPass(float phi){}
+void diagSample(float phi, float bv, float J, float wfac){}
+` + KERNEL_PLACE_GLSL + `
 void main(){
   int vid=gl_VertexID;
   int ray=vid/uK+int(uRayBase);
@@ -3224,69 +3275,16 @@ void main(){
       wfac=2.0*dth/(2.0*c*sinchi*anz);
     }
   }
-  float Dh2=Dx*Dx+Dy*Dy;
-  if(!(Dh2>0.0)){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-  bool elimA = abs(s.z) >= abs(t.z);
-  float al0, al1, c0, c1, d0, d1;
-  if(elimA){
-    if(abs(s.z)<1e-6){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-    al0=Dz/s.z; al1=-t.z/s.z;
-    c0=al0*s.x; c1=al1*s.x+t.x;
-    d0=al0*s.y; d1=al1*s.y+t.y;
-  } else {
-    if(abs(t.z)<1e-6){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-    al0=Dz/t.z; al1=-s.z/t.z;
-    c0=al0*t.x; c1=s.x+al1*t.x;
-    d0=al0*t.y; d1=s.y+al1*t.y;
-  }
-  float qa=c1*c1+d1*d1, qb=c0*c1+d0*d1, qc=c0*c0+d0*d0-Dh2;
-  float roots[2]; int nr=0;
-  if(qa<1e-30){
-    if(abs(qb)>0.0){ roots[nr++]=-qc/(2.0*qb); }
-  } else {
-    float disc=qb*qb-qa*qc;
-    if(disc>0.0){
-      float sq=sqrt(disc);
-      float q=-(qb+(qb>=0.0?sq:-sq));
-      roots[nr++]=q/qa;
-      if(q!=0.0) roots[nr++]=qc/q;
-    }
-  }
-  if(uRoot>=nr){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-  float x=roots[uRoot];
-  float a = elimA ? al0+al1*x : x;
-  float b = elimA ? x : al0+al1*x;
-  if(!(a>0.0)||!(b>0.0)){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-  float hx=c0+c1*x, hy=d0+d1*x;
-  float J=-hy*nx+hx*ny;
-  if(J==0.0){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-  float h2=hx*hx+hy*hy;
-  if(!(h2>0.0)){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-  float inv=1.0/sqrt(h2*Dh2);
-  float cph=(hx*Dx+hy*Dy)*inv, sph=(hx*Dy-hy*Dx)*inv;
-  // 晶体位置（世界系）盒检查：位置必须和出射方向转同样的 φ
-  float pzs=-b*t.z;
-  float px0=-b*t.x, py0=-b*t.y;
-  float pxs=cph*px0-sph*py0, pys=sph*px0+cph*py0;
-  float ca=cos(azS), sa=sin(azS);
-  float wx=ca*pxs-sa*pys, wy=sa*pxs+ca*pys;
-  if(wx<uBoxMin.x||wx>uBoxMax.x||wy<uBoxMin.y||wy>uBoxMax.y||pzs<uBoxMin.z||pzs>uBoxMax.z){
-    gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return;
-  }
-  if(uConeOn==1){
-    float ux=cph*s.x-sph*s.y, uy=sph*s.x+cph*s.y;
-    if(ux*coneAx.x+uy*coneAx.y+s.z*coneAx.z < coneCos){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-  }
-  float ttx=cph*t.x-sph*t.y, tty=sph*t.x+cph*t.y;
-  vec3 outd=vec3(ca*ttx-sa*tty, sa*ttx+ca*tty, t.z);
-  float f=(wfac>0.0?wfac:(2.0/max(abs(J), uJeps*length(vec3(Dx,Dy,Dz)))))*scale*(uSrcScale>0.0?uSrcScale:1.0);
-  if(uExt>0.0){
-    vec3 Pw=vec3(wx,wy,pzs);
-    vec3 toLamp=vec3(-(ca*s.x-sa*s.y), -(sa*s.x+ca*s.y), -s.z);
-    float tL=min(a, boxExitT(Pw,toLamp));
-    float tE=min(b, boxExitT(Pw,outd));
-    f*=exp(-uExt*(tL+tE));
-  }
+  float srcScale = (uSrcScale > 0.0 ? uSrcScale : 1.0);
+  int okRoot = int(kPlaceOne(s.x, s.y, s.z, t.x, t.y, t.z, nx, ny,
+    Dx, Dy, Dz, wfac, scale*srcScale, uRoot, azS,
+    uConeOn, coneCos, coneAx.x, coneAx.y, coneAx.z,
+    uBoxMin.x, uBoxMin.y, uBoxMin.z, uBoxMax.x, uBoxMax.y, uBoxMax.z,
+    uExt, uJeps));
+  if(okRoot == 0){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
+  vec3 outd=vec3(pOutX, pOutY, pOutZ);
+  float f=pOutF;
+
   // 天空方向
   vec3 sky=-outd;
   float alt=uCamAlt, azc=uCamAz;
@@ -3321,7 +3319,7 @@ void main(){
     // 仰角直方图：outd.z 的 asin 均分 256 箱；uProbe==12 时改分箱「采样灯高度偏差」
     float v;
     if(uProbe==12) v = clamp(abs(Dz+lampH)/10.0, 0.0, 1.0);                 // 0..10 m
-    else if(uProbe==13) v = clamp((wfac>0.0?wfac:2.0/max(abs(J),uJeps*length(vec3(Dx,Dy,Dz))))/10.0, 0.0, 1.0);
+    else if(uProbe==13) v = clamp((wfac>0.0?wfac:2.0/max(abs(pOutJ),uJeps*length(vec3(Dx,Dy,Dz))))/10.0, 0.0, 1.0);
     else v = asin(clamp(outd.z,-1.0,1.0))/1.5707963267948966*0.5+0.5;
     float bin = clamp(floor(v*256.0), 0.0, 255.0);
     gl_Position = vec4(-1.0 + 2.0*(bin+0.5)/256.0, 0.0, 0.0, 1.0);
@@ -3335,8 +3333,8 @@ void main(){
   vec3 tint=uTint;
   if(vIsG>0.5){ band=int(bandG); tint=vec3(1.0); }   // 地面：混合光谱，不乘当前灯的色调
   vF=f; vW=w;
-  vJabs=abs(J);
-  vClamp=(abs(J) <= uJeps*length(vec3(Dx,Dy,Dz)))?1.0:0.0;
+  vJabs=abs(pOutJ);
+  vClamp=(abs(pOutJ) <= uJeps*length(vec3(Dx,Dy,Dz)))?1.0:0.0;
   vWf=(wfac>0.0)?1.0:0.0;
   vRow=ndc.y;
   vRoot=float(uRoot);
