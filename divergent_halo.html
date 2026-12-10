@@ -1984,12 +1984,20 @@ function renderSourceList(){
   }
   const q=(flt.value||'').trim();
   // 城市级预设会有几千个光源，DOM 行数必须封顶，否则光建列表就要几秒
-  const MAX=100, n=state.sources.length;
+  const MAX=24, n=state.sources.length;
   const idx=[];
   if(q){
     for(let i=0;i<n && idx.length<400;i++) if(state.sources[i].name.indexOf(q)>=0) idx.push(i);
   } else if(n<=MAX){ for(let i=0;i<n;i++) idx.push(i); }
-  else { for(let i=0;i<MAX;i++) idx.push(i); if(state.sel>=MAX) idx.push(state.sel); }
+  else {
+    // 光源太多时随机抽 MAX 个展示（固定种子，保证每次重绘是同一批）
+    const pool=[]; for(let i=0;i<n;i++) pool.push(i);
+    let sd=20261211; const rnd=()=>{ sd=(Math.imul(sd,1664525)+1013904223)>>>0; return sd/4294967296; };
+    for(let i=pool.length-1;i>0;i--){ const j=Math.floor(rnd()*(i+1)); const t=pool[i]; pool[i]=pool[j]; pool[j]=t; }
+    for(const i of pool.slice(0,MAX)) idx.push(i);
+    idx.sort((x,y)=>x-y);
+    if(state.sel>=0 && idx.indexOf(state.sel)<0) idx.push(state.sel);
+  }
   for(const i of idx){
     const s=state.sources[i];
     const row=document.createElement('div'); row.className='srcRow'+(i===state.sel?' sel':'');
