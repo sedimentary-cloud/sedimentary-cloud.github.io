@@ -333,6 +333,7 @@ function setup(c){
   F32 = !!c.f32; PXCONV = (c.pxconv|0)||0; SLOTMIN = (c.slotMin|0)||0;
   PHIH = c.phihist ? {n:new Float64Array(36), pass:new Float64Array(36)} : null;
   SD = c.sampledump ? {n:0, phi:[], x:[], y:[], w:[], b:[], J:[], wf:[]} : null;
+  ELEVH = c.elevhist ? new Float64Array(256) : null;
   srcList = c.sources; srcIndex = 0;
   setupGround(c.ground);
   acc = new Float32Array(W*H*3);
@@ -532,7 +533,8 @@ let F32=false;                              // ?f32=1：解三角用 Math.fround
 let curWfac=0, curRoot=0;
 let SLOTMIN=0;
 let PHIH=null;                                // ?phihist=1：按 φ 统计样本数与通过盒检数
-let SD=null, LASTS=null;                      // 样本级 dump：每个像素样本的 φ/J/b/wfac                    // 当前出口是否走 wfac / 根序号（诊断用）
+let SD=null, LASTS=null;                      // 样本级 dump：每个像素样本的 φ/J/b/wfac
+let ELEVH=null;                               // 仰角直方图（256 箱，CPU）                    // 当前出口是否走 wfac / 根序号（诊断用）
 let PXCONV=0;                                // 像素取整约定：0=当前 1=减半像素 2=GPU 光栅化
 const wfCnt={root0:0,root1:0};
 const fr=(x)=>F32?Math.fround(x):x;
@@ -716,6 +718,11 @@ function addPixel(skyx, skyy, skyz, w, cr, cg, cb){
   else { pxi = ((nx*0.5+0.5)*W)|0; pyi = ((1-(ny*0.5+0.5))*H)|0; }
   if(pxi<0||pxi>=W||pyi<0||pyi>=H) return;
   { if(curRoot){ wfCnt.root1++; } else { wfCnt.root0++; } }
+  if(ELEVH){
+    const el = Math.asin(Math.max(-1, Math.min(1, -skyz)));
+    const b2 = Math.max(0, Math.min(255, Math.floor((el/1.5707963267948966*0.5+0.5)*256)));
+    ELEVH[b2]++;
+  }
   if(SD && LASTS && SD.n < 20000){
     SD.phi.push(LASTS.phi); SD.x.push(pxi); SD.y.push(pyi); SD.w.push(w);
     SD.b.push(LASTS.b); SD.J.push(LASTS.J); SD.wf.push(LASTS.wfac?1:0); SD.n++;
@@ -799,7 +806,7 @@ function tick(){
   if(!running) return;
   if(srcIndex >= srcList.length || raysDone >= budget){
     running = false; postImage(true);
-    self.postMessage({type:'done', rays: raysDone, wf: wfCnt, phi: PHIH ? {n:Array.from(PHIH.n), pass:Array.from(PHIH.pass)} : null});
+    self.postMessage({type:'done', rays: raysDone, wf: wfCnt, phi: PHIH ? {n:Array.from(PHIH.n), pass:Array.from(PHIH.pass)} : null, elev: ELEVH ? Array.from(ELEVH) : null});
     return;
   }
   const remain = Math.min(frameRays, perSource - srcDone, budget - raysDone);
@@ -2375,7 +2382,7 @@ function ensureWorker(){
       pendingDumpMeta=null;
       return;
     }
-    if(m.type==='done'){ if(state.wfcount && m.wf){ document.title='WFCPU rays='+m.rays+' root0='+m.wf.root0+' root1='+m.wf.root1; } if(state.gchk && state.gchk.phase==='cpu'){ worker.postMessage({type:'dump'}); }
+    if(m.type==='done'){ if(state.elevHist && m.elev){ state.lastHist={bins:m.elev, cfg:workerConfig(), rays:m.rays, t:new Date().toISOString()}; document.title='HISTCPU rays='+m.rays+' sum='+m.elev.reduce((a,b)=>a+b,0); } if(state.wfcount && m.wf){ document.title='WFCPU rays='+m.rays+' root0='+m.wf.root0+' root1='+m.wf.root1; } if(state.gchk && state.gchk.phase==='cpu'){ worker.postMessage({type:'dump'}); }
       rendering=false;
       renderedSig=sceneSig(); staleShown=false;
       if(state.autoDump) setTimeout(exportDump, 300); $('pbar').style.width='100%'; $('stat').textContent='完成 · 共 '+(m.rays/1e6).toFixed(2)+'M 光线'; setRenderBtn(false); }
@@ -2509,7 +2516,7 @@ function workerConfig(){
     boxMin:[state.layer.x0-ex,state.layer.y0-ey,state.layer.z0-ez],
     boxMax:[state.layer.x1-ex,state.layer.y1-ey,state.layer.z1-ez],
     ext:state.layer.ext||0,
-    jeps:1e-4, f32: state.render.f32?1:0, pxconv: state.render.pxconv|0, phihist: state.phihist?1:0,
+    jeps:1e-4, f32: state.render.f32?1:0, pxconv: state.render.pxconv|0, phihist: state.phihist?1:0, elevhist: state.elevHist?1:0,
     sampledump: state.sampledump?1:0,
     sources: configSources(ex,ey,ez),
     seed:state.render.seed, budget:state.render.rays, frameRays:state.render.frameRays,
