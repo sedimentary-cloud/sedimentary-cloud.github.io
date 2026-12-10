@@ -1069,6 +1069,8 @@ function citySources(){
 
   // 4) 随机点缀射灯：暂时不启用
   // for(const A of CITY.ac) push('点缀射灯', A[0], A[1], A[2], A[3], A[4], A[5], A[6], A[7]/100, CITY.tint[A[8]]);
+  // 地标射灯整体降一档（÷2）：它们原本把自动曝光的高光全占了，路网背景被压暗
+  for(const s of out){ if(s.name!=='路灯' && s.name!=='城市上射') s.intensity*=0.5; }
   return out;
 }
 function sceneCity(){
