@@ -18,3 +18,5 @@ node_modules/
 # 编辑器/系统杂项
 .DS_Store
 Thumbs.db
+
+*.pbf
