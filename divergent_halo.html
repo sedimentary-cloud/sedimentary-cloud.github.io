@@ -35,7 +35,7 @@ canvas#viewgpu{display:none}
   border:1px solid var(--line);border-radius:9px;padding:4px}
 #tabs button{border:0;background:transparent;color:var(--dim);padding:5px 12px;border-radius:6px;cursor:pointer;font-size:12px}
 #tabs button.on{background:#1b2a38;color:var(--text)}
-aside{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;height:100vh;height:100dvh;min-height:0;padding:16px 16px 40px;overscroll-behavior:contain}
+aside{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;height:100vh;height:100dvh;min-height:0;padding:16px 16px 0;overscroll-behavior:contain}
 aside::-webkit-scrollbar{width:8px}
 aside::-webkit-scrollbar-thumb{background:#22303f;border-radius:4px}
 h1{font-size:15px;margin:0 0 2px;letter-spacing:.4px}
@@ -43,6 +43,29 @@ h1{font-size:15px;margin:0 0 2px;letter-spacing:.4px}
 h2{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--accent);
   margin:18px 0 8px;padding-bottom:5px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
 h2 .hint{color:var(--dim);letter-spacing:0;text-transform:none;font-weight:400;font-size:10px}
+/* —— 分区折叠（原生 details，键盘可用、状态由浏览器维护） —— */
+.sec{border-bottom:1px solid var(--line)}
+.sec>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:7px;
+  padding:11px 0 8px;font-size:11px;font-weight:600;letter-spacing:1.2px;text-transform:uppercase;color:var(--accent)}
+.sec>summary::-webkit-details-marker{display:none}
+.sec>summary::before{content:'▸';color:var(--dim);font-size:10px;transition:transform .12s}
+.sec[open]>summary::before{content:'▾'}
+.sec>summary:hover{color:#7fe6da}
+.sec>summary .hint{margin-left:auto;color:var(--dim);letter-spacing:0;text-transform:none;font-weight:400;font-size:10px}
+.secBody{padding:0 0 10px}
+/* 卡片内的二级折叠（高级项） */
+.sub{margin:8px 0 2px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);padding:0 9px}
+.sub>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:6px;padding:7px 0;
+  font-size:11px;color:var(--dim)}
+.sub>summary::-webkit-details-marker{display:none}
+.sub>summary::before{content:'▸';font-size:9px;color:var(--dim)}
+.sub[open]>summary::before{content:'▾'}
+.sub[open]{padding-bottom:9px}
+.subBody{padding-top:2px}
+/* 底部固定操作条：主按钮/进度/状态始终可见 */
+#actionBar{position:sticky;bottom:0;z-index:4;margin-top:10px;background:var(--panel);
+  border-top:1px solid var(--line);padding:8px 0 calc(12px + env(safe-area-inset-bottom,0px))}
+#actionBar .stat{margin:2px 0 6px}
 .row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;margin:4px 0 0}
 .row label{color:var(--dim);font-size:12px}
 .row .val{font:11px/1 ui-monospace,monospace;color:var(--text)}
@@ -96,7 +119,7 @@ button.ghost{background:transparent}
   /* 竖屏/窄屏：侧栏改为底部面板，上方留 3D/渲染区域 */
   @media (max-aspect-ratio: 1/1), (max-width: 760px){
     #app{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 46dvh}
-    aside{height:100%;min-height:0;border-left:none;border-top:1px solid var(--line);padding:10px 12px calc(26px + env(safe-area-inset-bottom,0px))}
+    aside{height:100%;min-height:0;border-left:none;border-top:1px solid var(--line);padding:10px 12px 0}
     aside h1{font-size:14px}
     .sub{font-size:11px;margin-bottom:8px}
     .credits{font-size:10px;margin:-4px 0 8px}
@@ -121,41 +144,67 @@ button.ghost{background:transparent}
   <aside>
     <h1>Divergent Halo</h1>
     <div class="sub">有限距离光源 · 光锥 · 单散射冰晕</div>
-    <div class="credits">致谢：<a href="https://github.com/LoveDaisy/Lumice/releases/tag/v5.0.0" target="_blank" rel="noopener">Lumice</a>（LoveDaisy 开发的冰晕引擎） · <a href="https://github.com/GalliumBoride" target="_blank" rel="noopener">GalliumBoride</a>（发散光模拟代码）</div>
-    <div class="btns" style="margin-top:10px">
-      <button id="btnExportScene">导出场景 JSON</button>
-      <button id="btnImportScene">导入场景 JSON</button>
+    <div class="btns" style="margin:8px 0 2px">
+      <button id="btnExportScene">导出场景</button>
+      <button id="btnImportScene">导入场景</button>
       <input id="fileImport" type="file" accept=".json,application/json" style="display:none">
     </div>
 
-    <h2>光源 <span class="hint" id="srcCount"></span></h2>
-    <div id="srcList"></div>
-    <div class="btns">
-      <button id="btnAddSrc" class="primary">+ 添加光源</button>
-      <button id="btnDelSrc" class="danger">删除选中</button>
+    <details class="sec" id="secSrc" open>
+      <summary>光源 <span class="hint" id="srcCount"></span></summary>
+      <div class="secBody">
+        <div id="srcList"></div>
+        <div class="btns">
+          <button id="btnAddSrc" class="primary">+ 添加光源</button>
+          <button id="btnDelSrc" class="danger">删除选中</button>
+        </div>
+        <div id="srcEditor"></div>
+      </div>
+    </details>
+
+    <details class="sec" id="secCry">
+      <summary>冰晶 <span class="hint">按权重分配光线</span></summary>
+      <div class="secBody">
+        <div id="crystalList" class="srcList" style="margin-bottom:4px"></div>
+        <div class="hint" style="margin:-2px 0 8px">权重决定光线分配比例：占比 = 权重 / 权重之和（例如 1:1 = 各 50%）</div>
+        <canvas id="crystalPrev"></canvas>
+        <div id="crystalEditor"></div>
+      </div>
+    </details>
+
+    <details class="sec" id="secLayer">
+      <summary>冰晶层 <span class="hint">矩形盒 + 消光</span></summary>
+      <div class="secBody"><div id="layerEditor"></div></div>
+    </details>
+
+    <details class="sec" id="secGround">
+      <summary>地面 <span class="hint">雪面漫散反射</span></summary>
+      <div class="secBody"><div id="groundEditor"></div></div>
+    </details>
+
+    <details class="sec" id="secCam">
+      <summary>相机 <span class="hint">观察者</span></summary>
+      <div class="secBody"><div id="camEditor"></div></div>
+    </details>
+
+    <details class="sec" id="secRender">
+      <summary>渲染 <span class="hint">逐光源累加</span></summary>
+      <div class="secBody">
+        <div id="renderEditor"></div>
+        <div class="note">每个光源独立采样后叠加；光线预算按光源均分。CPU 回退渲染在 Worker 中运行。</div>
+      </div>
+    </details>
+
+    <details class="sec" id="secAbout">
+      <summary>致谢 <span class="hint">Lumice · GalliumBoride</span></summary>
+      <div class="secBody"><div class="credits" style="margin:0 0 8px">致谢：<a href="https://github.com/LoveDaisy/Lumice/releases/tag/v5.0.0" target="_blank" rel="noopener">Lumice</a>（LoveDaisy 开发的冰晕引擎） · <a href="https://github.com/GalliumBoride" target="_blank" rel="noopener">GalliumBoride</a>（发散光模拟代码）</div></div>
+    </details>
+
+    <div id="actionBar">
+      <div class="pbar"><i id="pbar"></i></div>
+      <div class="stat" id="stat">就绪</div>
+      <div id="renderBtnHost"></div>
     </div>
-    <div id="srcEditor"></div>
-
-    <h2>冰晶 <span class="hint">按权重分配光线</span></h2>
-    <div id="crystalList" class="srcList" style="margin-bottom:4px"></div>
-    <div class="hint" style="margin:-2px 0 8px">权重决定光线分配比例：占比 = 权重 / 权重之和（例如 1:1 = 各 50%）</div>
-    <canvas id="crystalPrev"></canvas>
-    <div id="crystalEditor"></div>
-
-    <h2>冰晶层 <span class="hint">矩形盒</span></h2>
-    <div id="layerEditor"></div>
-
-    <h2>地面 <span class="hint">雪面漫散反射</span></h2>
-    <div id="groundEditor"></div>
-
-    <h2>相机 <span class="hint">观察者</span></h2>
-    <div id="camEditor"></div>
-
-    <h2>渲染 <span class="hint">逐光源累加</span></h2>
-    <div id="renderEditor"></div>
-    <div class="pbar"><i id="pbar"></i></div>
-    <div class="stat" id="stat">就绪</div>
-    <div class="note">每个光源独立采样后叠加；光线预算按光源均分。CPU 回退渲染在 Worker 中运行。</div>
   </aside>
 </div>
 
@@ -1763,6 +1812,15 @@ function uniqueCrystalName(base, except){
   return base+' '+i;
 }
 
+// 卡片内的二级折叠（用于光谱、面距这类高级/少用块）
+function subCard(parent, title){
+  const d=document.createElement('details'); d.className='sub';
+  const sm=document.createElement('summary'); sm.textContent=title;
+  const body=document.createElement('div'); body.className='subBody';
+  d.append(sm, body); parent.append(d);
+  return body;
+}
+
 function card(parent, title){
   const d=document.createElement('div'); d.className='card';
   if(title){ const h=document.createElement('div'); h.className='cardT'; h.textContent=title; d.append(h); }
@@ -1824,10 +1882,9 @@ function renderSourceEditor(){
     });
     cr2.append(cl2,ci2); cSpec.append(cr2);
   }
-  // 9 波段光谱编辑
+  // 9 波段光谱编辑（高级，默认收起）
   {
-    const ttl=document.createElement('div'); ttl.className='cardT'; ttl.textContent='光谱（9 波段，400–700nm）';
-    cSpec.append(ttl);
+    const sub=subCard(cSpec,'光谱（9 波段，400–700nm）');
     const gw=sourceWeights(s);
     const grid=document.createElement('div'); grid.className='grid3';
     const inputs=[];
@@ -1844,11 +1901,11 @@ function renderSourceEditor(){
       });
       cell.append(lb,inp); grid.append(cell);
     }
-    cSpec.append(grid);
+    sub.append(grid);
     const rst=document.createElement('button'); rst.textContent='重置为黑体光谱（按色温）';
     rst.style.marginTop='4px'; rst.style.width='100%';
     rst.addEventListener('click', ()=>{ s.spec=null; renderSourceEditor(); renderSourceList(); });
-    cSpec.append(rst);
+    sub.append(rst);
   }
   const cSize=card(box,'尺寸与采样');
   slider(cSize,'灯半径', 'radius', 0, 2, 0.01, s, ()=>{}, v=>fmt(v,2)+'m');
@@ -1958,7 +2015,7 @@ function renderCrystalEditor(){
   }
   // 每个面到晶体中心的距离（Lumice 的 face distance）
   {
-    const cF=card(box,'面距离（到晶体中心）');
+    const cF=subCard(box,'面距离（到晶体中心）');
     const n=crystalData.faceCount, d=crystalData;
     const grid=document.createElement('div'); grid.className='grid3';
     const faceName=(i)=>{
@@ -2143,7 +2200,7 @@ function renderRenderEditor(){
     box.append(hint2);
   }
   const btn=document.createElement('button'); btn.className='primary'; btn.textContent='开始渲染';
-  btn.style.marginTop='10px'; btn.style.width='100%';
+  btn.style.width='100%';
   renderBtn=btn;
   btn.addEventListener('click', ()=>{
     if(btn.dataset.on==='1'){
@@ -2155,7 +2212,8 @@ function renderRenderEditor(){
       startRender();
     }
   });
-  box.append(btn);
+  const host=$('renderBtnHost');
+  if(host){ host.innerHTML=''; host.append(btn); } else box.append(btn);
   const save=document.createElement('button'); save.textContent='保存 PNG'; save.style.marginTop='8px'; save.style.width='100%';
   save.addEventListener('click', ()=>{
     const src = (resultCanvas==='viewimg') ? $('viewimg') : $('viewgpu');
@@ -3984,6 +4042,24 @@ if(qs.get('gpucheck')==='1'){
 }
 
 // ================= §11 启动 =================
+// 折叠状态下也要能看出各分区当前状态
+const _hintCache={};
+function setHint(id, txt){
+  if(_hintCache[id]===txt) return;
+  _hintCache[id]=txt;
+  const el=document.querySelector('#'+id+' > summary > .hint');
+  if(el) el.textContent=txt;
+}
+function updateSectionHints(){
+  const r=state.render, c=state.cam, L=state.layer, g=state.ground;
+  setHint('secCry', state.crystals.length+' 个');
+  setHint('secLayer', `z ${L.z0}–${L.z1}m · 消光 ${(+L.ext||0).toFixed(4)}`);
+  setHint('secGround', (g.on===false?'关':'开')+` · ${g.cap||4096} 格`);
+  setHint('secCam', `视场 ${fmt(c.fov,0)}° · ${c.res}²`);
+  const n=r.rays>=1e9?(r.rays/1e9).toFixed(1)+'G':(r.rays>=1e6?(r.rays/1e6).toFixed(0)+'M':Math.round(r.rays/1e3)+'k');
+  setHint('secRender', `${n} 光线 · ${r.mode==='gpu'?'GPU':'CPU'}`);
+}
+
 function renderAll(){
   renderSourceList(); renderSourceEditor(); renderCrystalEditor(); renderLayerEditor(); renderGroundEditor(); renderCamEditor(); renderRenderEditor();
   buildScene(); buildPreview();
@@ -4015,6 +4091,7 @@ requestAnimationFrame(function loop(){
   drawScene();
   if(_previewDirty){ _previewDirty = false; rebuildPreviewGeometry(); }
   prev.draw();
+  if((_staleTick % 20)===0) updateSectionHints();
   if((++_staleTick % 20)===0 && renderedSig && !staleShown && sceneSig()!==renderedSig){
     staleShown=true;
     $('stat').textContent='参数已修改，点击「开始渲染」重新计算';
