@@ -2273,7 +2273,7 @@ function renderRenderEditor(){
   // 调试：让 CPU 用 float32 跑内核与解三角，复现 GPU 的数值行为
   checkRow(box, 'CPU 用 f32 模拟（对齐 GPU）', state.render.f32===true, v=>{ state.render.f32=v; });
   selectRow(box, '诊断探针（GPU）', [['0','关'],['1','命中/权重'],['2','f/w 拆分'],
-    ['3','|J| 与钳位'],['4','根序号计数'],['5','尾巴区按槽号'],['6','主峰区按槽号']], String(state.gpuProbe||0), v=>{ state.gpuProbe=+v; });
+    ['3','|J| 与钳位'],['4','根序号计数'],['5','左半区按槽号'],['6','右半区按槽号']], String(state.gpuProbe||0), v=>{ state.gpuProbe=+v; });
   selectRow(box, 'CPU 像素取整', [['0','floor（当前）'],['1','floor(x-0.5)'],['2','GPU 光栅化']],
     String(state.render.pxconv|0), v=>{ state.render.pxconv=+v; });
   checkRow(box, 'CPU 分支计数（根序号）', state.wfcount===true, v=>{ state.wfcount=v; });
@@ -3098,10 +3098,10 @@ void main(){
   if(uProbe==2){ o=vec4(vF*vIsG, vW*vIsG, vF*(1.0-vIsG), vW*(1.0-vIsG)); return; }
   if(uProbe==3){ float L=1.0-vIsG; o=vec4(vClamp*L, vJabs*L, vWf*L, L); return; }
   if(uProbe==5 || uProbe==6){
-    // 5 = 尾巴区域（ndc.x 偏左），6 = 主峰区域；按出口槽号分四通道
-    float zone = (uProbe==5) ? ((vCol<-0.18 && vCol>-0.40) ? 1.0 : 0.0)
-                             : ((vCol>=-0.18 && vCol<-0.05) ? 1.0 : 0.0);
-    float z = zone * ((abs(vRow) <= 0.06) ? 1.0 : 0.0);
+    // 5 = 图像左半（ndc.x<0），6 = 右半；按出口槽号分四通道
+    float zone = (uProbe==5) ? ((vCol<0.0) ? 1.0 : 0.0)
+                             : ((vCol>=0.0) ? 1.0 : 0.0);
+    float z = zone;
     o=vec4(z*(vSlot<0.5?1.0:0.0), z*((vSlot>0.5&&vSlot<1.5)?1.0:0.0),
            z*(vSlot>1.5?1.0:0.0), z);
     return;
