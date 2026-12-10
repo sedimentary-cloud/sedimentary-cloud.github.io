@@ -933,7 +933,7 @@ function sceneTown(){
   // cam.alt/az/fov 单位是度；lens 0=等积鱼眼 1=等距鱼眼 2=直线；x/y/z = 观察者世界坐标（米）
   cam: { alt:90, az:0, fov:180, lens:1, res:512, x:0, y:0, z:0 },
   // frameRays = 每帧光线数（画面刷新粒度）；mwin = 中值滤波窗口（像素半径），0 = 关闭
-  render: { rays: 300e6, seed: 12345, mode: 'gpu', mwin:1, frameRays: 32768 },
+  render: { rays: 300e6, seed: 12345, mode: 'gpu', mwin:0, frameRays: 32768 },
   };
 }
 
@@ -955,7 +955,7 @@ function sceneLumice(){
     ground: { on:false, alb:0.9, x0:-50, x1:50, y0:-50, y1:50, prob:0.15, depth:4, show3d:true, relErr:false, cap:4096 },
     bounces: 3,
     cam: { alt:10, az:-90, fov:90, lens:1, res:512, x:0, y:0, z:0 },
-    render: { rays: 20e6, seed: 12345, mode: 'gpu', mwin:1, frameRays: 32768 },
+    render: { rays: 20e6, seed: 12345, mode: 'gpu', mwin:0, frameRays: 32768 },
   };
 }
 
@@ -2897,7 +2897,8 @@ void main(){
     float c=rho*cz;
     if(anz<=1e-5){
       Dz=-lampH - c*(2.0*u3-1.0);
-    } else if(c>0.0){
+    } else {
+      if(!(c >= 1e-7*max(rho,1.0))){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
       float ulim=sqrt((Dx*Dx+Dy*Dy)*max(0.0,1.0-nzr*nzr))/anz;
       float xlo_raw=(-lampH-c)/ulim, xhi_raw=(-lampH+c)/ulim;
       float xlo=clamp(xlo_raw,-1.0,1.0), xhi=clamp(xhi_raw,-1.0,1.0);
@@ -2918,12 +2919,12 @@ void main(){
   bool elimA = abs(s.z) >= abs(t.z);
   float al0, al1, c0, c1, d0, d1;
   if(elimA){
-    if(abs(s.z)<1e-12){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
+    if(abs(s.z)<1e-6){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
     al0=Dz/s.z; al1=-t.z/s.z;
     c0=al0*s.x; c1=al1*s.x+t.x;
     d0=al0*s.y; d1=al1*s.y+t.y;
   } else {
-    if(abs(t.z)<1e-12){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
+    if(abs(t.z)<1e-6){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
     al0=Dz/t.z; al1=-s.z/t.z;
     c0=al0*t.x; c1=s.x+al1*t.x;
     d0=al0*t.y; d1=s.y+al1*t.y;
@@ -3922,6 +3923,11 @@ if(qs.get('groundtest')==='1'){ setTimeout(()=>{ try{
 }catch(e){ document.title='GROUND ERR '+e.message+' @'+(e.stack||'').split('\n')[1]; } }, 500); }
 if(qs.get('dumpjson')==='1'){ setTimeout(()=>{ try{ document.title='META '+JSON.stringify(dumpMeta()).slice(0,2000); }catch(e){ document.title='META ERR '+e.message; } }, 600); }
 if(qs.get('blur')!==null && qs.get('blur')!==''){ state.cam.blur=Math.max(0,Math.min(0.3,parseFloat(qs.get('blur'))||0)); renderCamEditor(); }
+if(qs.get('cfg')){ try{
+  const o=JSON.parse(decodeURIComponent(qs.get('cfg')));
+  for(const k of ['sources','crystals','layer','ground','cam','render','bounces']) if(o[k]!==undefined) state[k]=o[k];
+  buildCrystal(); renderAll();
+}catch(e){ console.error('cfg param', e); } }
 if(qs.get('rays')) state.render.rays=parseFloat(qs.get('rays'));
 if(qs.get('res')) state.cam.res=parseInt(qs.get('res'),10);
 if(qs.get('ground')==='0') state.ground.on=false;
