@@ -746,11 +746,6 @@ function renderChunk(count){
   // 否则下一块的非地面光线会用到上一块遗留的「雪面格点」位置与强度
   const S0 = (srcList && srcIndex>=0 && srcIndex<srcList.length) ? srcList[srcIndex] : curSrc;
   curSrc = S0;
-  // 采样球冠（每个灯一个）：把 s 限制在「发射体→冰晶层」的锥内；锥外样本必被
-  // 放置求解器丢弃，所以无损，只要把权重乘 Ω/4π = capW。
-  const cap = S0.cap || { ax:[0,0,1], bx:[1,0,0], by:[0,1,0], cos:-1, gain:1, w:1 };
-  const capC = cap.cos, capW = cap.w;
-  const [aX0,aX1,aX2] = cap.ax, [bX0,bX1,bX2] = cap.bx, [bY0,bY1,bY2] = cap.by;
   for(let r=0;r<count;r++){
     // 光源选择：地面漫反射以 prob 的概率接管这一条光线
     let S = S0, cosE = 1;
@@ -760,12 +755,9 @@ function renderChunk(count){
     }
     curSrc = S;
     const cum = S.wcum, inten = S.intensity||1;
-    // s0: 球冠内均匀采样（capC=-1 时即整个球面，与历史行为逐位一致）
-    const cz = capC + (1-capC)*rnd(), sp = Math.sqrt(Math.max(0,1-cz*cz)), ph = TAU*rnd();
-    const cph = Math.cos(ph), sph = Math.sin(ph);
-    const sx = sp*cph*bX0 + sp*sph*bY0 + cz*aX0;
-    const sy = sp*cph*bX1 + sp*sph*bY1 + cz*aX1;
-    const sz = sp*cph*bX2 + sp*sph*bY2 + cz*aX2;
+    // s0: 均匀球面（直接法要求光源按球面均匀发光）
+    const cz = 2*rnd()-1, sp = Math.sqrt(Math.max(0,1-cz*cz)), ph = TAU*rnd();
+    const sx = sp*Math.cos(ph), sy = sp*Math.sin(ph), sz = cz;
     let u=cryTotal*rnd(), ci=0;
     while(ci<cryCum.length-1 && u>cryCum[ci]) ci++;
     if(ci!==curCry) useCrystal(ci);
@@ -779,7 +771,7 @@ function renderChunk(count){
     const n = traceCrystal(sx, sy, sz, nrefr, cntBuf);
     if(n <= 0) continue;
     const tw = S.tint || [1,1,1];
-    const w0 = inten*cosE*capW;   // 球冠归一：逐样本权重 ×(Ω/4π)
+    const w0 = inten*cosE;
     const cr = bandR[band]*w0*tw[0], cg = bandG[band]*w0*tw[1], cb = bandB[band]*w0*tw[2];
     for(let j=SLOTMIN;j<n;j++){
       const nr = placePoint(sx,sy,sz, exD[j*3],exD[j*3+1],exD[j*3+2], rootsBuf);
@@ -1016,9 +1008,6 @@ let sceneKey = 'town';
 const state = sceneTown();
 function curCrystal(){ return state.crystals[state.selCrystal] || state.crystals[0]; }
 // 设备相关默认：竖屏/窄屏把预算降到 2M；没有 GPU 时只用 CPU
-// 采样球冠默认关闭：它能显著降低同质量所需光线数，但在固定光线预算下每条光线都会做
-// 完整有效工作（点数/出口槽/面光源采样都变多），单帧耗时会明显上升。用界面开关或 ?cap=1 打开。
-state.noCap = true;
 if(DEV.compact) state.render.rays = 2e6;
 if(!DEV.gpu){ state.render.mode = 'cpu'; }
 
@@ -2311,7 +2300,6 @@ function renderRenderEditor(){
     box.append(hint);
   }
   // 调试：让 CPU 用 float32 跑内核与解三角，复现 GPU 的数值行为
-  checkRow(box, '球冠采样（入射方向只在必被接受的锥内采样）', state.noCap!==true, v=>{ state.noCap=!v; });
   checkRow(box, 'CPU 用 f32 模拟（对齐 GPU）', state.render.f32===true, v=>{ state.render.f32=v; });
   selectRow(box, '诊断探针（GPU）', [['0','关'],['1','命中/权重'],['2','f/w 拆分'],
     ['3','|J| 与钳位'],['4','根序号计数'],['5','左半区按槽号'],['6','右半区按槽号'],['8','坏仰角带分槽']], String(state.gpuProbe||0), v=>{ state.gpuProbe=+v; });
@@ -2565,91 +2553,9 @@ function configCrystals(){
   });
 }
 
-// ---- 发散光的采样球冠 ----
-// 入射方向 s（灯→晶体）必须落在「发射体 → 冰晶层盒子」的锥内：锥外的 s 无论怎么解
-// 都不可能得到盒子内的晶体位置，放置求解器必然丢弃。因此把 s 的均匀球面采样限制到
-// 这个锥（球冠）里是无损的，只需把逐样本权重乘以 4π/Ω 保持积分不变。
-// 发射体 = 各灯（含半径）+ 开启时的地面域；不同光源的求解坐标系按 az 旋转，故逐光源算。
-function coneFitCone(dirs){
-  if(!dirs.length) return null;
-  let ax=[0,0,0];
-  for(const d of dirs){ ax[0]+=d[0]; ax[1]+=d[1]; ax[2]+=d[2]; }
-  let L=Math.hypot(ax[0],ax[1],ax[2]);
-  if(!(L>1e-12)) return null;
-  ax=[ax[0]/L,ax[1]/L,ax[2]/L];
-  for(let it=0; it<8; it++){
-    let worst=null, wc=1;
-    for(const d of dirs){
-      const c=d[0]*ax[0]+d[1]*ax[1]+d[2]*ax[2];
-      if(c<wc){ wc=c; worst=d; }
-    }
-    if(!worst || wc>=0.999999) break;
-    const t=Math.max(0.05,Math.min(0.5,(1-wc)*0.5));   // 轴向最差方向靠近半步，收敛到包围锥
-    let nx=ax[0]+(worst[0]-ax[0])*t, ny=ax[1]+(worst[1]-ax[1])*t, nz=ax[2]+(worst[2]-ax[2])*t;
-    const nl=Math.hypot(nx,ny,nz); if(!(nl>1e-12)) break;
-    ax=[nx/nl,ny/nl,nz/nl];
-  }
-  let c=1;
-  for(const d of dirs) c=Math.min(c, d[0]*ax[0]+d[1]*ax[1]+d[2]*ax[2]);
-  return { ax, cos:Math.max(-1,Math.min(1,c)) };
-}
-function fullSphereCap(){
-  // 与历史行为逐位一致：s = (sp·cosφ, sp·sinφ, cz)
-  return { ax:[0,0,1], bx:[1,0,0], by:[0,1,0], cos:-1, gain:1, w:1 };
-}
-function sourceCap(ex,ey,ez,s){
-  const L=state.layer;
-  const cs=[[L.x0,L.y0,L.z0],[L.x1,L.y0,L.z0],[L.x0,L.y1,L.z0],[L.x1,L.y1,L.z0],
-            [L.x0,L.y0,L.z1],[L.x1,L.y0,L.z1],[L.x0,L.y1,L.z1],[L.x1,L.y1,L.z1]];
-  const az=Math.atan2(s.y-ey, s.x-ex), ca=Math.cos(az), sa=Math.sin(az);
-  const toFrame=(wx,wy,wz)=>{ const X=wx-ex, Y=wy-ey; return [X*ca+Y*sa, -X*sa+Y*ca, wz-ez]; };
-  const box=cs.map(p=>toFrame(p[0],p[1],p[2]));
-  const lamp=[Math.hypot(s.x-ex,s.y-ey), 0, (s.z===undefined?15:s.z)-ez];
-  const dirs=[];
-  const addDir=(fx,fy,fz,tx,ty,tz)=>{
-    const dx=tx-fx, dy=ty-fy, dz=tz-fz;
-    const l=Math.hypot(dx,dy,dz); if(l>1e-9) dirs.push([dx/l,dy/l,dz/l]);
-  };
-  for(const p of box) addDir(lamp[0],lamp[1],lamp[2], p[0],p[1],p[2]);
-  const rr=s.radius||0;
-  if(rr>0){   // 灯是半径 rr 的球：补 6 个轴向极点，保证锥严格包围
-    for(const o of [[rr,0,0],[-rr,0,0],[0,rr,0],[0,-rr,0],[0,0,rr],[0,0,-rr]])
-      for(const p of box) addDir(lamp[0]+o[0],lamp[1]+o[1],lamp[2]+o[2], p[0],p[1],p[2]);
-  }
-  const g=state.ground;
-  if(g && g.on!==false && (g.prob||0)>0){    // 地面域四角 → 盒角，再转到本光源坐标系
-    for(const X of [g.x0,g.x1]) for(const Y of [g.y0,g.y1]) for(const C of cs){
-      const dx=C[0]-X, dy=C[1]-Y, dz=C[2];   // 地面点在 z=0
-      const l=Math.hypot(dx,dy,dz); if(!(l>1e-9)) continue;
-      const ux=dx/l, uy=dy/l, uz=dz/l;
-      dirs.push([ux*ca+uy*sa, -ux*sa+uy*ca, uz]);
-    }
-  }
-  const cone=coneFitCone(dirs);
-  if(!cone) return null;
-  let margin=1.5*DEG;
-  if(rr>0){
-    let dmin=1e30;
-    for(const p of box) dmin=Math.min(dmin, Math.hypot(p[0]-lamp[0],p[1]-lamp[1],p[2]-lamp[2]));
-    if(dmin<1e-3) return null;               // 灯贴着/进到盒子里，锥退化
-    margin+=Math.atan(rr/dmin);
-  }
-  const half=Math.max(0, Math.acos(cone.cos)-margin);
-  const cos=Math.cos(half);
-  if(cos<=0.17) return null;                  // 半角 ≳80°，收益不足一个数量级的一半，退回整球
-  const ax=cone.ax;
-  const ref=Math.abs(ax[2])<0.9?[0,0,1]:[1,0,0];
-  let bx=[ax[1]*ref[2]-ax[2]*ref[1], ax[2]*ref[0]-ax[0]*ref[2], ax[0]*ref[1]-ax[1]*ref[0]];
-  const bl=Math.hypot(bx[0],bx[1],bx[2]); if(!(bl>1e-9)) return null;
-  bx=[bx[0]/bl,bx[1]/bl,bx[2]/bl];
-  const by=[ax[1]*bx[2]-ax[2]*bx[1], ax[2]*bx[0]-ax[0]*bx[2], ax[0]*bx[1]-ax[1]*bx[0]];
-  return { ax, bx, by, cos, gain: 2/(1-cos), w: (1-cos)/2 };
-}
-
 // 光源：全部改成「相对观察者」的距离/高度/方位（求解器只认这个）
 function configSources(ex,ey,ez){
-  const act = state.sources.filter(s=>s.on!==false);
-  const sources = act.map(s=>({
+  const sources=state.sources.filter(s=>s.on!==false).map(s=>({
     name:s.name,
     lamp_d:Math.hypot(s.x-ex,s.y-ey), lamp_h:(s.z===undefined?15:s.z)-ez,
     az:Math.atan2(s.y-ey,s.x-ex),
@@ -2660,12 +2566,10 @@ function configSources(ex,ey,ez){
     wcum:s.spec?specCum(sourceWeights(s)):spectrumCum(s.temp),
     intensity:s.intensity||1,
     tint:s.tint||[1,1,1],
-    // 采样球冠：锥外样本必被丢弃，故限制范围无损，权重按 4π/Ω = 2/(1-cos) 归一
-    cap:(state.noCap ? null : sourceCap(ex,ey,ez,s)) || fullSphereCap(),
   }));
   if(!sources.length){
     sources.push({name:'(空)',lamp_d:6,lamp_h:3,az:0,cone_on:false,cone_cos:-1,
-      cone_ax:[0,0,-1],ext:0,wcum:[1,1,1,1,1,1,1,1,1],intensity:0,cap:fullSphereCap()});
+      cone_ax:[0,0,-1],ext:0,wcum:[1,1,1,1,1,1,1,1,1],intensity:0});
   }
   return sources;
 }
@@ -2764,7 +2668,6 @@ function startRender(){
   $('pbar').style.width='0%';
   $('stat').textContent='渲染中…';
   const cfg=workerConfig();
-  state.capGain=cfg.sources.map(s=>(s.cap?s.cap.gain:1));
   worker.postMessage({type:'config', cfg});
   worker.postMessage({type:'run'});
 }
@@ -2797,19 +2700,16 @@ const S0_HASH = `
 vec3 sampleS0(uint seed, uint ray){
   uint h1 = hash32(seed ^ (ray*0x9e3779b9u));
   uint h2 = hash32(h1 ^ 0x85ebca6bu);
-  float u  = float(h1>>8)*(1.0/16777216.0);
-  float cz = uCapCos + (1.0-uCapCos)*u;      // 球冠内均匀（uCapCos=-1 时即整球）
+  float cz = 2.0*float(h1>>8)*(1.0/16777216.0) - 1.0;
   float ph = 6.283185307179586*float(h2>>8)*(1.0/16777216.0);
   float sp = sqrt(max(0.0,1.0-cz*cz));
-  return sp*cos(ph)*uCapBx + sp*sin(ph)*uCapBy + cz*uCapAx;
+  return vec3(sp*cos(ph), sp*sin(ph), cz);
 }`;
 
 const GPU_TRACE_VS = `#version 300 es
 precision highp float;
 precision highp int;
 uniform uint uSeed;
-uniform vec3 uCapAx, uCapBx, uCapBy;        // 采样球冠的正交基（uCapCos=-1 时=整球）
-uniform float uCapCos;
 uniform vec4 uPlane[20];
 uniform float uArea[20];
 uniform int uFaceCount, uK, uHits;
@@ -2968,8 +2868,6 @@ const GPU_SPLAT_VS = `#version 300 es
 precision highp float;
 precision highp int;
 uniform uint uSeed;
-uniform vec3 uCapAx, uCapBx, uCapBy;        // 采样球冠（与 trace 同参数，保证 s 一致）
-uniform float uCapCos, uCapW;               // uCapW = Ω/4π，把球冠采样归一回整球
 uniform int uRoot, uK, uLens, uConeOn, uSlotMin, uHist, uProbe;
 uniform float uLampD, uLampH, uAz, uExt, uLampR;
 uniform float uJeps;
@@ -2998,11 +2896,10 @@ uint hash32(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>1
 vec3 sampleS0(uint seed, uint ray){
   uint h1 = hash32(seed ^ (ray*0x9e3779b9u));
   uint h2 = hash32(h1 ^ 0x85ebca6bu);
-  float u  = float(h1>>8)*(1.0/16777216.0);
-  float cz = uCapCos + (1.0-uCapCos)*u;      // 球冠内均匀（uCapCos=-1 时即整球）
+  float cz = 2.0*float(h1>>8)*(1.0/16777216.0) - 1.0;
   float ph = 6.283185307179586*float(h2>>8)*(1.0/16777216.0);
   float sp = sqrt(max(0.0,1.0-cz*cz));
-  return sp*cos(ph)*uCapBx + sp*sin(ph)*uCapBy + cz*uCapAx;
+  return vec3(sp*cos(ph), sp*sin(ph), cz);
 }
 float boxExitT(vec3 p, vec3 d){
   float t=1e30;
@@ -3238,7 +3135,7 @@ void main(){
   vWfac=wfac;
   vSlot=float(gl_VertexID % max(uK,1));
   if(int(vSlot) < uSlotMin){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-  vColor=uBandColor[band]*tint*inten*cosw*f*w*uCapW;   // ×(Ω/4π)：球冠采样归一回整球
+  vColor=uBandColor[band]*tint*inten*cosw*f*w;
 }`;
 
 const GPU_TRACE_FS = `#version 300 es
@@ -3359,7 +3256,7 @@ function gpuResetTrace(kmax){
   if(gpuR.traceProg) gl.deleteProgram(gpuR.traceProg);
   const p=gpuCompile(gl, GPU_TRACE_VS, GPU_TRACE_FS, traceVaryings(kmax));
   const tl={};
-  for(const n of ['uSeed','uCapAx','uCapBx','uCapBy','uCapCos','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(p,n);
+  for(const n of ['uSeed','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(p,n);
   gpuR.traceProg=p; gpuR.tl=tl; gpuR.K=kmax;
   gl.bindBuffer(gl.ARRAY_BUFFER, gpuR.tfBuf);
   gl.bufferData(gl.ARRAY_BUFFER, 262144*kmax*16, gl.DYNAMIC_COPY);
@@ -3423,8 +3320,8 @@ function initGPU(){
     gl.bindTexture(gl.TEXTURE_2D,null);
   }
   const tl={}, sl={}, ol={};
-  for(const n of ['uSeed','uCapAx','uCapBx','uCapBy','uCapCos','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(traceProg,n);
-  for(const n of ['uSeed','uCapAx','uCapBx','uCapBy','uCapCos','uCapW','uRoot','uK','uLens','uConeOn','uSlotMin','uHist','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uLampR','uLampK','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe']) sl[n]=gl.getUniformLocation(splatProg,n);
+  for(const n of ['uSeed','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(traceProg,n);
+  for(const n of ['uSeed','uRoot','uK','uLens','uConeOn','uSlotMin','uHist','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uLampR','uLampK','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe']) sl[n]=gl.getUniformLocation(splatProg,n);
   for(const n of ['uAccum','uScale','uExposure']) ol[n]=gl.getUniformLocation(toneProg,n);
   const medProg=gpuCompile(gl, GPU_TONE_VS, GPU_MED_FS, null);
   const ml={}; for(const n of ['uSrc','uK']) ml[n]=gl.getUniformLocation(medProg,n);
@@ -3565,7 +3462,6 @@ function renderGPU(){
   const nCry=Math.max(1,cfg.crystals.length);
   const cryW=cfg.crystals.map(c=>Math.max(0,c.weight||0));
   const cryTot=cryW.reduce((a,b)=>a+b,0)||1;
-  state.capGain=cfg.sources.map(s=>(s.cap?s.cap.gain:1));
   gpuJob={cfg,gl,tl,sl,res,nSrc,nCry,cryW,cryTot,total,probe:state.gpuProbe||0,hist:state.elevHist?1:0,perSrc:Math.ceil(total/nSrc),
           si:0,ci:0,remain:0,traced:0,seedBase:0,stop:false,raf:0,lastPresent:0,lastPresentRays:0,lastEv:16,K:gpuR.K,t0:performance.now()};
   renderedSig=null; staleShown=false;
@@ -3599,14 +3495,6 @@ function startUnitJob(){
   gl.uniform1i(tl.uRollMode, cr.rollMode||0);
   gl.uniform1f(tl.uRollMean, cr.rollMean||0);
   gl.uniform1f(tl.uRollStd, cr.rollStd||0);
-  // 采样球冠（trace 与 splat 必须用同一套参数，否则两条 shader 采到不同的 s）
-  {
-    const cap=src.cap||{ax:[0,0,1],bx:[1,0,0],by:[0,1,0],cos:-1,gain:1,w:1};
-    gl.uniform3f(tl.uCapAx, cap.ax[0],cap.ax[1],cap.ax[2]);
-    gl.uniform3f(tl.uCapBx, cap.bx[0],cap.bx[1],cap.bx[2]);
-    gl.uniform3f(tl.uCapBy, cap.by[0],cap.by[1],cap.by[2]);
-    gl.uniform1f(tl.uCapCos, cap.cos);
-  }
   const cdf=new Float32Array(src.wcum);
   gl.uniform1fv(tl.uCdf, cdf);
   j.cdf=cdf;
@@ -3642,14 +3530,6 @@ function applySplatUnit(j, src){
   gl.uniform3f(sl.uTint, tint[0], tint[1], tint[2]);
   gl.uniform1f(sl.uLampR, src.lamp_r||0);
   gl.uniform1i(sl.uLampK, src.lamp_k||1);
-  {
-    const cap=src.cap||{ax:[0,0,1],bx:[1,0,0],by:[0,1,0],cos:-1,gain:1,w:1};
-    gl.uniform3f(sl.uCapAx, cap.ax[0],cap.ax[1],cap.ax[2]);
-    gl.uniform3f(sl.uCapBx, cap.bx[0],cap.bx[1],cap.bx[2]);
-    gl.uniform3f(sl.uCapBy, cap.by[0],cap.by[1],cap.by[2]);
-    gl.uniform1f(sl.uCapCos, cap.cos);
-    gl.uniform1f(sl.uCapW, cap.w);
-  }
   gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, cfg.ground?gndTex:null);
   gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, cfg.ground?gndSpecTex:null);
 }
@@ -4268,8 +4148,6 @@ if(qs.get('wfcount')==='1') state.wfcount=true;
 if(qs.get('phihist')==='1') state.phihist=true;
 if(qs.get('sampledump')==='1') state.sampledump=true;
 if(qs.get('elevhist')==='1') state.elevHist=true;
-if(qs.get('nocap')==='1') state.noCap=true;          // 关闭采样球冠（A/B 对照用）
-if(qs.get('cap')==='1') state.noCap=false;
 if(qs.get('gpuinfo')==='1'){
   try{
     const gl2=$('viewgpu').getContext('webgl2');
@@ -4474,12 +4352,7 @@ function updateSectionHints(){
   setHint('secGround', (g.on===false?'关':'开')+` · ${g.cap||4096} 格`);
   setHint('secCam', `视场 ${fmt(c.fov,0)}° · ${c.res}²`);
   const n=r.rays>=1e9?(r.rays/1e9).toFixed(1)+'G':(r.rays>=1e6?(r.rays/1e6).toFixed(0)+'M':Math.round(r.rays/1e3)+'k');
-  let capTxt='';
-  if(state.capGain && state.capGain.length){
-    const g=state.capGain.reduce((a,b)=>a+b,0)/state.capGain.length;
-    if(g>1.01) capTxt=` · 球冠采样 ×${g.toFixed(1)}`;
-  }
-  setHint('secRender', `${n} 光线 · ${r.mode==='gpu'?'GPU':'CPU'}${capTxt}`);
+  setHint('secRender', `${n} 光线 · ${r.mode==='gpu'?'GPU':'CPU'}`);
 }
 
 function renderAll(){
