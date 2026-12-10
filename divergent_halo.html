@@ -527,6 +527,8 @@ function boxExitT(px,py,pz, dx,dy,dz){
 let layerExt=0;
 let jeps=1e-4;   // |J| 下限 = jeps*|D|，抑制近退化样本
 let F32=false;                              // ?f32=1：解三角用 Math.fround 模拟 float32
+let curWfac=0, curRoot=0;                    // 当前出口是否走 wfac / 根序号（诊断用）
+const wfCnt={root0:0,root1:0};
 const fr=(x)=>F32?Math.fround(x):x;
 
 function preparePlace(sx,sy,sz,tx,ty,tz){
@@ -624,6 +626,7 @@ function placeOne(sx,sy,sz,tx,ty,tz, ev, Dx,Dy,Dz, wfac, scale, out, base){
       const tE = Math.min(b, boxExitT(wx, wy, pz, dx, dy, dz));
       f *= Math.exp(-layerExt * (tL + tE));
     }
+    curWfac = (wfac > 0) ? 1 : 0; curRoot = k;
     const o = (base + nout)*4;
     out[o] = dx; out[o+1] = dy; out[o+2] = dz; out[o+3] = f;
     nout++;
@@ -700,6 +703,7 @@ function addPixel(skyx, skyy, skyz, w, cr, cg, cb){
   const nx = rxy > 1e-7 ? (cx/rxy)*r : 0, ny = rxy > 1e-7 ? (cy/rxy)*r : 0;
   const pxi = ((nx*0.5+0.5)*W)|0, pyi = ((1-(ny*0.5+0.5))*H)|0;
   if(pxi<0||pxi>=W||pyi<0||pyi>=H) return;
+  { if(curRoot){ wfCnt.root1++; } else { wfCnt.root0++; } }
   const o = (pyi*W+pxi)*3;
   acc[o] += w*cr; acc[o+1] += w*cg; acc[o+2] += w*cb;
 }
@@ -779,7 +783,7 @@ function tick(){
   if(!running) return;
   if(srcIndex >= srcList.length || raysDone >= budget){
     running = false; postImage(true);
-    self.postMessage({type:'done', rays: raysDone});
+    self.postMessage({type:'done', rays: raysDone, wf: wfCnt});
     return;
   }
   const remain = Math.min(frameRays, perSource - srcDone, budget - raysDone);
@@ -2329,7 +2333,7 @@ function ensureWorker(){
       pendingDumpMeta=null;
       return;
     }
-    if(m.type==='done'){ if(state.gchk && state.gchk.phase==='cpu'){ worker.postMessage({type:'dump'}); }
+    if(m.type==='done'){ if(state.wfcount && m.wf){ document.title='WFCPU rays='+m.rays+' root0='+m.wf.root0+' root1='+m.wf.root1; } if(state.gchk && state.gchk.phase==='cpu'){ worker.postMessage({type:'dump'}); }
       rendering=false;
       renderedSig=sceneSig(); staleShown=false;
       if(state.autoDump) setTimeout(exportDump, 300); $('pbar').style.width='100%'; $('stat').textContent='完成 · 共 '+(m.rays/1e6).toFixed(2)+'M 光线'; setRenderBtn(false); }
@@ -2826,7 +2830,7 @@ layout(location=0) in vec4 aExit;
 out vec3 vColor;
 out float vIsG;   // 诊断：该顶点是否走的地面分支
 out float vF, vW;  // 诊断：几何权重 f 与 trace 出口权重 w
-out float vJabs, vClamp, vWf;   // 诊断：|J|、是否被 jeps 钳位、是否走 wfac
+out float vJabs, vClamp, vWf, vRow;   // 诊断：|J|、jeps 钳位、wfac、图像行坐标
 uint hash32(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
 vec3 sampleS0(uint seed, uint ray){
   uint h1 = hash32(seed ^ (ray*0x9e3779b9u));
@@ -3046,6 +3050,7 @@ void main(){
   vJabs=abs(J);
   vClamp=(abs(J) <= uJeps*length(vec3(Dx,Dy,Dz)))?1.0:0.0;
   vWf=(wfac>0.0)?1.0:0.0;
+  vRow=ndc.y;
   vColor=uBandColor[band]*tint*inten*cosw*f*w;
 }`;
 
@@ -3060,6 +3065,7 @@ in float vIsG;
 in float vF;
 in float vW;
 in float vJabs;
+in float vRow;
 in float vClamp;
 in float vWf;
 uniform int uProbe;      // 1 = 计数+总量, 2 = 拆分 f 与 w, 3 = |J| / clamp / wfac
@@ -3068,6 +3074,12 @@ void main(){
   if(uProbe==1){ float vs=vColor.r+vColor.g+vColor.b; o=vec4(vIsG, 1.0, vs*vIsG, vs); return; }
   if(uProbe==2){ o=vec4(vF*vIsG, vW*vIsG, vF*(1.0-vIsG), vW*(1.0-vIsG)); return; }
   if(uProbe==3){ float L=1.0-vIsG; o=vec4(vClamp*L, vJabs*L, vWf*L, L); return; }
+  if(uProbe==4){
+    // 按根序号计数（uRoot 0/1），并同时给出 wfac 占比
+    float r0 = (uRoot==0) ? 1.0 : 0.0;
+    o=vec4(r0, 1.0-r0, vWf, 1.0);
+    return;
+  }
   o=vec4(vColor,1.0);
 }`;
 
@@ -3846,6 +3858,13 @@ function gpuFinish(){
     gl.bindFramebuffer(gl.FRAMEBUFFER,probeFbo);
     const pr=new Float32Array(4); gl.readPixels(0,0,1,1,gl.RGBA,gl.FLOAT,pr);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    if(j.probe===4){
+      document.title='PROBE4 rays='+j.traced
+        +' root0='+pr[0].toFixed(0)+' root1='+pr[1].toFixed(0)
+        +' wfac='+pr[2].toFixed(0)+' all='+pr[3].toFixed(0);
+      state.lastProbe={mode:4,v:Array.from(pr),rays:j.traced};
+      gpuJob=null; return;
+    }
     if(j.probe===3){
       document.title='PROBE3 rays='+j.traced+' lClamp='+pr[0].toFixed(0)+' lSumJ='+pr[1].toExponential(4)
         +' lWfac='+pr[2].toFixed(0)+' lCnt='+pr[3].toFixed(0);
@@ -3957,6 +3976,8 @@ if(qs.get('cfg')){ try{
   for(const k of ['sources','crystals','layer','ground','cam','render','bounces']) if(o[k]!==undefined) state[k]=o[k];
   buildCrystal(); renderAll();
 }catch(e){ console.error('cfg param', e); } }
+if(qs.get('f32')==='1') state.render.f32=true;
+if(qs.get('wfcount')==='1') state.wfcount=true;
 if(qs.get('rays')) state.render.rays=parseFloat(qs.get('rays'));
 if(qs.get('res')) state.cam.res=parseInt(qs.get('res'),10);
 if(qs.get('ground')==='0') state.ground.on=false;
