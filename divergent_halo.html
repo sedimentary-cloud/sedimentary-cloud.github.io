@@ -144,7 +144,14 @@ button.ghost{background:transparent}
   <aside>
     <h1>Divergent Halo</h1><a href="./" style="float:right;margin-top:4px;color:#8fb3c4;font:11px ui-monospace,monospace;text-decoration:none;background:rgba(9,15,21,.6);border:1px solid #223546;border-radius:6px;padding:2px 8px">← 随笔</a>
     <div class="sub">有限距离光源 · 光锥 · 单散射冰晕</div>
-    <div class="btns" style="margin:8px 0 2px">
+    <div class="row" style="margin:9px 0 3px">
+      <label>场景</label>
+      <select id="sceneSel" style="flex:1">
+        <option value="town">小镇</option>
+        <option value="lumice">Lumice 发散光</option>
+      </select>
+    </div>
+    <div class="btns" style="margin:6px 0 2px">
       <button id="btnExportScene">导出场景</button>
       <button id="btnImportScene">导入场景</button>
       <input id="fileImport" type="file" accept=".json,application/json" style="display:none">
@@ -907,7 +914,10 @@ function defaultSources(n){
 //   sources/layer/ground 一律用**绝对世界坐标**（米）；cam.x/y 是观察者的绝对坐标，
 //   cam.z 是脚下高度，眼睛在 cam.z+EYE_HEIGHT 处。
 //   界面里显示的「距离/高度角/方位角」都是由绝对坐标相对眼睛临时换算的（srcSph）。
-const state = {
+// ---- 场景预设：每套给出一份完整的 state 初值 ----
+// 结构说明见下方 state 定义；新增场景只需在这里加一个返回同结构对象的函数。
+function sceneTown(){
+  return {
   sources: defaultSources(10),   // {id,name,x,y,z,half,tilt,az,temp,intensity,radius,points,ext,on,tint?,spec?}
   sel: 0,
   crystals: [
@@ -924,7 +934,35 @@ const state = {
   cam: { alt:90, az:0, fov:180, lens:1, res:512, x:0, y:0, z:0 },
   // frameRays = 每帧光线数（画面刷新粒度）；mwin = 中值滤波窗口（像素半径），0 = 关闭
   render: { rays: 300e6, seed: 12345, mode: 'gpu', mwin:1, frameRays: 32768 },
-};
+  };
+}
+
+// Lumice 发散光默认：20m 远、10° 高的灯 + 50m 立方体冰晶区
+function sceneLumice(){
+  const D=20, alt=10*DEG;
+  return {
+    sources: [{
+      id:1, name:'灯 · 20m · 10°', x:0, y:-D*Math.cos(alt), z:D*Math.sin(alt)+1.6,
+      half:180, tilt:0, az:0, temp:3000, intensity:20, radius:0.1, points:4, on:true,
+    }],
+    sel: 0,
+    crystals: [
+      Object.assign({id:1, name:'片状 plate', weight:1}, ORIENT_PRESETS.plate),
+      Object.assign({id:2, name:'柱状 column', weight:0.25}, ORIENT_PRESETS.column),
+    ],
+    selCrystal: 0,
+    layer: { x0:-25, x1:25, y0:-25, y1:25, z0:0, z1:50, ext:0 },
+    ground: { on:false, alb:0.9, x0:-50, x1:50, y0:-50, y1:50, prob:0.15, depth:4, show3d:true, relErr:false, cap:4096 },
+    bounces: 3,
+    cam: { alt:10, az:-90, fov:90, lens:1, res:512, x:0, y:0, z:0 },
+    render: { rays: 20e6, seed: 12345, mode: 'gpu', mwin:1, frameRays: 32768 },
+  };
+}
+
+const SCENES = { town:{label:'小镇', build:sceneTown}, lumice:{label:'Lumice 发散光', build:sceneLumice} };
+let sceneKey = 'town';
+
+const state = sceneTown();
 function curCrystal(){ return state.crystals[state.selCrystal] || state.crystals[0]; }
 // 设备相关默认：竖屏/窄屏把预算降到 2M；没有 GPU 时只用 CPU
 if(DEV.compact) state.render.rays = 2e6;
@@ -2223,6 +2261,26 @@ function renderRenderEditor(){
     src.toBlob(b=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='divergent_halo.png'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); }, 'image/png');
   });
   box.append(save);
+}
+
+// 停止正在进行的渲染（场景切换前调用）
+function stopRenderNow(){
+  if(!rendering) return;
+  setRenderBtn(false); rendering=false;
+  if(gpuJob){ gpuJob.stop=true; }
+  if(worker){ worker.postMessage({type:'pause'}); }
+}
+
+// 切换场景预设：整体替换 state 的各个部分并重建 UI / 3D / 预览
+function applyScenePreset(key){
+  const k = SCENES[key] ? key : 'town';
+  stopRenderNow();
+  const d = SCENES[k].build();
+  for(const f of ['sources','crystals','layer','ground','cam','render','bounces','sel','selCrystal']) state[f] = d[f];
+  sceneKey = k;
+  const sel=$('sceneSel'); if(sel) sel.value=k;
+  buildCrystal(); buildScene(); buildPreview(); renderAll();
+  $('stat').textContent='场景：'+SCENES[k].label;
 }
 
 // ================= §6 渲染控制 =================
@@ -4083,6 +4141,10 @@ $('btnDelSrc').addEventListener('click', ()=>{
 
 buildCrystal();
 setupSceneButtons();
+const _sceneSel=$('sceneSel');
+if(_sceneSel){ _sceneSel.value=sceneKey; _sceneSel.addEventListener('change', ()=>applyScenePreset(_sceneSel.value)); }
+const _qsScene=new URLSearchParams(location.search).get('scene');
+if(_qsScene && SCENES[_qsScene]) applyScenePreset(_qsScene);
 renderAll();
 bindLookDrag($('viewimg'));
 bindLookDrag($('viewgpu'));
