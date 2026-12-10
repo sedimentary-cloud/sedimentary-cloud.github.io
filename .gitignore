@@ -1,6 +1,10 @@
 # Chrome 调试用 profile（CDP 自动化产物，不属于项目内容）
 .cdp-profile/
 
+# 本地测试基建（零依赖 CDP 客户端 / 可调试 Chrome 启动器 / 直方图与剖面试探），
+# 只在本地工作区存在，不进公开站点仓库
+tools/
+
 # 测试产物：截图 / dump / 日志
 out/
 *.log
