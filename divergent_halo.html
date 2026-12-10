@@ -221,9 +221,212 @@ button.ghost{background:transparent}
      只允许标量运算与 return，保证两语言语法等价。 -->
 <script type="text/kernel" id="kernShared">
 function fresnel2(@f ci, @f ct, @f rr){
-  const Rs = (rr*ci - ct)/(rr*ci + ct);
-  const Rp = (ci - rr*ct)/(ci + rr*ct);
+  @fv Rs = (rr*ci - ct)/(rr*ci + ct);
+  @fv Rp = (ci - rr*ct)/(ci + rr*ct);
   return 0.5*(Rs*Rs + Rp*Rp);
+}
+
+// ── 取向：滚转（锁定高斯 或 均匀）──
+func kSampleRoll(@i rollMode, @f rollMean, @f rollStd){
+  if(rollMode != 0){
+    @fv u1 = max(rnd(), 1e-7);
+    @fv u2 = rnd();
+    return rollMean + rollStd*sqrt(-2.0*log(u1))*cos(6.283185307179586*u2);
+  }
+  return 6.283185307179586*rnd();
+}
+
+// ── 取向：天顶角（折叠高斯提议 + sinθ 接受）──
+func kSampleZen(@f zenMean, @f zenStd){
+  @fv L = 1.5707963267948966 - zenMean;
+  @fv sg = max(zenStd, 1e-6);
+  @fv thMax = min(1.5707963267948966, zenMean + 3.0*sg);
+  @fv sinMax = max(1e-6, sin(thMax));
+  @fv th = zenMean;
+  for(@iv i=0;i<64;i++){
+    @fv u1 = max(rnd(), 1e-7);
+    @fv u2 = rnd();
+    @fv g = sqrt(-2.0*log(u1))*cos(6.283185307179586*u2);
+    th = 1.5707963267948966 - (L + sg*g);
+    th = th - 6.283185307179586*floor(th/6.283185307179586);
+    if(th < 0.0) th = th + 6.283185307179586;
+    if(th > 3.141592653589793) th = 6.283185307179586 - th;
+    if(rnd()*sinMax <= sin(th)) break;
+  }
+  return th;
+}
+
+// ── 梯形面（金字塔侧面，退化时即底面棱）上面积均匀取点；结果写入 shim 寄存器 trapX/Y/Z ──
+proc kSampleTrap(@f a0x, @f a0y, @f a0z, @f a1x, @f a1y, @f a1z,
+                 @f b0x, @f b0y, @f b0z, @f b1x, @f b1y, @f b1z, @f r1, @f r2){
+  @fv w0 = sqrt((a1x-a0x)*(a1x-a0x) + (a1y-a0y)*(a1y-a0y) + (a1z-a0z)*(a1z-a0z));
+  @fv w1 = sqrt((b1x-b0x)*(b1x-b0x) + (b1y-b0y)*(b1y-b0y) + (b1z-b0z)*(b1z-b0z));
+  @fv dw = w1 - w0;
+  @fv ss = r1;
+  if(abs(dw) >= 1e-6) ss = (-w0 + sqrt(max(w0*w0 + r1*(w1*w1 - w0*w0), 0.0)))/dw;
+  @fv e0x = a0x + (b0x-a0x)*ss, e0y = a0y + (b0y-a0y)*ss, e0z = a0z + (b0z-a0z)*ss;
+  @fv e1x = a1x + (b1x-a1x)*ss, e1y = a1y + (b1y-a1y)*ss, e1z = a1z + (b1z-a1z)*ss;
+  trapX = e0x + (e1x-e0x)*r2;
+  trapY = e0y + (e1y-e0y)*r2;
+  trapZ = e0z + (e1z-e0z)*r2;
+}
+
+// ── 单条光线的冰晶追迹：返回出口槽数（0 = 被拒）──
+// 依赖 shim：rnd() fr(x) planeX/Y/Z/D(i) areaOf(i) projSet/Get(i) emit(slot,x,y,z,w) trapX/Y/Z
+func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
+                   @f S, @f A, @f h2, @f zTop, @f zBot, @f aTop, @f aBot,
+                   @i faceCount, @i hits, @i K, @f wmin,
+                   @i zenMode, @f zenMean, @f zenStd,
+                   @i rollMode, @f rollMean, @f rollStd){
+  // 取向采样：顺序必须是 roll → zen → az（与两侧旧实现一致）
+  @fv roll = kSampleRoll(rollMode, rollMean, rollStd);
+  @fv zen = zenMean;
+  @fv az = 0.0;
+  if(zenMode == 0){
+    zen = acos(min(max(2.0*rnd() - 1.0, -1.0), 1.0));
+    az = 6.283185307179586*rnd();
+  } else if(zenMode == 1){
+    az = 6.283185307179586*rnd();
+  } else {
+    zen = kSampleZen(zenMean, zenStd);
+    az = 6.283185307179586*rnd();
+  }
+  zen = min(max(zen, 0.0), 3.141592653589793);
+  // 取向基（与 Lumice 一致）：R = Rz(az-π)·Ry(-θ)·Rz(roll)
+  @fv ca = cos(az - 3.141592653589793), cn = sin(az - 3.141592653589793);
+  @fv czen = cos(zen), szen = sin(zen);
+  @fv crr = cos(roll), srr = sin(roll);
+  @fv bxx = ca*czen*crr - cn*srr, bxy = cn*czen*crr + ca*srr, bxz = szen*crr;
+  @fv byx = -ca*czen*srr - cn*crr, byy = -cn*czen*srr + ca*crr, byz = -szen*srr;
+  @fv sax = -ca*szen, say = -cn*szen, saz = czen;
+  @fv dcx = fr(bxx*dirx + bxy*diry + bxz*dirz);
+  @fv dcy = fr(byx*dirx + byy*diry + byz*dirz);
+  @fv dcz = fr(sax*dirx + say*diry + saz*dirz);
+  // 入射面：按 cos·面积 抽
+  @fv ssum = 0.0;
+  for(@iv i=0;i<faceCount;i++){
+    @fv nx = planeX(i), ny = planeY(i), nz = planeZ(i);
+    @fv dp = -(dcx*nx + dcy*ny + dcz*nz);
+    if(dp > 0.0){
+      @fv p = dp*areaOf(i);
+      projSet(i, p);
+      ssum = ssum + p;
+    } else {
+      projSet(i, 0.0);
+    }
+  }
+  if(ssum <= 1e-12) return 0.0;
+  @fv pick = rnd()*ssum;
+  @iv fi = faceCount - 1;
+  for(@iv i=0;i<faceCount;i++){
+    pick = pick - projGet(i);
+    if(pick <= 0.0){ fi = i; break; }
+  }
+  @fv nfx = planeX(fi), nfy = planeY(fi), nfz = planeZ(fi);
+  // 入射点
+  @fv px = 0.0, py = 0.0, pz = 0.0;
+  @fv Rv = A/cos(0.5235987755982988);
+  @fv Rtop = aTop/cos(0.5235987755982988);
+  @fv Rbot = aBot/cos(0.5235987755982988);
+  if(fi < 6){
+    @fv t = float(fi)*1.0471975511965976;
+    @fv ct = cos(t), stt = sin(t);
+    @fv e = (2.0*rnd() - 1.0)*(A*0.5773502691896258);
+    px = ct*A - stt*e; py = stt*A + ct*e; pz = h2*(rnd() - 0.5);
+  } else if(fi < 12){
+    @iv k = fi - 6;
+    @fv t0 = float(k)*1.0471975511965976 - 0.5235987755982988;
+    @fv t1 = t0 + 1.0471975511965976;
+    kSampleTrap(Rv*cos(t0), Rv*sin(t0), 0.5*h2, Rv*cos(t1), Rv*sin(t1), 0.5*h2,
+                Rtop*cos(t0), Rtop*sin(t0), zTop, Rtop*cos(t1), Rtop*sin(t1), zTop, rnd(), rnd());
+    px = trapX; py = trapY; pz = trapZ;
+  } else if(fi < 18){
+    @iv k2 = fi - 12;
+    @fv t0b = float(k2)*1.0471975511965976 - 0.5235987755982988;
+    @fv t1b = t0b + 1.0471975511965976;
+    kSampleTrap(Rv*cos(t0b), Rv*sin(t0b), -0.5*h2, Rv*cos(t1b), Rv*sin(t1b), -0.5*h2,
+                Rbot*cos(t0b), Rbot*sin(t0b), zBot, Rbot*cos(t1b), Rbot*sin(t1b), zBot, rnd(), rnd());
+    px = trapX; py = trapY; pz = trapZ;
+  } else {
+    @fv kf = floor(rnd()*6.0);
+    @fv th0 = (30.0 + 60.0*kf)*0.017453292519943295;
+    @fv th1 = (30.0 + 60.0*(kf + 1.0))*0.017453292519943295;
+    @fv aa = aBot, zz = zBot;
+    if(fi == 6 || fi == 18){ aa = aTop; zz = zTop; }
+    @fv Rr = aa/cos(0.5235987755982988);
+    @fv uu = sqrt(rnd()), vr = rnd();
+    px = Rr*cos(th0)*(1.0 - uu) + Rr*cos(th1)*(uu*(1.0 - vr));
+    py = Rr*sin(th0)*(1.0 - uu) + Rr*sin(th1)*(uu*(1.0 - vr));
+    pz = zz;
+  }
+  @fv w = ssum/(S*0.5);
+  // 入口折射 + 外反射
+  @fv cos0 = fr(dcx*nfx + dcy*nfy + dcz*nfz);
+  @fv rr0 = 1.0/nrefr;
+  @fv ci0 = max(abs(cos0), 1e-7);
+  @fv ct0 = sqrt(max(0.0, 1.0 - rr0*rr0*(1.0 - ci0*ci0)));
+  @fv sq0 = ct0/ci0;
+  @fv R0 = fresnel2(ci0, ct0, rr0);
+  @fv rx = fr(dcx - 2.0*cos0*nfx), ry = fr(dcy - 2.0*cos0*nfy), rz = fr(dcz - 2.0*cos0*nfz);
+  emit(0, fr(bxx*rx + byx*ry + sax*rz),
+          fr(bxy*rx + byy*ry + say*rz),
+          fr(bxz*rx + byz*ry + saz*rz),
+          fr(w*R0));
+  @fv fdx = rr0*dcx - (rr0 - sq0)*cos0*nfx;
+  @fv fdy = rr0*dcy - (rr0 - sq0)*cos0*nfy;
+  @fv fdz = rr0*dcz - (rr0 - sq0)*cos0*nfz;
+  @fv dl0 = sqrt(fdx*fdx + fdy*fdy + fdz*fdz);
+  if(!(dl0 > 0.0)) dl0 = 1.0;
+  fdx = fdx/dl0; fdy = fdy/dl0; fdz = fdz/dl0;
+  w = w*(1.0 - R0);
+  // 内部多次反射
+  @iv slot = 1;
+  for(@iv b=0;b<hits && slot<K;b++){
+    if(w < wmin) break;
+    @fv best = 1e30;
+    @iv bi = -1;
+    for(@iv i2=0;i2<faceCount;i2++){
+      @fv nx = planeX(i2), ny = planeY(i2), nz = planeZ(i2);
+      @fv den = fdx*nx + fdy*ny + fdz*nz;
+      if(den <= 1e-7) continue;
+      @fv tt = (planeD(i2) - (px*nx + py*ny + pz*nz))/den;
+      if(tt > 1e-5 && tt < best){ best = tt; bi = i2; }
+    }
+    if(bi < 0) break;
+    px = px + fdx*best; py = py + fdy*best; pz = pz + fdz*best;
+    @fv nbx = planeX(bi), nby = planeY(bi), nbz = planeZ(bi);
+    @fv cb = fdx*nbx + fdy*nby + fdz*nbz;
+    if(cb <= 0.0) break;
+    @fv rr1 = nrefr;
+    @fv ci1 = max(cb, 1e-7);
+    @fv ct2 = 1.0 - rr1*rr1*(1.0 - ci1*ci1);
+    if(ct2 <= 0.0){
+      fdx = fdx - 2.0*cb*nbx; fdy = fdy - 2.0*cb*nby; fdz = fdz - 2.0*cb*nbz;
+      @fv dl1 = sqrt(fdx*fdx + fdy*fdy + fdz*fdz);
+      if(!(dl1 > 0.0)) dl1 = 1.0;
+      fdx = fdx/dl1; fdy = fdy/dl1; fdz = fdz/dl1;
+      continue;
+    }
+    @fv ct1 = sqrt(ct2);
+    @fv sbn = ct1/ci1;
+    @fv R1 = fresnel2(ci1, ct1, rr1);
+    @fv ox = rr1*fdx - (rr1 - sbn)*cb*nbx;
+    @fv oy = rr1*fdy - (rr1 - sbn)*cb*nby;
+    @fv oz = rr1*fdz - (rr1 - sbn)*cb*nbz;
+    @fv ol = sqrt(ox*ox + oy*oy + oz*oz);
+    if(!(ol > 0.0)) ol = 1.0;
+    emit(slot, bxx*(ox/ol) + byx*(oy/ol) + sax*(oz/ol),
+               bxy*(ox/ol) + byy*(oy/ol) + say*(oz/ol),
+               bxz*(ox/ol) + byz*(oy/ol) + saz*(oz/ol),
+               w*(1.0 - R1));
+    slot = slot + 1;
+    fdx = fdx - 2.0*cb*nbx; fdy = fdy - 2.0*cb*nby; fdz = fdz - 2.0*cb*nbz;
+    @fv dl2 = sqrt(fdx*fdx + fdy*fdy + fdz*fdz);
+    if(!(dl2 > 0.0)) dl2 = 1.0;
+    fdx = fdx/dl2; fdy = fdy/dl2; fdz = fdz/dl2;
+    w = w*R1;
+  }
+  return float(slot);
 }
 </script>
 
@@ -292,24 +495,7 @@ function rnd(){ return (pcg()>>>8)*5.960464477539063e-8; }
 
 let crystals=[], cryCum=[], cryTotal=1, curCry=-1;
 function gauss(){ let u=0,v=0; while(u<=0) u=rnd(); v=rnd(); return Math.sqrt(-2*Math.log(u))*Math.cos(TAU*v); }
-function sampleZenGauss(){
-  // 折叠高斯提议 + sinθ 接受：精确得到 ∝ N(θ;θ0,σ)·sinθ 的分布，无 LUT 分辨率限制
-  const L = Math.PI/2 - zenMean;          // 纬度均值（zenMean 为弧度）
-  const sg = Math.max(zenStd, 1e-6);
-  const thMax = Math.min(Math.PI/2, zenMean + 3*sg);
-  const sinMax = Math.max(1e-6, Math.sin(thMax));
-  for(let i=0;i<128;i++){
-    const lat = L + sg*gauss();
-    let th = Math.PI/2 - lat;
-    th = th % (2*Math.PI); if(th<0) th += 2*Math.PI; if(th>Math.PI) th = 2*Math.PI - th;
-    if(rnd()*sinMax <= Math.sin(th)) return th;
-  }
-  return zenMean;
-}
 
-function sampleRoll(){
-  return rollMode ? (rollMean + rollStd*gauss()) : (TAU*rnd());
-}
 function useCrystal(ci){
   const cr=crystals[ci]; if(!cr) return;
   curCry=ci;
@@ -403,132 +589,31 @@ function sampleTrap(A0,A1,B0,B1,r1,r2,w0,w1){
   return [e0x + (e1x-e0x)*r2, e0y + (e1y-e0y)*r2, e0z + (e1z-e0z)*r2];
 }
 
-function traceCrystal(dirx, diry, dirz, nrefr, outN){
-  // 取向采样
-  // 抽取顺序必须与 GPU_TRACE_VS 一致：roll → zen → az，否则同一 ray 的随机数错位
-  let zen, az, roll;
-  roll = sampleRoll();
-  if(zenMode === 0){ zen = Math.acos(2*rnd()-1); az = TAU*rnd(); }
-  else if(zenMode === 1){ zen = zenMean; az = TAU*rnd(); }
-  else { zen = sampleZenGauss(); az = TAU*rnd(); }
-  if(zen<0) zen=0; else if(zen>Math.PI) zen=Math.PI;
-  // 取向基与 Lumice 一致（src/core/sample_transform.cpp:PoseEulerFactors）：
-  //   R = Rz(az-π) · Ry(lat-π/2) · Rz(roll)，内到外依次 roll → 纬度 → 方位。
-  // 旧实现用 cross(u,axis) 造参考基，并按 |cosθ|<0.9 选 u：c 轴接近竖直时参考方位被钉在
-  // 世界固定方向（θ≈26° 处还会跳变），roll 锁定的 Lowitz 因此出现左右不对称。
-  const ca=Math.cos(az-Math.PI), cn=Math.sin(az-Math.PI);
-  const ct=Math.cos(zen), st=Math.sin(zen);
-  const crr=Math.cos(roll), srr=Math.sin(roll);
-  const bxx= ca*ct*crr - cn*srr, bxy= cn*ct*crr + ca*srr, bxz= st*crr;   // 基向量 x
-  const byx=-ca*ct*srr - cn*crr, byy=-cn*ct*srr + ca*crr, byz=-st*srr;   // 基向量 y
-  const sax=-ca*st,              say=-cn*st,              saz=ct;         // c 轴
-  // F32 模拟：内核的方向/基/点积全部过一遍 f32（GPU 顶点着色器就是 f32）
-  const dcx=fr(bxx*dirx+bxy*diry+bxz*dirz);
-  const dcy=fr(byx*dirx+byy*diry+byz*dirz);
-  const dcz=fr(sax*dirx+say*diry+saz*dirz);
+// ---- 共享内核的 JS shim（单一源转译）----
+const kProj = new Float32Array(32);
+let trapX=0, trapY=0, trapZ=0;
+function planeX(i){ return planes[i*4]; }
+function planeY(i){ return planes[i*4+1]; }
+function planeZ(i){ return planes[i*4+2]; }
+function planeD(i){ return planes[i*4+3]; }
+function areaOf(i){ return areas[i]; }
+function projSet(i,v){ kProj[i]=v; }
+function projGet(i){ return kProj[i]; }
+function emit(slot,x,y,z,w){ exD[slot*3]=x; exD[slot*3+1]=y; exD[slot*3+2]=z; exW[slot]=w; }
 
-  let ssum=0;
-  for(let i=0;i<faceCount;i++){
-    const nx=planes[i*4], ny=planes[i*4+1], nz=planes[i*4+2];
-    const dp=-(dcx*nx+dcy*ny+dcz*nz);
-    if(dp>0){ const p=dp*areas[i]; proj[i]=p; ssum+=p; } else proj[i]=0;
-  }
-  if(ssum<=1e-12){ outN[0]=0; return 0; }
-  let pick=rnd()*ssum, fi=faceCount-1;
-  for(let i=0;i<faceCount;i++){ pick-=proj[i]; if(pick<=0){ fi=i; break; } }
-  const nfx=planes[fi*4], nfy=planes[fi*4+1], nfz=planes[fi*4+2];
-  let px,py,pz;
-  const Rv=A/Math.cos(0.5235987755982988), Rtop=aTop/Math.cos(0.5235987755982988), Rbot=aBot/Math.cos(0.5235987755982988);
-  if(fi<6){
-    const t=fi*1.0471975511965976, ct=Math.cos(t), stt=Math.sin(t);
-    const e=(2*rnd()-1)*(A*0.5773502691896258);
-    px=ct*A-stt*e; py=stt*A+ct*e; pz=h2*(rnd()-0.5);
-  } else if(fi<12){
-    const k=fi-6, t0=k*1.0471975511965976-0.5235987755982988, t1=t0+1.0471975511965976;
-    const A0=[Rv*Math.cos(t0),Rv*Math.sin(t0),0.5*h2], A1=[Rv*Math.cos(t1),Rv*Math.sin(t1),0.5*h2];
-    const B0=[Rtop*Math.cos(t0),Rtop*Math.sin(t0),zTop], B1=[Rtop*Math.cos(t1),Rtop*Math.sin(t1),zTop];
-    const w0=Math.hypot(A1[0]-A0[0],A1[1]-A0[1]), w1=Math.hypot(B1[0]-B0[0],B1[1]-B0[1]);
-    const p=sampleTrap(A0,A1,B0,B1,rnd(),rnd(),w0,w1); px=p[0];py=p[1];pz=p[2];
-  } else if(fi<18){
-    const k=fi-12, t0=k*1.0471975511965976-0.5235987755982988, t1=t0+1.0471975511965976;
-    const A0=[Rv*Math.cos(t0),Rv*Math.sin(t0),-0.5*h2], A1=[Rv*Math.cos(t1),Rv*Math.sin(t1),-0.5*h2];
-    const B0=[Rbot*Math.cos(t0),Rbot*Math.sin(t0),zBot], B1=[Rbot*Math.cos(t1),Rbot*Math.sin(t1),zBot];
-    const w0=Math.hypot(A1[0]-A0[0],A1[1]-A0[1]), w1=Math.hypot(B1[0]-B0[0],B1[1]-B0[1]);
-    const p=sampleTrap(A0,A1,B0,B1,rnd(),rnd(),w0,w1); px=p[0];py=p[1];pz=p[2];
-  } else {
-    const k=(rnd()*6)|0, th0=(30+60*k)*0.017453292519943295, th1=(30+60*(k+1))*0.017453292519943295;
-    const capTop=(fi===6||fi===18)?1:0, aa=capTop?aTop:aBot, zz=capTop?zTop:zBot;
-    const Rr=aa/Math.cos(0.5235987755982988);
-    const uu=Math.sqrt(rnd()), vr=rnd();
-    px=Rr*Math.cos(th0)*(1-uu)+Rr*Math.cos(th1)*(uu*(1-vr));
-    py=Rr*Math.sin(th0)*(1-uu)+Rr*Math.sin(th1)*(uu*(1-vr));
-    pz=zz;
-  }
-  let w=ssum/(S*0.5);
-  const cos0=fr(dcx*nfx+dcy*nfy+dcz*nfz);
-  const rr0=1/nrefr;
-  // 稳定形式：ct = sqrt(1-rr^2*(1-ci^2))，掠射（ci→0）不会溢出成 Inf/NaN
-  const ci0=Math.max(Math.abs(cos0),1e-7);
-  const ct0=Math.sqrt(Math.max(0, 1-rr0*rr0*(1-ci0*ci0)));
-  const sq0=ct0/ci0;
-  const R0=fresnel2(ci0,ct0,rr0);
-  // 入口外反射
-  {
-    const rx=fr(dcx-2*cos0*nfx), ry=fr(dcy-2*cos0*nfy), rz=fr(dcz-2*cos0*nfz);
-    exD[0]=fr(bxx*rx+byx*ry+sax*rz); exD[1]=fr(bxy*rx+byy*ry+say*rz); exD[2]=fr(bxz*rx+byz*ry+saz*rz);
-    exW[0]=fr(w*R0);
-  }
-  let fdx=rr0*dcx-(rr0-sq0)*cos0*nfx;
-  let fdy=rr0*dcy-(rr0-sq0)*cos0*nfy;
-  let fdz=rr0*dcz-(rr0-sq0)*cos0*nfz;
-  { const dl=Math.hypot(fdx,fdy,fdz)||1; fdx/=dl;fdy/=dl;fdz/=dl; }
-  w*=1-R0;
-  let slot=1;
-  for(let b=0;b<hits && slot<K;b++){
-    if(w<wmin) break;
-    let best=1e30, bi=-1;
-    for(let i=0;i<faceCount;i++){
-      const nx=planes[i*4], ny=planes[i*4+1], nz=planes[i*4+2];
-      const den=fdx*nx+fdy*ny+fdz*nz;
-      if(den<=1e-7) continue;
-      const t=(planes[i*4+3]-(px*nx+py*ny+pz*nz))/den;
-      if(t>1e-5 && t<best){ best=t; bi=i; }
-    }
-    if(bi<0) break;
-    px+=fdx*best; py+=fdy*best; pz+=fdz*best;
-    const nx=planes[bi*4], ny=planes[bi*4+1], nz=planes[bi*4+2];
-    const cb=fdx*nx+fdy*ny+fdz*nz;
-    if(cb<=0) break;
-    const rr1=nrefr;
-    const ci1=Math.max(cb,1e-7);
-    const ct2=1-rr1*rr1*(1-ci1*ci1);
-    if(ct2<=0){                       // 全反射
-      fdx-=2*cb*nx; fdy-=2*cb*ny; fdz-=2*cb*nz;
-      const dl=Math.hypot(fdx,fdy,fdz)||1; fdx/=dl;fdy/=dl;fdz/=dl;
-      continue;
-    }
-    const ct1=Math.sqrt(ct2);
-    const sb=ct1/ci1;
-    const R1=fresnel2(ci1,ct1,rr1);
-    const ox=rr1*fdx-(rr1-sb)*cb*nx, oy=rr1*fdy-(rr1-sb)*cb*ny, oz=rr1*fdz-(rr1-sb)*cb*nz;
-    const ol=Math.hypot(ox,oy,oz)||1;
-    exD[slot*3]=bxx*(ox/ol)+byx*(oy/ol)+sax*(oz/ol);
-    exD[slot*3+1]=bxy*(ox/ol)+byy*(oy/ol)+say*(oz/ol);
-    exD[slot*3+2]=bxz*(ox/ol)+byz*(oy/ol)+saz*(oz/ol);
-    exW[slot]=w*(1-R1);
-    slot++;
-    fdx-=2*cb*nx; fdy-=2*cb*ny; fdz-=2*cb*nz;
-    const dl=Math.hypot(fdx,fdy,fdz)||1; fdx/=dl;fdy/=dl;fdz/=dl;
-    w*=R1;
-  }
+// 薄包装：保留原来的调用签名，逻辑全在共享内核里
+function traceCrystal(dirx, diry, dirz, nrefr, outN){
+  const n = kTraceCrystal(dirx, diry, dirz, nrefr,
+    S, A, h2, zTop, zBot, aTop, aBot, faceCount, hits, K, wmin,
+    zenMode, zenMean, zenStd, rollMode, rollMean, rollStd);
   if(F32){
-    for(let k=0;k<slot;k++){
+    for(let k=0;k<n;k++){
       exD[k*3]=Math.fround(exD[k*3]); exD[k*3+1]=Math.fround(exD[k*3+1]); exD[k*3+2]=Math.fround(exD[k*3+2]);
       exW[k]=Math.fround(exW[k]);
     }
   }
-  outN[0]=slot;
-  return slot;
+  outN[0]=n;
+  return n;
 }
 
 // ---- 放置求解器（C++ divergent_core 的移植） ----
@@ -882,11 +967,25 @@ const $ = id => document.getElementById(id);
 
 // ---- 共享内核源 → 两侧代码（单一源 + 转译）----
 // 方言：@f = float 标注；func 关键字在 GLSL 侧变 float；只允许标量与 return。
-function kernelToJS(src){ return src.replace(/@f /g, ''); }
+function kernelToJS(src){
+  const MATH = 'const sqrt=Math.sqrt,abs=Math.abs,min=Math.min,max=Math.max,cos=Math.cos,sin=Math.sin,'
+             + 'acos=Math.acos,log=Math.log,floor=Math.floor,float=(x)=>x;\n';
+  return MATH + src
+    .replace(/@fv /g, 'let ')
+    .replace(/@iv /g, 'let ')
+    .replace(/@f /g, '')
+    .replace(/@i /g, '')
+    .replace(/\bproc\b/g, 'function')
+    .replace(/\bfunc\b/g, 'function');
+}
 function kernelToGLSL(src){
   return src
     .replace(/@f /g, 'float ')
     .replace(/\bconst\b/g, 'float')
+    .replace(/@fv /g, 'float ')
+    .replace(/@iv /g, 'int ')
+    .replace(/@i /g, 'int ')
+    .replace(/\bproc\b/g, 'void')
     .replace(/\bfunc(?:tion)?\b/g, 'float');
 }
 const KERNEL_SRC = (()=>{ const el=document.getElementById('kernShared'); return el ? el.textContent : ''; })();
@@ -2931,6 +3030,25 @@ vec3 sampleTrap(vec3 A0,vec3 A1,vec3 B0,vec3 B1,float r1,float r2){
   vec3 E0=mix(A0,B0,ss), E1=mix(A1,B1,ss);
   return mix(E0,E1,r2);
 }
+` + `
+float kProj[20];
+float trapX = 0.0, trapY = 0.0, trapZ = 0.0;
+uint kSt;
+float fr(float x){ return x; }
+float rnd(){ return float(pcgNext(kSt)>>8)*(1.0/16777216.0); }
+float planeX(int i){ return uPlane[i].x; }
+float planeY(int i){ return uPlane[i].y; }
+float planeZ(int i){ return uPlane[i].z; }
+float planeD(int i){ return uPlane[i].w; }
+float areaOf(int i){ return uArea[i]; }
+void projSet(int i, float v){ kProj[i] = v; }
+float projGet(int i){ return kProj[i]; }
+void emit(int s, float x, float y, float z, float w){
+  vec4 e = vec4(x, y, z, w);
+  if(s == 0) v0 = e; else if(s == 1) v1 = e; else if(s == 2) v2 = e; else if(s == 3) v3 = e;
+  else if(s == 4) v4 = e; else if(s == 5) v5 = e; else if(s == 6) v6 = e; else if(s == 7) v7 = e;
+  else if(s == 8) v8 = e; else if(s == 9) v9 = e; else v10 = e;
+}
 ` + KERNEL_GLSL + S0_HASH + `
 void main(){
   uint ray=uint(gl_VertexID)+uRayBase;
@@ -2939,128 +3057,21 @@ void main(){
   int band=0; for(int i=0;i<9;i++){ if(uuB<=uCdf[i]){ band=i; break; } }
   float nrefr=uBandN[band];
   vec3 s0 = sampleS0(uSeed, ray);
-  float zen, az, roll;
-  if(uRollMode==1){
-    float u1=1e-7;
-    for(int i=0;i<6;i++){ u1=rnd(st); if(u1>1e-7) break; }
-    float u2=rnd(st);
-    roll=uRollMean + uRollStd*sqrt(-2.0*log(max(u1,1e-7)))*cos(6.283185307179586*u2);
-  } else {
-    roll=6.283185307179586*rnd(st);
-  }
-  if(uZenMode==0){ zen=acos(clamp(2.0*rnd(st)-1.0,-1.0,1.0)); az=6.283185307179586*rnd(st); }
-  else if(uZenMode==1){ zen=uZenMean; az=6.283185307179586*rnd(st); }
-  else {
-    // 高斯天顶：折叠高斯提议 + sinθ 接受（与 CPU 一致，无 LUT 分辨率限制）
-    float L=1.5707963267948966-uZenMean;
-    float sg=max(uZenStd,1e-6);
-    float thMax=min(1.5707963267948966, uZenMean+3.0*sg);
-    float sinMax=max(1e-6, sin(thMax));
-    float th=uZenMean;
-    for(int i=0;i<64;i++){
-      float u1=max(rnd(st),1e-7), u2=rnd(st);
-      float g=sqrt(-2.0*log(u1))*cos(6.283185307179586*u2);
-      float lat=L+sg*g;
-      th=1.5707963267948966-lat;
-      th=mod(th,6.283185307179586); if(th<0.0) th+=6.283185307179586; if(th>3.141592653589793) th=6.283185307179586-th;
-      if(rnd(st)*sinMax <= sin(th)) break;
-    }
-    zen=th;
-    az=6.283185307179586*rnd(st);
-  }
-  zen=clamp(zen,0.0,3.14159265358979);
-  // 与 CPU / Lumice 相同的欧拉合成：R = Rz(az-π)·Ry(-θ)·Rz(roll)
-  float ca=cos(az-3.141592653589793), cn=sin(az-3.141592653589793);
-  float czen=cos(zen), szen=sin(zen);   // 注意：不能叫 st，main() 里已有 uint st
-  float cr=cos(roll), sr=sin(roll);
-  vec3 bx=vec3( ca*czen*cr - cn*sr,  cn*czen*cr + ca*sr,  szen*cr);
-  vec3 by=vec3(-ca*czen*sr - cn*cr, -cn*czen*sr + ca*cr, -szen*sr);
-  vec3 axis=vec3(-ca*szen, -cn*szen, czen);
-  mat3 R=mat3(bx,by,axis);
-  vec3 dc=transpose(R)*s0;
-  float proj[20]; float ssum=0.0;
-  for(int i=0;i<uFaceCount;i++){ proj[i]=max(-dot(dc,uPlane[i].xyz),0.0)*uArea[i]; ssum+=proj[i]; }
-  if(ssum<=1e-12){ v0=v1=v2=v3=v4=v5=v6=v7=v8=v9=v10=vec4(0.0); return; }
-  float pick=rnd(st)*ssum; int fi=uFaceCount-1;
-  for(int i=0;i<uFaceCount;i++){ pick-=proj[i]; if(pick<=0.0){ fi=i; break; } }
-  vec3 nf=uPlane[fi].xyz;
-  vec3 p;
-  float Rv=uA/cos(0.5235987755982988), Rtop=uATop/cos(0.5235987755982988), Rbot=uABot/cos(0.5235987755982988);
-  if(fi<6){
-    float t=float(fi)*1.0471975511965976;
-    vec3 e=vec3(-sin(t),cos(t),0.0);
-    p=vec3(cos(t),sin(t),0.0)*uA + e*((2.0*rnd(st)-1.0)*(uA*0.5773502691896258));
-    p.z=uH2*(rnd(st)-0.5);
-  } else if(fi<12){
-    int k=fi-6; float t0=float(k)*1.0471975511965976-0.5235987755982988; float t1=t0+1.0471975511965976;
-    p=sampleTrap(vec3(Rv*cos(t0),Rv*sin(t0),0.5*uH2), vec3(Rv*cos(t1),Rv*sin(t1),0.5*uH2),
-                 vec3(Rtop*cos(t0),Rtop*sin(t0),uZTop), vec3(Rtop*cos(t1),Rtop*sin(t1),uZTop), rnd(st), rnd(st));
-  } else if(fi<18){
-    int k=fi-12; float t0=float(k)*1.0471975511965976-0.5235987755982988; float t1=t0+1.0471975511965976;
-    p=sampleTrap(vec3(Rv*cos(t0),Rv*sin(t0),-0.5*uH2), vec3(Rv*cos(t1),Rv*sin(t1),-0.5*uH2),
-                 vec3(Rbot*cos(t0),Rbot*sin(t0),uZBot), vec3(Rbot*cos(t1),Rbot*sin(t1),uZBot), rnd(st), rnd(st));
-  } else {
-    int k=int(rnd(st)*6.0); float th0=radians(30.0+60.0*float(k)); float th1=radians(30.0+60.0*float(k+1));
-    int capTop=(fi==6||fi==18)?1:0;
-    float aa=capTop==1?uATop:uABot; float zz=capTop==1?uZTop:uZBot;
-    float Rr=aa/cos(0.5235987755982988);
-    vec3 vv0=vec3(Rr*cos(th0),Rr*sin(th0),0.0), vv1=vec3(Rr*cos(th1),Rr*sin(th1),0.0);
-    float uu=sqrt(rnd(st)), vr=rnd(st);
-    vec3 q=vv0*(1.0-uu)+vv1*(uu*(1.0-vr));
-    p=vec3(q.xy,zz);
-  }
-  float w=ssum/(uS*0.5);
-  float cos0=dot(dc,nf);
-  float rr0=1.0/nrefr;
-  float ci0=max(abs(cos0),1e-7);
-  float ct0=sqrt(max(0.0, 1.0-rr0*rr0*(1.0-ci0*ci0)));
-  float sq0=ct0/ci0;
-  float R0=fresnel2(ci0,ct0,rr0);
-  vec3 refl0=dc-2.0*cos0*nf;
-  v0=vec4(normalize(R*refl0), w*R0);
-  vec3 dir=normalize(rr0*dc-(rr0-sq0)*cos0*nf);
-  w*=1.0-R0;
-  int slot=1;
-  for(int b=0;b<uHits && slot<uK;b++){
-    if(w<uWMin) break;
-    float best=1e30; int bi=-1;
-    for(int i=0;i<uFaceCount;i++){
-      float den=dot(dir,uPlane[i].xyz);
-      if(den<=1e-7) continue;
-      float t=(uPlane[i].w-dot(p,uPlane[i].xyz))/den;
-      if(t>1e-5 && t<best){ best=t; bi=i; }
-    }
-    if(bi<0) break;
-    p+=dir*best;
-    vec3 nb=uPlane[bi].xyz;
-    float cb=dot(dir,nb);
-    if(cb<=0.0) break;
-    float rr1=nrefr;
-    float ci1=max(cb,1e-7);
-    float ct2=1.0-rr1*rr1*(1.0-ci1*ci1);
-    if(ct2<=0.0){ dir=normalize(dir-2.0*cb*nb); continue; }
-    float ct1=sqrt(ct2);
-    float sb=ct1/ci1;
-    float R1=fresnel2(ci1,ct1,rr1);
-    vec3 dout=normalize(rr1*dir-(rr1-sb)*cb*nb);
-    vec4 e=vec4(normalize(R*dout), w*(1.0-R1));
-    if(slot==1) v1=e; else if(slot==2) v2=e; else if(slot==3) v3=e; else if(slot==4) v4=e;
-    else if(slot==5) v5=e; else if(slot==6) v6=e; else if(slot==7) v7=e; else if(slot==8) v8=e;
-    else if(slot==9) v9=e; else v10=e;
-    slot++;
-    dir=normalize(dir-2.0*cb*nb);
-    w*=R1;
-  }
-  if(slot<2) v1=vec4(0.0);
-  if(slot<3) v2=vec4(0.0);
-  if(slot<4) v3=vec4(0.0);
-  if(slot<5) v4=vec4(0.0);
-  if(slot<6) v5=vec4(0.0);
-  if(slot<7) v6=vec4(0.0);
-  if(slot<8) v7=vec4(0.0);
-  if(slot<9) v8=vec4(0.0);
-  if(slot<10) v9=vec4(0.0);
-  if(slot<11) v10=vec4(0.0);
+  kSt = hash32(uSeed + ray*0x9e3779b9u);
+  int nOut = int(kTraceCrystal(s0.x, s0.y, s0.z, nrefr,
+    uS, uA, uH2, uZTop, uZBot, uATop, uABot, uFaceCount, uHits, uK, uWMin,
+    uZenMode, uZenMean, uZenStd, uRollMode, uRollMean, uRollStd));
+  if(nOut < 1) v0 = vec4(0.0);
+  if(nOut < 2) v1 = vec4(0.0);
+  if(nOut < 3) v2 = vec4(0.0);
+  if(nOut < 4) v3 = vec4(0.0);
+  if(nOut < 5) v4 = vec4(0.0);
+  if(nOut < 6) v5 = vec4(0.0);
+  if(nOut < 7) v6 = vec4(0.0);
+  if(nOut < 8) v7 = vec4(0.0);
+  if(nOut < 9) v8 = vec4(0.0);
+  if(nOut < 10) v9 = vec4(0.0);
+  if(nOut < 11) v10 = vec4(0.0);
 }`;
 
 const GPU_SPLAT_VS = `#version 300 es
