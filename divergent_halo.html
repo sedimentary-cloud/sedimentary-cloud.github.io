@@ -1074,9 +1074,12 @@ function sceneCity(){
   return {
     sources: src,
     sel: 0,
-    // 一层全是 plate、取向展宽 0.1°（zenStd）
-    crystals: [Object.assign({id:2, name:'片状 plate', weight:1}, ORIENT_PRESETS.plate,
-      { zenMean:0, zenStd:0.1, zenMode:2, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null })],
+    // 一层 plate（天顶角展宽 0.1°）+ 权重 0.5 的随机取向
+    crystals: [
+      Object.assign({id:2, name:'片状 plate', weight:1}, ORIENT_PRESETS.plate,
+        { zenMean:0, zenStd:0.1, zenMode:2, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null }),
+      Object.assign({id:3, name:'随机取向', weight:0.5}, ORIENT_PRESETS.random),
+    ],
     selCrystal: 0,
     // 冰晶层：8km × 8km、厚 500m、离地 7300m（7050~7550）
     layer: { x0:-4000, x1:4000, y0:-4000, y1:4000, z0:4500, z1:4800, ext:0 },
@@ -1089,7 +1092,7 @@ function sceneCity(){
     // 视场：这类「天顶方向的压缩光图」只占天顶附近 ±17°，180° 鱼眼会把 90% 的像素浪费在空天上，
     // 同样的光线数下噪声会高一个数量级。50° 等距鱼眼刚好把它铺满。
     cam: { alt:90, az:0, fov:50, lens:1, res:512, x:0, y:0, z:0 },
-    render: { rays: 1e8, seed: 12345, mode:'gpu', mwin:0, frameRays: 32768 }, bouncesMin: 0,
+    render: { rays: 2e9, seed: 12345, mode:'gpu', mwin:0, frameRays: 32768 }, bouncesMin: 0,
   };
 }
 
