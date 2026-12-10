@@ -341,15 +341,16 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN){
     az = TAU*rnd(); roll = sampleRoll();
   }
   if(zen<0) zen=0; else if(zen>Math.PI) zen=Math.PI;
-  const sax=Math.sin(zen)*Math.cos(az), say=Math.sin(zen)*Math.sin(az), saz=Math.cos(zen);
-  let ux,uy,uz;
-  if(Math.abs(saz)<0.9){ ux=0;uy=0;uz=1; } else { ux=1;uy=0;uz=0; }
-  let cxx=uy*saz-uz*say, cxy=uz*sax-ux*saz, cxz=ux*say-uy*sax;
-  const cl=Math.hypot(cxx,cxy,cxz)||1; cxx/=cl;cxy/=cl;cxz/=cl;
-  const cyx=say*cxz-saz*cxy, cyy=saz*cxx-sax*cxz, cyz=sax*cxy-say*cxx;
+  // 取向基与 Lumice 一致（src/core/sample_transform.cpp:PoseEulerFactors）：
+  //   R = Rz(az-π) · Ry(lat-π/2) · Rz(roll)，内到外依次 roll → 纬度 → 方位。
+  // 旧实现用 cross(u,axis) 造参考基，并按 |cosθ|<0.9 选 u：c 轴接近竖直时参考方位被钉在
+  // 世界固定方向（θ≈26° 处还会跳变），roll 锁定的 Lowitz 因此出现左右不对称。
+  const ca=Math.cos(az-Math.PI), cn=Math.sin(az-Math.PI);
+  const ct=Math.cos(zen), st=Math.sin(zen);
   const crr=Math.cos(roll), srr=Math.sin(roll);
-  const bxx=cxx*crr+cyx*srr, bxy=cxy*crr+cyy*srr, bxz=cxz*crr+cyz*srr;
-  const byx=cyx*crr-cxx*srr, byy=cyy*crr-cxy*srr, byz=cyz*crr-cxz*srr;
+  const bxx= ca*ct*crr - cn*srr, bxy= cn*ct*crr + ca*srr, bxz= st*crr;   // 基向量 x
+  const byx=-ca*ct*srr - cn*crr, byy=-cn*ct*srr + ca*crr, byz=-st*srr;   // 基向量 y
+  const sax=-ca*st,              say=-cn*st,              saz=ct;         // c 轴
   const dcx=bxx*dirx+bxy*diry+bxz*dirz;
   const dcy=byx*dirx+byy*diry+byz*dirz;
   const dcz=sax*dirx+say*diry+saz*dirz;
@@ -2468,12 +2469,13 @@ void main(){
     az=6.283185307179586*rnd(st);
   }
   zen=clamp(zen,0.0,3.14159265358979);
-  vec3 axis=vec3(sin(zen)*cos(az), sin(zen)*sin(az), cos(zen));
-  vec3 upv=abs(axis.z)<0.9?vec3(0.0,0.0,1.0):vec3(1.0,0.0,0.0);
-  vec3 cx=normalize(cross(upv,axis));
-  vec3 cy=cross(axis,cx);
+  // 与 CPU / Lumice 相同的欧拉合成：R = Rz(az-π)·Ry(-θ)·Rz(roll)
+  float ca=cos(az-3.141592653589793), cn=sin(az-3.141592653589793);
+  float czen=cos(zen), szen=sin(zen);   // 注意：不能叫 st，main() 里已有 uint st
   float cr=cos(roll), sr=sin(roll);
-  vec3 bx=cx*cr+cy*sr, by=cy*cr-cx*sr;
+  vec3 bx=vec3( ca*czen*cr - cn*sr,  cn*czen*cr + ca*sr,  szen*cr);
+  vec3 by=vec3(-ca*czen*sr - cn*cr, -cn*czen*sr + ca*cr, -szen*sr);
+  vec3 axis=vec3(-ca*szen, -cn*szen, czen);
   mat3 R=mat3(bx,by,axis);
   vec3 dc=transpose(R)*s0;
   float proj[20]; float ssum=0.0;
