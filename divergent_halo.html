@@ -3917,6 +3917,7 @@ function groundContext(g){
   };
   ctx.wsrc=ctx.srcList.map(s=>specCum(sourceWeights(s)));
   ctx.cosHalf=ctx.srcList.map(s=>Math.cos(Math.min((s.half===undefined?180:s.half),90)*DEG));
+  ctx.axs=ctx.srcList.map(sourceAxis);   // 光锥轴向（以前地面表只用半角、不看方向，上射灯会漏到地面上）
   let powEmit=0, powDown=0;
   for(const s of ctx.srcList){
     const half=(s.half===undefined?180:s.half), I=(s.intensity||1);
@@ -3942,14 +3943,15 @@ function groundContext(g){
 
 // 水平面照度 E(x,y)：世界坐标
 function groundIrradiance(ctx){
-  const {srcList,cosHalf,ext}=ctx;
+  const {srcList,cosHalf,ext,axs}=ctx;
   return (x,y)=>{
     let e=0;
     for(let k=0;k<srcList.length;k++){
       const s=srcList[k];
       const dx=s.x-x, dy=s.y-y, dz=(s.z===undefined?15:s.z);
       const d2=dx*dx+dy*dy+dz*dz, d=Math.sqrt(d2)||1, cz=dz/d;
-      if(cz<cosHalf[k]) continue;
+      const al=axs[k], dotA=(-dx)*al[0]+(-dy)*al[1]+(-dz)*al[2];
+      if(dotA<cosHalf[k]) continue;                 // 必须落在光锥里（上射灯照不到地面）
       e += (s.intensity||1)*cz/d2*Math.exp(-ext*d);
     }
     return e;
@@ -4040,7 +4042,7 @@ function groundLeaves(ctx){
 
 // 采样表：CDF、格中心/半宽、辐亮度、逐格混合光谱与统计量
 function groundTables(ctx, leaves){
-  const {alb,ex,ey,ez,X0,X1,Y0,Y1,srcList,cosHalf,wsrc,powEmit,powDown,prob,depth,R}=ctx;
+  const {alb,ex,ey,ez,X0,X1,Y0,Y1,srcList,cosHalf,wsrc,powEmit,powDown,prob,depth,R,axs}=ctx;
   const ext=ctx.ext;
   const N=leaves.length;
   const cdf=new Float32Array(N+1), lx=new Float32Array(N), ly=new Float32Array(N);
@@ -4058,7 +4060,8 @@ function groundTables(ctx, leaves){
       const s=srcList[k];
       const dx=s.x-L.cx, dy=s.y-L.cy, dz=(s.z===undefined?15:s.z);
       const d2=dx*dx+dy*dy+dz*dz, d=Math.sqrt(d2)||1, cz=dz/d;
-      if(cz<cosHalf[k]) continue;
+      const al=axs[k], dotA=(-dx)*al[0]+(-dy)*al[1]+(-dz)*al[2];
+      if(dotA<cosHalf[k]) continue;
       const w=(s.intensity||1)*cz/d2*Math.exp(-ext*d), wk=wsrc[k];
       for(let b=0;b<9;b++) sp[b]+=w*(b?wk[b]-wk[b-1]:wk[0]);
     }
