@@ -1,0 +1,6 @@
+# 站点会被 GitHub Pages 原样发布，统一用 LF
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.f32 binary

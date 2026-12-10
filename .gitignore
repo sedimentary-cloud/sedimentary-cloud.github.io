@@ -1,0 +1,16 @@
+# Chrome 调试用 profile（CDP 自动化产物，不属于项目内容）
+.cdp-profile/
+
+# 测试产物：截图 / dump / 日志
+out/
+*.log
+
+# 临时导入目录
+.import-tmp/
+
+# 依赖（当前项目无依赖，预留）
+node_modules/
+
+# 编辑器/系统杂项
+.DS_Store
+Thumbs.db
