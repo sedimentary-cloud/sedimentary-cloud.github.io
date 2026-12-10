@@ -2268,6 +2268,9 @@ function renderRenderEditor(){
   }
   // 调试：让 CPU 用 float32 跑内核与解三角，复现 GPU 的数值行为
   checkRow(box, 'CPU 用 f32 模拟（对齐 GPU）', state.render.f32===true, v=>{ state.render.f32=v; });
+  selectRow(box, '诊断探针（GPU）', [['0','关'],['1','命中/权重'],['2','f/w 拆分'],
+    ['3','|J| 与钳位'],['4','根序号计数']], String(state.gpuProbe||0), v=>{ state.gpuProbe=+v; });
+  checkRow(box, 'CPU 分支计数（根序号）', state.wfcount===true, v=>{ state.wfcount=v; });
   if(DEV.compact){
     const hint2=document.createElement('div'); hint2.className='hint';
     hint2.textContent='检测到竖屏/小屏，已切换紧凑布局并把光线预算降到 2M。';
@@ -2830,7 +2833,7 @@ layout(location=0) in vec4 aExit;
 out vec3 vColor;
 out float vIsG;   // 诊断：该顶点是否走的地面分支
 out float vF, vW;  // 诊断：几何权重 f 与 trace 出口权重 w
-out float vJabs, vClamp, vWf, vRow;   // 诊断：|J|、jeps 钳位、wfac、图像行坐标
+out float vJabs, vClamp, vWf, vRow, vRoot;   // 诊断：|J|、jeps 钳位、wfac、行坐标、根序号
 uint hash32(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
 vec3 sampleS0(uint seed, uint ray){
   uint h1 = hash32(seed ^ (ray*0x9e3779b9u));
@@ -3051,6 +3054,7 @@ void main(){
   vClamp=(abs(J) <= uJeps*length(vec3(Dx,Dy,Dz)))?1.0:0.0;
   vWf=(wfac>0.0)?1.0:0.0;
   vRow=ndc.y;
+  vRoot=float(uRoot);
   vColor=uBandColor[band]*tint*inten*cosw*f*w;
 }`;
 
@@ -3066,6 +3070,7 @@ in float vF;
 in float vW;
 in float vJabs;
 in float vRow;
+in float vRoot;
 in float vClamp;
 in float vWf;
 uniform int uProbe;      // 1 = 计数+总量, 2 = 拆分 f 与 w, 3 = |J| / clamp / wfac
@@ -3076,7 +3081,7 @@ void main(){
   if(uProbe==3){ float L=1.0-vIsG; o=vec4(vClamp*L, vJabs*L, vWf*L, L); return; }
   if(uProbe==4){
     // 按根序号计数（uRoot 0/1），并同时给出 wfac 占比
-    float r0 = (uRoot==0) ? 1.0 : 0.0;
+    float r0 = (vRoot < 0.5) ? 1.0 : 0.0;
     o=vec4(r0, 1.0-r0, vWf, 1.0);
     return;
   }
