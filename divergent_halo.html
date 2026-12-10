@@ -1747,6 +1747,9 @@ function rebuildSceneGeometry(){
   view.tri(C(0,0,0),C(1,0,0),C(1,1,0),bf); view.tri(C(0,0,0),C(1,1,0),C(0,1,0),bf);
   view.tri(C(0,0,1),C(1,1,1),C(1,0,1),bf); view.tri(C(0,0,1),C(0,1,1),C(1,1,1),bf);
   // 光源
+  // 城市级预设会有几千个光源：每个光源的「虚线 + 地面圆盘(28 边形)」是 O(光源数 × 60) 个顶点，
+  // 全画出来光重建一次 3D 场景就要几十万顶点。超过 400 个时只画点，选中项仍画完整光锥。
+  const SIMPLE = state.sources.length > 400;
   for(let i=0;i<state.sources.length;i++){
     const s=state.sources[i];
     const p=[s.x,s.y,s.z];
@@ -1756,6 +1759,7 @@ function rebuildSceneGeometry(){
     const half=Math.min(s.half,180)*DEG;
     if(i===state.sel || state.sources.length<=3) view.cone(p, ax, half, Math.max(10, Math.min(R*0.5, 80)), col);
     view.point(p, [col[0],col[1],col[2],1]);
+    if(SIMPLE && i!==state.sel) continue;
     view.dashed(p, [p[0],p[1],0], [col[0],col[1],col[2],0.55], R*0.02);
     view.dashed(EYE, p, [col[0],col[1],col[2],0.40], R*0.02);
     // 地面投影：水平面上的实心圆盘 + 圆环
