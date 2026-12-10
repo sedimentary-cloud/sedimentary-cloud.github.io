@@ -24,6 +24,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 canvas#view3d,canvas#viewimg,canvas#viewgpu{width:100%;height:100%;object-fit:contain;display:block;outline:none}
 canvas#view3d,canvas#viewimg,canvas#viewgpu{touch-action:none;-webkit-user-select:none;user-select:none}
 canvas#viewimg,canvas#viewgpu{cursor:grab}
+body:not(.rendering) canvas#viewimg,body:not(.rendering) canvas#viewgpu{cursor:default}
 canvas#viewimg:active,canvas#viewgpu:active{cursor:grabbing}
 canvas#viewimg{display:none;image-rendering:auto}
 canvas#viewgpu{display:none}
@@ -1998,6 +1999,8 @@ function sceneSig(){
     l:state.layer, cam:state.cam, rays:state.render.rays, bounces:state.bounces, g:state.ground});
 }
 function setRenderBtn(on){
+  // 按钮状态同时也是「是否可拖动画面」的唯一开关
+  document.body.classList.toggle('rendering', !!on);
   if(!renderBtn) return;
   renderBtn.dataset.on=on?'1':'0';
   renderBtn.textContent=on?'停止渲染':'开始渲染';
@@ -2319,6 +2322,7 @@ function restartLookRender(){
 function bindLookDrag(cv){
   if(!cv) return;
   cv.addEventListener('pointerdown', e=>{
+    if(!rendering) return;                      // 只有正在渲染时，拖画面才转视角
     if(e.pointerType==='mouse' && e.button!==0) return;
     lookDrag={id:e.pointerId, x:e.clientX, y:e.clientY, moved:false};
     state.lookDragging=true;
@@ -2329,7 +2333,7 @@ function bindLookDrag(cv){
     if(!lookDrag || e.pointerId!==lookDrag.id) return;
     const moved=lookDrag.moved; lookDrag=null; state.lookDragging=false;
     if(lookTimer){ clearTimeout(lookTimer); lookTimer=0; }
-    if(moved){ renderCamEditor(); setRenderBtn(true); startRender(); }
+    if(moved && rendering){ renderCamEditor(); setRenderBtn(true); startRender(); }
   });
   cv.addEventListener('pointercancel', ()=>{ lookDrag=null; state.lookDragging=false; if(lookTimer){ clearTimeout(lookTimer); lookTimer=0; } });
   cv.addEventListener('pointermove', e=>{
@@ -2340,11 +2344,12 @@ function bindLookDrag(cv){
     const c=state.cam;
     c.az  = Math.max(-180, Math.min(180, (+c.az||0)  + dx*LOOK_DRAG_DEG_PER_PX));   // 拖右→方位角增大
     c.alt = Math.max(-20,  Math.min(90,  (+c.alt||0) + dy*LOOK_DRAG_DEG_PER_PX));
-    if(!lookTimer) lookTimer=setTimeout(()=>{ lookTimer=0; restartLookRender(); }, LOOK_DRAG_RESTART_MS);
+    if(!lookTimer) lookTimer=setTimeout(()=>{ lookTimer=0; if(rendering) restartLookRender(); }, LOOK_DRAG_RESTART_MS);
   });
 }
 function startRender(){
   rendering=true;
+  setRenderBtn(true);          // 同时更新按钮文案与 body 的 .rendering 类（光标/拖拽开关）
   const mode = (state.render.mode==='gpu' && DEV.gpu) ? 'gpu' : 'cpu';
   if(mode==='gpu'){
     switchTab(true);
@@ -3668,6 +3673,7 @@ if(qs.get('dragtest')==='1'){
     startRender=function(){ window.__s=(window.__s||0)+1; };
     const cv=document.getElementById('viewimg');
     const ev=(t,x,y)=>cv.dispatchEvent(new PointerEvent(t,{pointerId:9,pointerType:'mouse',button:0,buttons:1,clientX:x,clientY:y,bubbles:true,cancelable:true}));
+    rendering=true;                       // 拖动只在渲染中生效
     const az0=state.cam.az, alt0=state.cam.alt;
     ev('pointerdown',100,100);
     ev('pointermove',140,110);
