@@ -2300,7 +2300,7 @@ function renderRenderEditor(){
   // 调试：让 CPU 用 float32 跑内核与解三角，复现 GPU 的数值行为
   checkRow(box, 'CPU 用 f32 模拟（对齐 GPU）', state.render.f32===true, v=>{ state.render.f32=v; });
   selectRow(box, '诊断探针（GPU）', [['0','关'],['1','命中/权重'],['2','f/w 拆分'],
-    ['3','|J| 与钳位'],['4','根序号计数'],['5','左半区按槽号'],['6','右半区按槽号']], String(state.gpuProbe||0), v=>{ state.gpuProbe=+v; });
+    ['3','|J| 与钳位'],['4','根序号计数'],['5','左半区按槽号'],['6','右半区按槽号'],['8','坏仰角带分槽']], String(state.gpuProbe||0), v=>{ state.gpuProbe=+v; });
   selectRow(box, 'CPU 像素取整', [['0','floor（当前）'],['1','floor(x-0.5)'],['2','GPU 光栅化']],
     String(state.render.pxconv|0), v=>{ state.render.pxconv=+v; });
   checkRow(box, 'CPU 分支计数（根序号）', state.wfcount===true, v=>{ state.wfcount=v; });
@@ -2888,7 +2888,7 @@ layout(location=0) in vec4 aExit;
 out vec3 vColor;
 out float vIsG;   // 诊断：该顶点是否走的地面分支
 out float vF, vW;  // 诊断：几何权重 f 与 trace 出口权重 w
-out float vJabs, vClamp, vWf, vRow, vRoot, vCol, vSlot;   // 诊断用
+out float vJabs, vClamp, vWf, vRow, vRoot, vCol, vSlot, vEl;   // 诊断用
 uint hash32(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
 vec3 sampleS0(uint seed, uint ray){
   uint h1 = hash32(seed ^ (ray*0x9e3779b9u));
@@ -3119,6 +3119,7 @@ void main(){
   vRow=ndc.y;
   vRoot=float(uRoot);
   vCol=ndc.x;
+  vEl=asin(clamp(outd.z,-1.0,1.0));
   vSlot=float(gl_VertexID % max(uK,1));
   if(int(vSlot) < uSlotMin){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
   vColor=uBandColor[band]*tint*inten*cosw*f*w;
@@ -3139,12 +3140,19 @@ in float vRow;
 in float vRoot;
 in float vCol;
 in float vSlot;
+in float vEl;
 in float vClamp;
 in float vWf;
 uniform int uProbe;      // 1 = 计数+总量, 2 = 拆分 f 与 w, 3 = |J| / clamp / wfac
 out vec4 o;
 void main(){
   if(uProbe==7){ o=vec4(1.0); return; }
+  if(uProbe==8){
+    // 坏仰角带（el < -74.2°）里：slot0 / slot1 / wfac / 总数
+    float bad = (vEl > -1.2941 && vEl < -1.0) ? 1.0 : 0.0;   // -74.2° ~ -57.3°：物理上不该有光的带
+    o=vec4(bad*(1.0-vSlot), bad*vSlot, bad*vWf, bad);
+    return;
+  }
   if(uProbe==1){ float vs=vColor.r+vColor.g+vColor.b; o=vec4(vIsG, 1.0, vs*vIsG, vs); return; }
   if(uProbe==2){ o=vec4(vF*vIsG, vW*vIsG, vF*(1.0-vIsG), vW*(1.0-vIsG)); return; }
   if(uProbe==3){ float L=1.0-vIsG; o=vec4(vClamp*L, vJabs*L, vWf*L, L); return; }
@@ -3978,6 +3986,12 @@ function gpuFinish(){
     gl.bindFramebuffer(gl.FRAMEBUFFER,probeFbo);
     const pr=new Float32Array(4); gl.readPixels(0,0,1,1,gl.RGBA,gl.FLOAT,pr);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    if(j.probe===8){
+      document.title='PROBE8 rays='+j.traced+' badSlot0='+pr[0].toFixed(0)+' badSlot1='+pr[1].toFixed(0)
+        +' badWfac='+pr[2].toFixed(0)+' badTotal='+pr[3].toFixed(0);
+      state.lastProbe={mode:8,v:Array.from(pr),rays:j.traced};
+      gpuJob=null; return;
+    }
     if(j.probe===5 || j.probe===6){
       document.title='PROBE'+j.probe+' rays='+j.traced
         +' slot0='+pr[0].toFixed(0)+' slot1='+pr[1].toFixed(0)+' slot2+='+pr[2].toFixed(0)+' total='+pr[3].toFixed(0);
