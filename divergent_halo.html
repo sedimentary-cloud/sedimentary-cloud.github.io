@@ -1081,7 +1081,7 @@ function sceneCity(){
     // 冰晶层：8km × 8km、厚 500m、离地 7300m（7050~7550）
     layer: { x0:-4000, x1:4000, y0:-4000, y1:4000, z0:4500, z1:4800, ext:0 },
     // 背景层：5km × 5km 地面照度表（路灯照亮地面 → 向上反射）
-    ground: { on:true, alb:0.9, x0:-5000, x1:5000, y0:-5000, y1:5000, prob:0.5, depth:5,
+    ground: { on:true, alb:0.9, x0:-5000, x1:5000, y0:-5000, y1:5000, prob:0.9, depth:5,
               show3d:true, relErr:false, cap:8192 },
     bounces: 3,
     // 视场：这类「天顶方向的压缩光图」只占天顶附近 ±17°，180° 鱼眼会把 90% 的像素浪费在空天上，
@@ -2267,7 +2267,7 @@ function renderGroundEditor(){
   numberField(box,'地面 X 最大（m）', ()=>(g.x1??500), v=>{ g.x1=v; }, 50);
   numberField(box,'地面 Y 最小（m）', ()=>(g.y0??-500), v=>{ g.y0=v; }, 50);
   numberField(box,'地面 Y 最大（m）', ()=>(g.y1??500), v=>{ g.y1=v; }, 50);
-  slider(box,'光线占比','prob',0.02,0.5,0.01,g,()=>{}, v=>Math.round(100*v)+'%');
+  slider(box,'光线占比','prob',0.02,0.99,0.01,g,()=>{}, v=>Math.round(100*v)+'%');
   slider(box,'四叉树深度','depth',1,7,1,g,()=>{}, v=>'L'+Math.round(+v));
   slider(box,'格点预算','cap',512,8192,512,g,()=>{}, v=>Math.round(+v)+' 格');
   checkRow(box, '误差除掉本格均值', g.relErr!==false,
@@ -3903,7 +3903,7 @@ function groundContext(g){
   const ctx={
     alb:(g.alb===undefined?0.9:g.alb),
     R:Rr,
-    prob:Math.max(0.002,Math.min(0.5,g.prob===undefined?0.15:g.prob)),
+    prob:Math.max(0.002,Math.min(0.99,g.prob===undefined?0.15:g.prob)),
     depth:Math.max(1,Math.min(7,Math.round(g.depth===undefined?4:g.depth))),
     cap:Math.max(64,Math.min(65536,g.cap||4096)),          // 叶子预算（可由前端指定）
     ext:state.layer.ext||0,
