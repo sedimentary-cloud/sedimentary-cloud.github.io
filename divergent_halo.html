@@ -677,7 +677,9 @@ function placePoint(sx,sy,sz,tx,ty,tz,out){
         let dth = Math.PI;
         if(csum > 0) dth = Math.atan2(dx*(clo + xlo*(xhi+xlo)/csum), clo*chi + xlo*xhi);
         if(!(dth > 1e-30)) continue;
-        Dz = ulim*Math.sin(Math.asin(xlo) + u3*dth);
+        // 与 GPU 同构：窗口完整覆盖灯盘时走高度域，避免 ulim*sin(小角度) 的精度放大
+        Dz = whole ? (-P.lamp_h - c + 2*c*u3) : (ulim*Math.sin(Math.asin(xlo) + u3*dth));
+        Dz = Math.max(-P.lamp_h-c, Math.min(-P.lamp_h+c, Dz));
         wfac = 2*dth/(2*c*ev.sinchi*ev.anz);
       }
     }
@@ -2866,7 +2868,7 @@ const GPU_SPLAT_VS = `#version 300 es
 precision highp float;
 precision highp int;
 uniform uint uSeed;
-uniform int uRoot, uK, uLens, uConeOn, uSlotMin, uHist;
+uniform int uRoot, uK, uLens, uConeOn, uSlotMin, uHist, uProbe;
 uniform float uLampD, uLampH, uAz, uExt, uLampR;
 uniform float uJeps;
 uniform float uLensBlur;
@@ -2889,6 +2891,7 @@ out vec3 vColor;
 out float vIsG;   // 诊断：该顶点是否走的地面分支
 out float vF, vW;  // 诊断：几何权重 f 与 trace 出口权重 w
 out float vJabs, vClamp, vWf, vRow, vRoot, vCol, vSlot, vEl;   // 诊断用
+out float vAnz, vDzN, vWfac;                                  // 诊断：面光源采样区间
 uint hash32(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
 vec3 sampleS0(uint seed, uint ray){
   uint h1 = hash32(seed ^ (ray*0x9e3779b9u));
@@ -3001,7 +3004,11 @@ void main(){
       float dth=3.141592653589793;
       if(csum>0.0) dth=atan(dx*(clo+xlo*(xhi+xlo)/csum), clo*chi+xlo*xhi);
       if(!(dth>1e-30)){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-      Dz=ulim*sin(asin(xlo)+u3*dth);
+      // 窗口完整覆盖灯盘时，在高度域均匀采样即可（与"斜率均匀"数学等价）；
+      // 不能写成 ulim*sin(asin(xlo)+u3*dth)：ulim∝1/anz 可达 1e6 m，而角度 ~1e-6 rad，
+      // f32 下 asin/atan 的绝对误差 ~1e-7 rad 会放大成米级偏差，把灯点挪出灯盘。
+      Dz = whole ? (-lampH - c + 2.0*c*u3) : (ulim*sin(asin(xlo)+u3*dth));
+      Dz = clamp(Dz, -lampH-c, -lampH+c);      // 兜底：任何数值漂移都不得离开灯盘
       wfac=2.0*dth/(2.0*c*sinchi*anz);
     }
   }
@@ -3099,9 +3106,12 @@ void main(){
   else { if(cz<uCosMax){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; } r=(rxy/max(cz,1e-6))/uTanMax; }
   vec2 ndc = rxy>1e-7 ? vec2(cx/rxy, cy/rxy)*r : vec2(0.0);
   if(uHist>0){
-    // 仰角直方图：outd.z 的 asin 均分 256 箱
-    float el = asin(clamp(outd.z,-1.0,1.0));
-    float bin = clamp(floor((el/1.5707963267948966*0.5+0.5)*256.0), 0.0, 255.0);
+    // 仰角直方图：outd.z 的 asin 均分 256 箱；uProbe==12 时改分箱「采样灯高度偏差」
+    float v;
+    if(uProbe==12) v = clamp(abs(Dz+lampH)/10.0, 0.0, 1.0);                 // 0..10 m
+    else if(uProbe==13) v = clamp((wfac>0.0?wfac:2.0/max(abs(J),uJeps*length(vec3(Dx,Dy,Dz))))/10.0, 0.0, 1.0);
+    else v = asin(clamp(outd.z,-1.0,1.0))/1.5707963267948966*0.5+0.5;
+    float bin = clamp(floor(v*256.0), 0.0, 255.0);
     gl_Position = vec4(-1.0 + 2.0*(bin+0.5)/256.0, 0.0, 0.0, 1.0);
     gl_PointSize=1.0;
     return;
@@ -3120,6 +3130,9 @@ void main(){
   vRoot=float(uRoot);
   vCol=ndc.x;
   vEl=asin(clamp(outd.z,-1.0,1.0));
+  vAnz=anz;
+  vDzN=abs(Dz+uLampH);                  // 采样灯高度相对真实高度的偏差（理论 ≤ 灯半径）
+  vWfac=wfac;
   vSlot=float(gl_VertexID % max(uK,1));
   if(int(vSlot) < uSlotMin){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
   vColor=uBandColor[band]*tint*inten*cosw*f*w;
@@ -3131,6 +3144,7 @@ out vec4 o;
 void main(){ o=vec4(1.0); }`;
 const GPU_SPLAT_FS = `#version 300 es
 precision highp float;
+precision highp int;
 in vec3 vColor;
 in float vIsG;
 in float vF;
@@ -3143,10 +3157,20 @@ in float vSlot;
 in float vEl;
 in float vClamp;
 in float vWf;
+in float vAnz, vDzN, vWfac;
 uniform int uProbe;      // 1 = 计数+总量, 2 = 拆分 f 与 w, 3 = |J| / clamp / wfac
 out vec4 o;
 void main(){
-  if(uProbe==7){ o=vec4(1.0); return; }
+  if(uProbe==9 || uProbe==10){
+    // 9 = 低仰角带（el ∈ [-74.2°,-60°]）；10 = 主瓣对照带（[-80°,-76°]）
+    float band = (uProbe==9) ? ((vEl > -1.2941 && vEl < -1.0472) ? 1.0 : 0.0)
+                             : ((vEl > -1.3963 && vEl < -1.3265) ? 1.0 : 0.0);
+    float dev = vDzN;                                  // |采样灯高度 − 真实高度|
+    // 全部用计数，避免个别极端值主导：总点数 / dev>0.3 / dev>3 / anz<1e-3
+    o=vec4(band, band*(dev>0.3?1.0:0.0), band*(dev>3.0?1.0:0.0), band*(vAnz<1e-3?1.0:0.0));
+    return;
+  }
+  if(uProbe==7 || uProbe==12 || uProbe==13){ o=vec4(1.0); return; }
   if(uProbe==8){
     // 坏仰角带（el < -74.2°）里：slot0 / slot1 / wfac / 总数
     float bad = (vEl > -1.2941 && vEl < -1.0) ? 1.0 : 0.0;   // -74.2° ~ -57.3°：物理上不该有光的带
@@ -3549,7 +3573,10 @@ function gpuBatch(){
   gl.uniform1ui(sl.uSeed, (j.seedBase + j.traced)>>>0);
   gl.uniform1i(sl.uK, K);
   gl.uniform1i(sl.uSlotMin, j.cfg.slotMin|0);
-  gl.uniform1i(sl.uHist, j.hist?1:0);
+  // 主累加通道必须 uHist=0：直方图通道是另一趟独立的 draw（见下方 j.hist 分支）。
+  // 以前这里写的是 j.hist?1:0，会把主通道也重定向到直方图箱位、并在写 vColor 前 return，
+  // 结果开了仰角直方图就整幅图全黑。
+  gl.uniform1i(sl.uHist, 0);
   gl.bindVertexArray(gpuR.splatVAO);
   const nPt=j.nPt;
   for(let pt=0;pt<nPt;pt++){
@@ -3570,7 +3597,7 @@ function gpuBatch(){
   }
   if(j.hist){
     gl.bindFramebuffer(gl.FRAMEBUFFER,histFbo); gl.viewport(0,0,256,1);
-    gl.uniform1i(sl.uProbe,7); gl.uniform1i(sl.uHist,1);
+    gl.uniform1i(sl.uProbe,(+state.histBin)||7); gl.uniform1i(sl.uHist,1);
     for(let pt=0;pt<nPt;pt++){
       gl.uniform1i(sl.uLampPt, pt);
       gl.uniform1i(sl.uRoot, 0); gl.drawArrays(gl.POINTS, 0, n*K);
