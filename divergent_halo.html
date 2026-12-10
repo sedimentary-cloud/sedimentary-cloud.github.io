@@ -330,6 +330,7 @@ function setup(c){
   MED_WIN=(c.mwin===undefined?0.9:c.mwin)*DEG; MED_CORE=(c.mcore===undefined?0.3:c.mcore)*DEG;
   cosMax = Math.cos(fov*0.5); oneMinusCosMax = 1 - cosMax; tanMax = Math.max(Math.tan(fov*0.5), 1e-6);
   boxMin = c.boxMin; boxMax = c.boxMax; layerExt = c.ext || 0; jeps = (c.jeps===undefined?1e-4:c.jeps);
+  F32 = !!c.f32;
   srcList = c.sources; srcIndex = 0;
   setupGround(c.ground);
   acc = new Float32Array(W*H*3);
@@ -407,9 +408,10 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN){
   const bxx= ca*ct*crr - cn*srr, bxy= cn*ct*crr + ca*srr, bxz= st*crr;   // 基向量 x
   const byx=-ca*ct*srr - cn*crr, byy=-cn*ct*srr + ca*crr, byz=-st*srr;   // 基向量 y
   const sax=-ca*st,              say=-cn*st,              saz=ct;         // c 轴
-  const dcx=bxx*dirx+bxy*diry+bxz*dirz;
-  const dcy=byx*dirx+byy*diry+byz*dirz;
-  const dcz=sax*dirx+say*diry+saz*dirz;
+  // F32 模拟：内核的方向/基/点积全部过一遍 f32（GPU 顶点着色器就是 f32）
+  const dcx=fr(bxx*dirx+bxy*diry+bxz*dirz);
+  const dcy=fr(byx*dirx+byy*diry+byz*dirz);
+  const dcz=fr(sax*dirx+say*diry+saz*dirz);
 
   let ssum=0;
   for(let i=0;i<faceCount;i++){
@@ -449,7 +451,7 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN){
     pz=zz;
   }
   let w=ssum/(S*0.5);
-  const cos0=dcx*nfx+dcy*nfy+dcz*nfz;
+  const cos0=fr(dcx*nfx+dcy*nfy+dcz*nfz);
   const rr0=1/nrefr;
   const D0=(1-rr0*rr0)/(cos0*cos0)+rr0*rr0;
   const sq0=Math.sqrt(Math.max(D0,0));
@@ -458,9 +460,9 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN){
   const R0=0.5*(Rs*Rs+Rp*Rp);
   // 入口外反射
   {
-    const rx=dcx-2*cos0*nfx, ry=dcy-2*cos0*nfy, rz=dcz-2*cos0*nfz;
-    exD[0]=bxx*rx+byx*ry+sax*rz; exD[1]=bxy*rx+byy*ry+say*rz; exD[2]=bxz*rx+byz*ry+saz*rz;
-    exW[0]=w*R0;
+    const rx=fr(dcx-2*cos0*nfx), ry=fr(dcy-2*cos0*nfy), rz=fr(dcz-2*cos0*nfz);
+    exD[0]=fr(bxx*rx+byx*ry+sax*rz); exD[1]=fr(bxy*rx+byy*ry+say*rz); exD[2]=fr(bxz*rx+byz*ry+saz*rz);
+    exW[0]=fr(w*R0);
   }
   let fdx=rr0*dcx-(rr0-sq0)*cos0*nfx;
   let fdy=rr0*dcy-(rr0-sq0)*cos0*nfy;
@@ -504,6 +506,12 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN){
     const dl=Math.hypot(fdx,fdy,fdz)||1; fdx/=dl;fdy/=dl;fdz/=dl;
     w*=R1;
   }
+  if(F32){
+    for(let k=0;k<slot;k++){
+      exD[k*3]=Math.fround(exD[k*3]); exD[k*3+1]=Math.fround(exD[k*3+1]); exD[k*3+2]=Math.fround(exD[k*3+2]);
+      exW[k]=Math.fround(exW[k]);
+    }
+  }
   outN[0]=slot;
   return slot;
 }
@@ -518,6 +526,8 @@ function boxExitT(px,py,pz, dx,dy,dz){
 }
 let layerExt=0;
 let jeps=1e-4;   // |J| 下限 = jeps*|D|，抑制近退化样本
+let F32=false;                              // ?f32=1：解三角用 Math.fround 模拟 float32
+const fr=(x)=>F32?Math.fround(x):x;
 
 function preparePlace(sx,sy,sz,tx,ty,tz){
   const P = curSrc;
@@ -539,6 +549,8 @@ function preparePlace(sx,sy,sz,tx,ty,tz){
 
 function placeOne(sx,sy,sz,tx,ty,tz, ev, Dx,Dy,Dz, wfac, scale, out, base){
   const P = curSrc;
+  if(F32){ sx=Math.fround(sx); sy=Math.fround(sy); sz=Math.fround(sz);
+           tx=Math.fround(tx); ty=Math.fround(ty); tz=Math.fround(tz); }
   const Dh2 = Dx*Dx + Dy*Dy;
   if(!(Dh2 > 0)) return 0;
   const nx=ev.nx, ny=ev.ny;
@@ -555,7 +567,7 @@ function placeOne(sx,sy,sz,tx,ty,tz, ev, Dx,Dy,Dz, wfac, scale, out, base){
     c0 = al0*tx; c1 = sx + al1*tx;
     d0 = al0*ty; d1 = sy + al1*ty;
   }
-  const qa = c1*c1 + d1*d1, qb = c0*c1 + d0*d1, qc = c0*c0 + d0*d0 - Dh2;
+  const qa = fr(fr(c1*c1) + fr(d1*d1)), qb = fr(fr(c0*c1) + fr(d0*d1)), qc = fr(fr(fr(c0*c0) + fr(d0*d0)) - Dh2);
   const roots = [];
   if(qa < 1e-300){
     if(Math.abs(qb) > 0) roots.push(-qc/(2*qb));
@@ -575,13 +587,13 @@ function placeOne(sx,sy,sz,tx,ty,tz, ev, Dx,Dy,Dz, wfac, scale, out, base){
     const b = elimA ? x : al0 + al1*x;
     if(!(a > 0) || !(b > 0)) continue;
     const hx = c0 + c1*x, hy = d0 + d1*x;
-    const J = -hy*nx + hx*ny;
+    const J = fr(fr(-fr(hy*nx)) + fr(hx*ny));
     if(J === 0) continue;
     const h2 = hx*hx + hy*hy;
     if(!(h2 > 0)) continue;
     const inv = 1/Math.sqrt(h2*Dh2);
-    const cph = (hx*Dx + hy*Dy)*inv;
-    const sph = (hx*Dy - hy*Dx)*inv;
+    const cph = fr(fr(fr(hx*Dx) + fr(hy*Dy))*inv);
+    const sph = fr(fr(fr(hx*Dy) - fr(hy*Dx))*inv);
     const pz = -b*tz;
     if(pz < boxMin[2] || pz > boxMax[2]) continue;
     // 位置必须和出射方向转同样的 φ，否则"盒子检查的位置"和"发光方向"脱钩：
@@ -937,25 +949,27 @@ function sceneTown(){
   };
 }
 
-// Lumice 发散光默认：20m 远、10° 高的灯 + 50m 立方体冰晶区
+// Lumice 发散光：20m 远、10° 高的灯 + 50m 立方体冰晶区（来自 divergent_scene.json）
 function sceneLumice(){
-  const D=20, alt=10*DEG;
   return {
     sources: [{
-      id:1, name:'灯 · 20m · 10°', x:0, y:-D*Math.cos(alt), z:D*Math.sin(alt)+1.6,
+      id:1, name:'灯 · 20m · 10°',
+      x:0, y:-19.69615506024416, z:5.072963553338607,
       half:180, tilt:0, az:0, temp:3000, intensity:20, radius:0.1, points:4, on:true,
     }],
     sel: 0,
-    crystals: [
-      Object.assign({id:1, name:'片状 plate', weight:1}, ORIENT_PRESETS.plate),
-      Object.assign({id:2, name:'柱状 column', weight:0.25}, ORIENT_PRESETS.column),
-    ],
+    crystals: [{
+      id:2, name:'片状', weight:1, label:'片状 plate', short:'片状', type:0,
+      height:0.2, upper:0.3, lower:0.3, wedge:28,
+      zenMode:2, zenMean:0, zenStd:0.5, rollMode:0, rollMean:0, rollStd:0,
+      preset:'plate', faceD:null,
+    }],
     selCrystal: 0,
-    layer: { x0:-25, x1:25, y0:-25, y1:25, z0:0, z1:50, ext:0 },
+    layer: { x0:-25, x1:25, y0:-25, y1:25, z0:40, z1:50, ext:0 },
     ground: { on:false, alb:0.9, x0:-50, x1:50, y0:-50, y1:50, prob:0.15, depth:4, show3d:true, relErr:false, cap:4096 },
     bounces: 3,
-    cam: { alt:10, az:-90, fov:90, lens:1, res:512, x:0, y:0, z:0 },
-    render: { rays: 20e6, seed: 12345, mode: 'gpu', mwin:0, frameRays: 32768 },
+    cam: { alt:90, az:-90.19999694824219, fov:180, lens:1, res:512, x:0, y:0, z:0 },
+    render: { rays: 380189, seed: 12345, mode: 'gpu', mwin:0, frameRays: 32768 },
   };
 }
 
@@ -2235,6 +2249,8 @@ function renderRenderEditor(){
     hint.textContent='未检测到可用的 GPU（'+DEV.gpuReason+'），仅提供 CPU 渲染。';
     box.append(hint);
   }
+  // 调试：让 CPU 用 float32 跑内核与解三角，复现 GPU 的数值行为
+  checkRow(box, 'CPU 用 f32 模拟（对齐 GPU）', state.render.f32===true, v=>{ state.render.f32=v; });
   if(DEV.compact){
     const hint2=document.createElement('div'); hint2.className='hint';
     hint2.textContent='检测到竖屏/小屏，已切换紧凑布局并把光线预算降到 2M。';
@@ -2434,7 +2450,7 @@ function workerConfig(){
     boxMin:[state.layer.x0-ex,state.layer.y0-ey,state.layer.z0-ez],
     boxMax:[state.layer.x1-ex,state.layer.y1-ey,state.layer.z1-ez],
     ext:state.layer.ext||0,
-    jeps:1e-4,
+    jeps:1e-4, f32: state.render.f32?1:0,
     sources: configSources(ex,ey,ez),
     seed:state.render.seed, budget:state.render.rays, frameRays:state.render.frameRays,
     ground: configGround(),
