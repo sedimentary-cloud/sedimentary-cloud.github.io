@@ -1087,7 +1087,7 @@ function sceneCity(){
     // 一层 plate（天顶角展宽 0.1°）+ 权重 0.5 的随机取向
     crystals: [
       Object.assign({id:2, name:'片状 plate', weight:1}, ORIENT_PRESETS.plate,
-        { zenMean:0, zenStd:0.35, zenMode:2, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null }),
+        { zenMean:0, zenStd:0.2, zenMode:2, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null }),
       Object.assign({id:3, name:'随机取向', weight:0.5}, ORIENT_PRESETS.random),
     ],
     selCrystal: 0,
@@ -1970,10 +1970,21 @@ function selectRow(parent, label, options, value, onChange){
 
 function renderSourceList(){
   const list=$('srcList'); list.innerHTML='';
+  let flt=$('srcFilter');
+  if(!flt){
+    flt=document.createElement('input'); flt.id='srcFilter';
+    flt.placeholder='搜索光源名称（如 射灯 / 外滩 / 路灯）';
+    flt.style.cssText='width:100%;margin:3px 0 6px;padding:4px 6px;font:12px ui-monospace,monospace;background:#0b1218;color:#cfe3ee;border:1px solid #223546;border-radius:6px';
+    list.parentNode.insertBefore(flt, list);
+    flt.addEventListener('input', ()=>renderSourceList());
+  }
+  const q=(flt.value||'').trim();
   // 城市级预设会有几千个光源，DOM 行数必须封顶，否则光建列表就要几秒
   const MAX=100, n=state.sources.length;
   const idx=[];
-  if(n<=MAX){ for(let i=0;i<n;i++) idx.push(i); }
+  if(q){
+    for(let i=0;i<n && idx.length<400;i++) if(state.sources[i].name.indexOf(q)>=0) idx.push(i);
+  } else if(n<=MAX){ for(let i=0;i<n;i++) idx.push(i); }
   else { for(let i=0;i<MAX;i++) idx.push(i); if(state.sel>=MAX) idx.push(state.sel); }
   for(const i of idx){
     const s=state.sources[i];
@@ -1996,7 +2007,13 @@ function renderSourceList(){
     row.addEventListener('click', ()=>{ state.sel=i; renderSourceList(); renderSourceEditor(); buildScene(); });
     list.append(row);
   }
-  if(n>MAX){
+  if(q && !idx.length){
+    const none=document.createElement('div'); none.className='srcRow';
+    none.style.cssText='opacity:.55;font-size:11px;cursor:default;padding:4px 6px';
+    none.textContent='没有匹配「'+q+'」的光源';
+    list.append(none);
+  }
+  if(!q && n>MAX){
     const more=document.createElement('div'); more.className='srcRow';
     more.style.cssText='opacity:.55;font-size:11px;cursor:default;padding:4px 6px';
     more.textContent=`…… 共 ${n} 个光源，列表只显示前 ${MAX} 个（选中项已附在末尾）`;
