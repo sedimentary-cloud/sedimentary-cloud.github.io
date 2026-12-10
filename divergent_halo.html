@@ -1589,10 +1589,18 @@ function updateLabels(R){
     el.style.left=q[0].toFixed(1)+'px'; el.style.top=q[1].toFixed(1)+'px';
   }
   const srcs=state.sources;
-  for(let i=srcEls.length-1;i>=srcs.length;i--){ srcEls[i].remove(); srcEls.pop(); }
-  for(let i=0;i<srcs.length;i++){
-    const s=srcs[i];
-    const el=labelSlot(box, srcEls, i, 'lbl');
+  const big=srcs.length>400; const pick=[];
+  if(big){ let sd=777; const rnd=()=>{ sd=(Math.imul(sd,1664525)+1013904223)>>>0; return sd/4294967296; };
+    const pool=[]; for(let i=0;i<srcs.length;i++) pool.push(i);
+    for(let i=pool.length-1;i>0;i--){ const j=Math.floor(rnd()*(i+1)); const t=pool[i]; pool[i]=pool[j]; pool[j]=t; }
+    for(const x of pool.slice(0,12)) pick.push(x);
+    if(state.sel>=0 && pick.indexOf(state.sel)<0) pick.push(state.sel);
+    pick.sort((a,b)=>a-b);
+  } else { for(let i=0;i<srcs.length;i++) pick.push(i); }
+  for(let i=srcEls.length-1;i>=pick.length;i--){ srcEls[i].remove(); srcEls.pop(); }
+  for(let k=0;k<pick.length;k++){
+    const i=pick[k]; const s=srcs[i];
+    const el=labelSlot(box, srcEls, k, 'lbl');
     const q=view.project([s.x,s.y,s.z]);
     if(!q){ el.style.display='none'; continue; }
     el.style.display='';
