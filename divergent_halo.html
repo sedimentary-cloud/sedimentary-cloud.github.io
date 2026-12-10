@@ -2237,7 +2237,7 @@ function renderRenderEditor(){
     v=>{ const n=Math.pow(10,v); return n>=1e6?(n/1e6).toFixed(1)+'M':(n>=1e3?(n/1e3).toFixed(0)+'k':Math.round(n)); });
   slider(box,'中值滤波窗口（像素半径）','mwin',0,4,1,r,()=>{},
     v=>{ const n=Math.round(+v||0); return n===0?'关闭（不滤波）':n+' px'; });
-  slider(box,'冰晶内反射次数','bounces',1,5,1,state,()=>{},v=>Math.round(+v)+' 次（出口 '+(Math.round(+v)+1)+' 个）');
+  slider(box,'冰晶内反射次数','bounces',0,10,1,state,()=>{},v=>Math.round(+v)+' 次（出口 '+Math.min(11,Math.round(+v)+1)+' 个）');
   {
     // 随机种子：CPU 与 GPU 都用它；同一 seed 可复现同一次渲染
     const row=document.createElement('div'); row.className='row';
@@ -2273,7 +2273,7 @@ function renderRenderEditor(){
   // 调试：让 CPU 用 float32 跑内核与解三角，复现 GPU 的数值行为
   checkRow(box, 'CPU 用 f32 模拟（对齐 GPU）', state.render.f32===true, v=>{ state.render.f32=v; });
   selectRow(box, '诊断探针（GPU）', [['0','关'],['1','命中/权重'],['2','f/w 拆分'],
-    ['3','|J| 与钳位'],['4','根序号计数']], String(state.gpuProbe||0), v=>{ state.gpuProbe=+v; });
+    ['3','|J| 与钳位'],['4','根序号计数'],['5','尾巴区按槽号'],['6','主峰区按槽号']], String(state.gpuProbe||0), v=>{ state.gpuProbe=+v; });
   selectRow(box, 'CPU 像素取整', [['0','floor（当前）'],['1','floor(x-0.5)'],['2','GPU 光栅化']],
     String(state.render.pxconv|0), v=>{ state.render.pxconv=+v; });
   checkRow(box, 'CPU 分支计数（根序号）', state.wfcount===true, v=>{ state.wfcount=v; });
@@ -2681,6 +2681,7 @@ uniform float uBandN[9];
 uniform float uCdf[9];
 uniform int uNB;
 out vec4 v0; out vec4 v1; out vec4 v2; out vec4 v3; out vec4 v4; out vec4 v5;
+out vec4 v6; out vec4 v7; out vec4 v8; out vec4 v9; out vec4 v10;
 uint hash32(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
 uint pcgNext(inout uint s){ s=s*747796405u+2891336453u; uint w=((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
 float rnd(inout uint s){ return float(pcgNext(s)>>8)*(1.0/16777216.0); }
@@ -2740,7 +2741,7 @@ void main(){
   vec3 dc=transpose(R)*s0;
   float proj[20]; float ssum=0.0;
   for(int i=0;i<uFaceCount;i++){ proj[i]=max(-dot(dc,uPlane[i].xyz),0.0)*uArea[i]; ssum+=proj[i]; }
-  if(ssum<=1e-12){ v0=v1=v2=v3=vec4(0.0); return; }
+  if(ssum<=1e-12){ v0=v1=v2=v3=v4=v5=v6=v7=v8=v9=v10=vec4(0.0); return; }
   float pick=rnd(st)*ssum; int fi=uFaceCount-1;
   for(int i=0;i<uFaceCount;i++){ pick-=proj[i]; if(pick<=0.0){ fi=i; break; } }
   vec3 nf=uPlane[fi].xyz;
@@ -2801,7 +2802,9 @@ void main(){
     float R1=fresnel(D1,rr1);
     vec3 dout=normalize(rr1*dir-(rr1-sb)*cb*nb);
     vec4 e=vec4(normalize(R*dout), w*(1.0-R1));
-    if(slot==1) v1=e; else if(slot==2) v2=e; else if(slot==3) v3=e; else if(slot==4) v4=e; else v5=e;
+    if(slot==1) v1=e; else if(slot==2) v2=e; else if(slot==3) v3=e; else if(slot==4) v4=e;
+    else if(slot==5) v5=e; else if(slot==6) v6=e; else if(slot==7) v7=e; else if(slot==8) v8=e;
+    else if(slot==9) v9=e; else v10=e;
     slot++;
     dir=normalize(dir-2.0*cb*nb);
     w*=R1;
@@ -2811,6 +2814,11 @@ void main(){
   if(slot<4) v3=vec4(0.0);
   if(slot<5) v4=vec4(0.0);
   if(slot<6) v5=vec4(0.0);
+  if(slot<7) v6=vec4(0.0);
+  if(slot<8) v7=vec4(0.0);
+  if(slot<9) v8=vec4(0.0);
+  if(slot<10) v9=vec4(0.0);
+  if(slot<11) v10=vec4(0.0);
 }`;
 
 const GPU_SPLAT_VS = `#version 300 es
@@ -2839,7 +2847,7 @@ layout(location=0) in vec4 aExit;
 out vec3 vColor;
 out float vIsG;   // 诊断：该顶点是否走的地面分支
 out float vF, vW;  // 诊断：几何权重 f 与 trace 出口权重 w
-out float vJabs, vClamp, vWf, vRow, vRoot;   // 诊断：|J|、jeps 钳位、wfac、行坐标、根序号
+out float vJabs, vClamp, vWf, vRow, vRoot, vCol, vSlot;   // 诊断用
 uint hash32(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
 vec3 sampleS0(uint seed, uint ray){
   uint h1 = hash32(seed ^ (ray*0x9e3779b9u));
@@ -3061,6 +3069,8 @@ void main(){
   vWf=(wfac>0.0)?1.0:0.0;
   vRow=ndc.y;
   vRoot=float(uRoot);
+  vCol=ndc.x;
+  vSlot=float(gl_VertexID % max(uK,1));
   vColor=uBandColor[band]*tint*inten*cosw*f*w;
 }`;
 
@@ -3077,6 +3087,8 @@ in float vW;
 in float vJabs;
 in float vRow;
 in float vRoot;
+in float vCol;
+in float vSlot;
 in float vClamp;
 in float vWf;
 uniform int uProbe;      // 1 = 计数+总量, 2 = 拆分 f 与 w, 3 = |J| / clamp / wfac
@@ -3085,6 +3097,15 @@ void main(){
   if(uProbe==1){ float vs=vColor.r+vColor.g+vColor.b; o=vec4(vIsG, 1.0, vs*vIsG, vs); return; }
   if(uProbe==2){ o=vec4(vF*vIsG, vW*vIsG, vF*(1.0-vIsG), vW*(1.0-vIsG)); return; }
   if(uProbe==3){ float L=1.0-vIsG; o=vec4(vClamp*L, vJabs*L, vWf*L, L); return; }
+  if(uProbe==5 || uProbe==6){
+    // 5 = 尾巴区域（ndc.x 偏左），6 = 主峰区域；按出口槽号分四通道
+    float zone = (uProbe==5) ? ((vCol<-0.18 && vCol>-0.40) ? 1.0 : 0.0)
+                             : ((vCol>=-0.18 && vCol<-0.05) ? 1.0 : 0.0);
+    float z = zone * ((abs(vRow) <= 0.06) ? 1.0 : 0.0);
+    o=vec4(z*(vSlot<0.5?1.0:0.0), z*((vSlot>0.5&&vSlot<1.5)?1.0:0.0),
+           z*(vSlot>1.5?1.0:0.0), z);
+    return;
+  }
   if(uProbe==4){
     // 按根序号计数（uRoot 0/1），并同时给出 wfac 占比
     float r0 = (vRoot < 0.5) ? 1.0 : 0.0;
@@ -3143,7 +3164,7 @@ const GPU_TONE_VS = `#version 300 es
 precision highp float;
 void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2)); gl_Position=vec4(p*2.0-1.0,0.0,1.0); }`;
 
-function traceKMax(){ return Math.max(2, Math.min(6, ((state.bounces|0)||3)+1)); }   // 出口槽数 = 内反射次数+1
+function traceKMax(){ const b = (state.bounces===undefined) ? 3 : (state.bounces|0); return Math.max(2, Math.min(11, b+1)); }   // 出口槽数 = 内反射次数+1（上限 11）
 function traceVaryings(kmax){ const a=[]; for(let i=0;i<kmax;i++) a.push('v'+i); return a; }
 // 内反射次数改变时重建 trace 程序（transform feedback 的 varying 列表是编译期固定的）
 function gpuResetTrace(kmax){
@@ -3869,6 +3890,12 @@ function gpuFinish(){
     gl.bindFramebuffer(gl.FRAMEBUFFER,probeFbo);
     const pr=new Float32Array(4); gl.readPixels(0,0,1,1,gl.RGBA,gl.FLOAT,pr);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    if(j.probe===5 || j.probe===6){
+      document.title='PROBE'+j.probe+' rays='+j.traced
+        +' slot0='+pr[0].toFixed(0)+' slot1='+pr[1].toFixed(0)+' slot2+='+pr[2].toFixed(0)+' total='+pr[3].toFixed(0);
+      state.lastProbe={mode:j.probe,v:Array.from(pr),rays:j.traced};
+      gpuJob=null; return;
+    }
     if(j.probe===4){
       document.title='PROBE4 rays='+j.traced
         +' root0='+pr[0].toFixed(0)+' root1='+pr[1].toFixed(0)
