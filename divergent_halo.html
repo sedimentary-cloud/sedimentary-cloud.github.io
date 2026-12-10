@@ -330,7 +330,7 @@ function setup(c){
   MED_WIN=(c.mwin===undefined?0.9:c.mwin)*DEG; MED_CORE=(c.mcore===undefined?0.3:c.mcore)*DEG;
   cosMax = Math.cos(fov*0.5); oneMinusCosMax = 1 - cosMax; tanMax = Math.max(Math.tan(fov*0.5), 1e-6);
   boxMin = c.boxMin; boxMax = c.boxMax; layerExt = c.ext || 0; jeps = (c.jeps===undefined?1e-4:c.jeps);
-  F32 = !!c.f32;
+  F32 = !!c.f32; PXCONV = (c.pxconv|0)||0;
   srcList = c.sources; srcIndex = 0;
   setupGround(c.ground);
   acc = new Float32Array(W*H*3);
@@ -528,6 +528,7 @@ let layerExt=0;
 let jeps=1e-4;   // |J| 下限 = jeps*|D|，抑制近退化样本
 let F32=false;                              // ?f32=1：解三角用 Math.fround 模拟 float32
 let curWfac=0, curRoot=0;                    // 当前出口是否走 wfac / 根序号（诊断用）
+let PXCONV=0;                                // 像素取整约定：0=当前 1=减半像素 2=GPU 光栅化
 const wfCnt={root0:0,root1:0};
 const fr=(x)=>F32?Math.fround(x):x;
 
@@ -701,7 +702,10 @@ function addPixel(skyx, skyy, skyz, w, cr, cg, cb){
   else if(lens === 1){ const th=Math.acos(Math.max(-1,Math.min(1,cz))); if(th > fov*0.5) return; r = th/(fov*0.5); }
   else { if(cz < cosMax) return; r = (rxy/Math.max(cz,1e-6))/tanMax; }
   const nx = rxy > 1e-7 ? (cx/rxy)*r : 0, ny = rxy > 1e-7 ? (cy/rxy)*r : 0;
-  const pxi = ((nx*0.5+0.5)*W)|0, pyi = ((1-(ny*0.5+0.5))*H)|0;
+  let pxi, pyi;
+  if(PXCONV===1){ pxi = Math.floor((nx*0.5+0.5)*W - 0.5); pyi = Math.floor((1-(ny*0.5+0.5))*H - 0.5); }
+  else if(PXCONV===2){ pxi = Math.floor((nx*0.5+0.5)*W); pyi = H-1-Math.floor((ny*0.5+0.5)*H); }
+  else { pxi = ((nx*0.5+0.5)*W)|0; pyi = ((1-(ny*0.5+0.5))*H)|0; }
   if(pxi<0||pxi>=W||pyi<0||pyi>=H) return;
   { if(curRoot){ wfCnt.root1++; } else { wfCnt.root0++; } }
   const o = (pyi*W+pxi)*3;
@@ -2270,6 +2274,8 @@ function renderRenderEditor(){
   checkRow(box, 'CPU 用 f32 模拟（对齐 GPU）', state.render.f32===true, v=>{ state.render.f32=v; });
   selectRow(box, '诊断探针（GPU）', [['0','关'],['1','命中/权重'],['2','f/w 拆分'],
     ['3','|J| 与钳位'],['4','根序号计数']], String(state.gpuProbe||0), v=>{ state.gpuProbe=+v; });
+  selectRow(box, 'CPU 像素取整', [['0','floor（当前）'],['1','floor(x-0.5)'],['2','GPU 光栅化']],
+    String(state.render.pxconv|0), v=>{ state.render.pxconv=+v; });
   checkRow(box, 'CPU 分支计数（根序号）', state.wfcount===true, v=>{ state.wfcount=v; });
   if(DEV.compact){
     const hint2=document.createElement('div'); hint2.className='hint';
@@ -2470,7 +2476,7 @@ function workerConfig(){
     boxMin:[state.layer.x0-ex,state.layer.y0-ey,state.layer.z0-ez],
     boxMax:[state.layer.x1-ex,state.layer.y1-ey,state.layer.z1-ez],
     ext:state.layer.ext||0,
-    jeps:1e-4, f32: state.render.f32?1:0,
+    jeps:1e-4, f32: state.render.f32?1:0, pxconv: state.render.pxconv|0,
     sources: configSources(ex,ey,ez),
     seed:state.render.seed, budget:state.render.rays, frameRays:state.render.frameRays,
     ground: configGround(),
