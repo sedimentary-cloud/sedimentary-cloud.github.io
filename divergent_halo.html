@@ -330,7 +330,7 @@ function setup(c){
   MED_WIN=(c.mwin===undefined?0.9:c.mwin)*DEG; MED_CORE=(c.mcore===undefined?0.3:c.mcore)*DEG;
   cosMax = Math.cos(fov*0.5); oneMinusCosMax = 1 - cosMax; tanMax = Math.max(Math.tan(fov*0.5), 1e-6);
   boxMin = c.boxMin; boxMax = c.boxMax; layerExt = c.ext || 0; jeps = (c.jeps===undefined?1e-4:c.jeps);
-  F32 = !!c.f32; PXCONV = (c.pxconv|0)||0;
+  F32 = !!c.f32; PXCONV = (c.pxconv|0)||0; SLOTMIN = (c.slotMin|0)||0;
   srcList = c.sources; srcIndex = 0;
   setupGround(c.ground);
   acc = new Float32Array(W*H*3);
@@ -527,7 +527,8 @@ function boxExitT(px,py,pz, dx,dy,dz){
 let layerExt=0;
 let jeps=1e-4;   // |J| 下限 = jeps*|D|，抑制近退化样本
 let F32=false;                              // ?f32=1：解三角用 Math.fround 模拟 float32
-let curWfac=0, curRoot=0;                    // 当前出口是否走 wfac / 根序号（诊断用）
+let curWfac=0, curRoot=0;
+let SLOTMIN=0;                    // 当前出口是否走 wfac / 根序号（诊断用）
 let PXCONV=0;                                // 像素取整约定：0=当前 1=减半像素 2=GPU 光栅化
 const wfCnt={root0:0,root1:0};
 const fr=(x)=>F32?Math.fround(x):x;
@@ -752,7 +753,7 @@ function renderChunk(count){
     const tw = S.tint || [1,1,1];
     const w0 = inten*cosE;
     const cr = bandR[band]*w0*tw[0], cg = bandG[band]*w0*tw[1], cb = bandB[band]*w0*tw[2];
-    for(let j=0;j<n;j++){
+    for(let j=SLOTMIN;j<n;j++){
       const nr = placePoint(sx,sy,sz, exD[j*3],exD[j*3+1],exD[j*3+2], rootsBuf);
       for(let k=0;k<nr;k++){
         const o = k*4;
@@ -953,7 +954,7 @@ function sceneTown(){
   // cam.alt/az/fov 单位是度；lens 0=等积鱼眼 1=等距鱼眼 2=直线；x/y/z = 观察者世界坐标（米）
   cam: { alt:90, az:0, fov:180, lens:1, res:512, x:0, y:0, z:0 },
   // frameRays = 每帧光线数（画面刷新粒度）；mwin = 中值滤波窗口（像素半径），0 = 关闭
-  render: { rays: 300e6, seed: 12345, mode: 'gpu', mwin:0, frameRays: 32768 },
+  render: { rays: 300e6, seed: 12345, mode: 'gpu', mwin:0, frameRays: 32768 }, bouncesMin: 0,
   };
 }
 
@@ -977,7 +978,7 @@ function sceneLumice(){
     ground: { on:false, alb:0.9, x0:-50, x1:50, y0:-50, y1:50, prob:0.15, depth:4, show3d:true, relErr:false, cap:4096 },
     bounces: 3,
     cam: { alt:90, az:-90.19999694824219, fov:180, lens:1, res:512, x:0, y:0, z:0 },
-    render: { rays: 380189, seed: 12345, mode: 'gpu', mwin:0, frameRays: 32768 },
+    render: { rays: 380189, seed: 12345, mode: 'gpu', mwin:0, frameRays: 32768 }, bouncesMin: 0,
   };
 }
 
@@ -2237,7 +2238,15 @@ function renderRenderEditor(){
     v=>{ const n=Math.pow(10,v); return n>=1e6?(n/1e6).toFixed(1)+'M':(n>=1e3?(n/1e3).toFixed(0)+'k':Math.round(n)); });
   slider(box,'中值滤波窗口（像素半径）','mwin',0,4,1,r,()=>{},
     v=>{ const n=Math.round(+v||0); return n===0?'关闭（不滤波）':n+' px'; });
-  slider(box,'冰晶内反射次数','bounces',0,10,1,state,()=>{},v=>Math.round(+v)+' 次（出口 '+Math.min(11,Math.round(+v)+1)+' 个）');
+  {
+    const rowMin={v:state.bouncesMin|0};
+    slider(box,'最少内反射次数','bouncesMin',0,10,1,state,()=>{},v=>{
+      const m=Math.round(+v); state.bouncesMin=m;
+      if(m>(state.bounces|0)){ state.bounces=m; renderRenderEditor(); }
+      return m===0 ? '不限' : '至少 '+m+' 次';
+    });
+  }
+  slider(box,'最多内反射次数','bounces',0,10,1,state,()=>{},v=>Math.round(+v)+' 次（出口 '+Math.min(11,Math.round(+v)+1)+' 个）');
   {
     // 随机种子：CPU 与 GPU 都用它；同一 seed 可复现同一次渲染
     const row=document.createElement('div'); row.className='row';
@@ -2465,7 +2474,7 @@ function workerConfig(){
     // hits = 单条光线的最大迭代次数（含全反射），它不应成为限制：出口槽数由 k 决定。
     // 老版本是 hits=6/k=4，改成滑块后默认 bounces=3 得到 hits=3/k=4，全反射会吃掉迭代次数，
     // 导致多条内反射路径丢失（Parry 等细弧明显变暗）。这里把 hits 固定为 6（≥k）。
-    hits: Math.max(6, traceKMax()), k: traceKMax(), wmin:1e-4,
+    hits: Math.max(6, traceKMax()), k: traceKMax(), wmin:1e-4, slotMin: traceSlotMin(),
     ...configBands(),
     camAlt:state.cam.alt*DEG, camAz:state.cam.az*DEG, fov:state.cam.fov*DEG, lens:state.cam.lens,
     lensBlur:0,
@@ -2825,7 +2834,7 @@ const GPU_SPLAT_VS = `#version 300 es
 precision highp float;
 precision highp int;
 uniform uint uSeed;
-uniform int uRoot, uK, uLens, uConeOn;
+uniform int uRoot, uK, uLens, uConeOn, uSlotMin;
 uniform float uLampD, uLampH, uAz, uExt, uLampR;
 uniform float uJeps;
 uniform float uLensBlur;
@@ -3071,6 +3080,7 @@ void main(){
   vRoot=float(uRoot);
   vCol=ndc.x;
   vSlot=float(gl_VertexID % max(uK,1));
+  if(int(vSlot) < uSlotMin){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
   vColor=uBandColor[band]*tint*inten*cosw*f*w;
 }`;
 
@@ -3164,6 +3174,7 @@ const GPU_TONE_VS = `#version 300 es
 precision highp float;
 void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2)); gl_Position=vec4(p*2.0-1.0,0.0,1.0); }`;
 
+function traceSlotMin(){ const m = Math.max(0, Math.min(11, state.bouncesMin|0)); return m===0 ? 0 : m+1; }
 function traceKMax(){ const b = (state.bounces===undefined) ? 3 : (state.bounces|0); return Math.max(2, Math.min(11, b+1)); }   // 出口槽数 = 内反射次数+1（上限 11）
 function traceVaryings(kmax){ const a=[]; for(let i=0;i<kmax;i++) a.push('v'+i); return a; }
 // 内反射次数改变时重建 trace 程序（transform feedback 的 varying 列表是编译期固定的）
@@ -3237,7 +3248,7 @@ function initGPU(){
   }
   const tl={}, sl={}, ol={};
   for(const n of ['uSeed','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(traceProg,n);
-  for(const n of ['uSeed','uRoot','uK','uLens','uConeOn','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uLampR','uLampK','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe']) sl[n]=gl.getUniformLocation(splatProg,n);
+  for(const n of ['uSeed','uRoot','uK','uLens','uConeOn','uSlotMin','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uLampR','uLampK','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe']) sl[n]=gl.getUniformLocation(splatProg,n);
   for(const n of ['uAccum','uScale','uExposure']) ol[n]=gl.getUniformLocation(toneProg,n);
   const medProg=gpuCompile(gl, GPU_TONE_VS, GPU_MED_FS, null);
   const ml={}; for(const n of ['uSrc','uK']) ml[n]=gl.getUniformLocation(medProg,n);
@@ -3473,6 +3484,7 @@ function gpuBatch(){
   gl.useProgram(gpuR.splatProg);
   gl.uniform1ui(sl.uSeed, (j.seedBase + j.traced)>>>0);
   gl.uniform1i(sl.uK, K);
+  gl.uniform1i(sl.uSlotMin, j.cfg.slotMin|0);
   gl.bindVertexArray(gpuR.splatVAO);
   const nPt=j.nPt;
   for(let pt=0;pt<nPt;pt++){
