@@ -577,7 +577,10 @@ function placeOne(sx,sy,sz,tx,ty,tz, ev, Dx,Dy,Dz, wfac, scale, out, base){
     const sph = (hx*Dy - hy*Dx)*inv;
     const pz = -b*tz;
     if(pz < boxMin[2] || pz > boxMax[2]) continue;
-    const px = -b*tx, py = -b*ty;
+    // 位置必须和出射方向转同样的 φ，否则"盒子检查的位置"和"发光方向"脱钩：
+    // 晶体在视线方向 -t 上，光却按 -R(φ)t 落到另一个像素，盒子就形同虚设。
+    const px0 = -b*tx, py0 = -b*ty;
+    const px = cph*px0 - sph*py0, py = sph*px0 + cph*py0;
     const cA = Math.cos(P.az), sA = Math.sin(P.az);
     const wx = cA*px - sA*py, wy = sA*px + cA*py;
     if(wx < boxMin[0] || wx > boxMax[0] || wy < boxMin[1] || wy > boxMax[1]) continue;
@@ -2892,9 +2895,10 @@ void main(){
   if(!(h2>0.0)){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
   float inv=1.0/sqrt(h2*Dh2);
   float cph=(hx*Dx+hy*Dy)*inv, sph=(hx*Dy-hy*Dx)*inv;
-  // 晶体位置（世界系）盒检查
+  // 晶体位置（世界系）盒检查：位置必须和出射方向转同样的 φ
   float pzs=-b*t.z;
-  float pxs=-b*t.x, pys=-b*t.y;
+  float px0=-b*t.x, py0=-b*t.y;
+  float pxs=cph*px0-sph*py0, pys=sph*px0+cph*py0;
   float ca=cos(azS), sa=sin(azS);
   float wx=ca*pxs-sa*pys, wy=sa*pxs+ca*pys;
   if(wx<uBoxMin.x||wx>uBoxMax.x||wy<uBoxMin.y||wy>uBoxMax.y||pzs<uBoxMin.z||pzs>uBoxMax.z){
