@@ -526,6 +526,68 @@ func kPlaceOne(@f sx, @f sy, @f sz, @f tx, @f ty, @f tz,
   return 1.0;
 }
 
+
+// ── 放置前置：nn / sinchi / nzr / anz 与面光源采样点数 K ──
+// 依赖 shim：kEvNx kEvNy kSinchi kNzr kAnz kEvK
+func kPreparePlace(@f sx, @f sy, @f sz, @f tx, @f ty, @f tz,
+                   @f lampR, @f lampD, @f lampH, @i lampK){
+  @fv nnx = sy*tz - sz*ty;
+  @fv nny = sz*tx - sx*tz;
+  @fv nnz = sx*ty - sy*tx;
+  @fv sin2 = nnx*nnx + nny*nny + nnz*nnz;
+  if(sin2 < 1e-10) return 0.0;
+  @fv sinchi = sqrt(sin2);
+  @fv nzr = nnz/sinchi;
+  @fv anz = abs(nzr);
+  @iv K = 1;
+  if(lampR > 0.0 && anz > 1e-5){
+    @fv ulim0 = lampD*sqrt(max(0.0, 1.0 - nzr*nzr))/anz;
+    @fv gap = ulim0 - abs(lampH);
+    @fv reach = lampR*(1.0 + abs(lampH)/max(lampD, 1e-6));
+    if(gap < -1.0001*reach) return 0.0;
+    if(lampK > 1 && gap < 6.0*reach) K = lampK;
+  }
+  kEvNx = nnx; kEvNy = nny; kSinchi = sinchi; kNzr = nzr; kAnz = anz; kEvK = K;
+  return 1.0;
+}
+
+// ── 面光源采样点：由 (u1,u2,u3) 决定灯盘上的位置与 wfac ──
+// 依赖 shim：kLampDx kLampDy kLampDz kLampWfac
+func kLampSample(@f u1, @f u2, @f u3, @f lampD, @f lampH, @f rho,
+                 @f anz, @f nzr, @f sinchi){
+  @fv Dx = -lampD, Dy = 0.0, Dz = -lampH, wfac = 0.0;
+  @fv cz = pow(u1, 0.33333333);
+  @fv rr = sqrt(max(0.0, 1.0 - cz*cz));
+  @fv ang = 6.283185307179586*u2;
+  Dx = -lampD - rho*rr*cos(ang);
+  Dy = -rho*rr*sin(ang);
+  @fv c = rho*cz;
+  if(anz <= 1e-5){
+    Dz = -lampH - c*(2.0*u3 - 1.0);
+  } else {
+    if(!(c >= 1e-7*max(rho, 1.0))) return 0.0;
+    @fv ulim = sqrt((Dx*Dx + Dy*Dy)*max(0.0, 1.0 - nzr*nzr))/anz;
+    @fv xlo_raw = (-lampH - c)/ulim;
+    @fv xhi_raw = (-lampH + c)/ulim;
+    @fv xlo = min(max(xlo_raw, -1.0), 1.0);
+    @fv xhi = min(max(xhi_raw, -1.0), 1.0);
+    @bv whole = (xlo_raw > -1.0) && (xhi_raw < 1.0);
+    @fv dxw = whole ? 2.0*c/ulim : xhi - xlo;
+    if(!(dxw > 0.0)) return 0.0;
+    @fv clo = sqrt(max(0.0, 1.0 - xlo*xlo));
+    @fv chi = sqrt(max(0.0, 1.0 - xhi*xhi));
+    @fv csum = clo + chi;
+    @fv dth = 3.141592653589793;
+    if(csum > 0.0) dth = atan2(dxw*(clo + xlo*(xhi + xlo)/csum), clo*chi + xlo*xhi);
+    if(!(dth > 1e-30)) return 0.0;
+    // 窗口完整覆盖灯盘时在高度域均匀采样（避免 ulim*sin(小角度) 的 f32 放大）
+    Dz = whole ? (-lampH - c + 2.0*c*u3) : (ulim*sin(asin(xlo) + u3*dth));
+    Dz = min(max(Dz, -lampH - c), -lampH + c);
+    wfac = 2.0*dth/(2.0*c*sinchi*anz);
+  }
+  kLampDx = Dx; kLampDy = Dy; kLampDz = Dz; kLampWfac = wfac;
+  return 1.0;
+}
 </script>
 
 <script id="workerSrc" type="text/plain">const DEG=Math.PI/180;
@@ -699,6 +761,8 @@ function projSet(i,v){ kProj[i]=v; }
 function projGet(i){ return kProj[i]; }
 function emit(slot,x,y,z,w){ exD[slot*3]=x; exD[slot*3+1]=y; exD[slot*3+2]=z; exW[slot]=w; }
 let pOutX = 0, pOutY = 0, pOutZ = 0, pOutF = 0;
+let kEvNx = 0, kEvNy = 0, kSinchi = 0, kNzr = 0, kAnz = 0, kEvK = 1;
+let kLampDx = 0, kLampDy = 0, kLampDz = 0, kLampWfac = 0;
 function diagPhi(phi, bv, J, wfac){
   if(!PHIH) return;
   const b0 = Math.min(35, Math.floor((phi*180/Math.PI + 180)/10));
@@ -744,20 +808,9 @@ const fr=(x)=>F32?Math.fround(x):x;
 
 function preparePlace(sx,sy,sz,tx,ty,tz){
   const P = curSrc;
-  const nx = sy*tz - sz*ty, ny = sz*tx - sx*tz, nz = sx*ty - sy*tx;
-  const sin2 = nx*nx + ny*ny + nz*nz;
-  if(sin2 < 1e-10) return null;
-  const sinchi = Math.sqrt(sin2);
-  const nzr = nz/sinchi, anz = Math.abs(nzr);
-  let K = 1;
-  if(P.lamp_r > 0 && anz > 1e-5){
-    const ulim0 = P.lamp_d * Math.sqrt(Math.max(0,1-nzr*nzr)) / anz;
-    const gap = ulim0 - Math.abs(P.lamp_h);
-    const reach = P.lamp_r * (1 + Math.abs(P.lamp_h)/P.lamp_d);
-    if(gap < -1.0001*reach) return null;
-    if(P.lamp_k > 1 && gap < 6*reach) K = P.lamp_k;
-  }
-  return {nx,ny,nz,sinchi,nz:nzr,anz,K};
+  const ok = kPreparePlace(sx, sy, sz, tx, ty, tz, P.lamp_r, P.lamp_d, P.lamp_h, P.lamp_k|0);
+  if(!(ok > 0.0)) return null;
+  return { nx:kEvNx, ny:kEvNy, sinchi:kSinchi, nz:kNzr, anz:kAnz, K:kEvK };
 }
 
 function placeOne(sx,sy,sz,tx,ty,tz, ev, Dx,Dy,Dz, wfac, scale, out, base){
@@ -788,41 +841,16 @@ function placePoint(sx,sy,sz,tx,ty,tz,out,ray){
   const K = ev.K, scale = 1/K;
   let nout = 0;
   for(let k=0;k<K;k++){
-    let Dx = -P.lamp_d, Dy = 0, Dz = -P.lamp_h, wfac = 0;
+    kLampDx = -P.lamp_d; kLampDy = 0; kLampDz = -P.lamp_h; kLampWfac = 0;
     if(P.lamp_r > 0){
-      const rho = P.lamp_r;
       // 面光源采样点：与 splat 同一派生 hash32(seed ^ ray*C1 ^ pt*C2)，不消耗主流
       const hu = hash32((seed0 ^ Math.imul(ray>>>0, 0x9e3779b9) ^ Math.imul(k, 0x85ebca6b)) >>> 0);
       const ha = hash32(hu), hb = hash32(ha), hc = hash32(hb);
       const u1 = (ha>>>8)/16777216, u2 = (hb>>>8)/16777216, u3 = (hc>>>8)/16777216;
-      const cz = Math.cbrt(u1), rr = Math.sqrt(Math.max(0,1-cz*cz));
-      const ang = 6.283185307179586*u2;
-      const qx = rr*Math.cos(ang), qy = rr*Math.sin(ang);
-      Dx = -P.lamp_d - rho*qx;
-      Dy = -rho*qy;
-      const c = rho*cz;
-      if(ev.anz <= 1e-5){
-        Dz = -P.lamp_h - c*(2*u3-1);
-      } else {
-        if(!(c >= 1e-7*Math.max(rho,1))) continue;      // 与 GPU 同阈值
-        const ulim = Math.sqrt((Dx*Dx+Dy*Dy)*Math.max(0,1-ev.nz*ev.nz))/ev.anz;
-        const xlo_raw = (-P.lamp_h - c)/ulim, xhi_raw = (-P.lamp_h + c)/ulim;
-        const xlo = Math.max(-1, Math.min(1, xlo_raw)), xhi = Math.max(-1, Math.min(1, xhi_raw));
-        const whole = (xlo_raw > -1) && (xhi_raw < 1);
-        const dx = whole ? 2*c/ulim : xhi - xlo;
-        if(!(dx > 0)) continue;
-        const clo = Math.sqrt(Math.max(0,1-xlo*xlo)), chi = Math.sqrt(Math.max(0,1-xhi*xhi));
-        const csum = clo + chi;
-        let dth = Math.PI;
-        if(csum > 0) dth = Math.atan2(dx*(clo + xlo*(xhi+xlo)/csum), clo*chi + xlo*xhi);
-        if(!(dth > 1e-30)) continue;
-        // 与 GPU 同构：窗口完整覆盖灯盘时走高度域，避免 ulim*sin(小角度) 的精度放大
-        Dz = whole ? (-P.lamp_h - c + 2*c*u3) : (ulim*Math.sin(Math.asin(xlo) + u3*dth));
-        Dz = Math.max(-P.lamp_h-c, Math.min(-P.lamp_h+c, Dz));
-        wfac = 2*dth/(2*c*ev.sinchi*ev.anz);
-      }
+      const okLamp = kLampSample(u1, u2, u3, P.lamp_d, P.lamp_h, P.lamp_r, ev.anz, ev.nz, ev.sinchi);
+      if(!(okLamp > 0.0)) continue;
     }
-    nout += placeOne(sx,sy,sz,tx,ty,tz, ev, Dx,Dy,Dz, wfac, scale, out, nout);
+    nout += placeOne(sx,sy,sz,tx,ty,tz, ev, kLampDx, kLampDy, kLampDz, kLampWfac, scale, out, nout);
   }
   return nout;
 }
@@ -1008,7 +1036,7 @@ const $ = id => document.getElementById(id);
 // 方言：@f = float 标注；func 关键字在 GLSL 侧变 float；只允许标量与 return。
 function kernelToJS(src){
   const MATH = 'const sqrt=Math.sqrt,abs=Math.abs,min=Math.min,max=Math.max,cos=Math.cos,sin=Math.sin,'
-             + 'acos=Math.acos,atan2=Math.atan2,log=Math.log,exp=Math.exp,floor=Math.floor,float=(x)=>x;\n';
+             + 'acos=Math.acos,atan2=Math.atan2,asin=Math.asin,pow=Math.pow,log=Math.log,exp=Math.exp,floor=Math.floor,float=(x)=>x;\n';
   return MATH + src
     .replace(/@fv /g, 'let ')
     .replace(/@iv /g, 'let ')
@@ -3165,6 +3193,9 @@ vec3 sampleS0(uint seed, uint ray){
 ` + `
 float pOutX = 0.0, pOutY = 0.0, pOutZ = 0.0, pOutF = 0.0;
 float pOutJ = 0.0;
+float kEvNx = 0.0, kEvNy = 0.0, kSinchi = 0.0, kNzr = 0.0, kAnz = 0.0;
+int kEvK = 1;
+float kLampDx = 0.0, kLampDy = 0.0, kLampDz = 0.0, kLampWfac = 0.0;
 float fr(float x){ return x; }
 float atan2(float y, float x){ return atan(y, x); }
 void diagPhi(float phi, float bv, float J, float wfac){}
@@ -3223,57 +3254,23 @@ void main(){
     }
   }
   // ---- 放置求解器（C++ divergent_core PlaceOne） ----
-  vec3 nn=cross(s,t);
-  float sin2=dot(nn,nn);
-  if(sin2<1e-10){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-  float sinchi=sqrt(sin2);
-  float nzr=nn.z/sinchi, anz=abs(nzr);
-  float nx=nn.x, ny=nn.y, nz=nn.z;
-  int K=1;
-  if(lampR>0.0 && anz>1e-5){
-    float ulim0=lampD*sqrt(max(0.0,1.0-nzr*nzr))/anz;
-    float gap=ulim0-abs(lampH);
-    float reach=lampR*(1.0+abs(lampH)/max(lampD,1e-6));
-    if(gap < -1.0001*reach){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-    if(uLampK>1 && gap < 6.0*reach) K=uLampK;
+  if(int(kPreparePlace(s.x, s.y, s.z, t.x, t.y, t.z, lampR, lampD, lampH, uLampK)) == 0){
+    gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return;
   }
-  if(uLampPt>=K){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
+  if(uLampPt >= kEvK){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
+  float nx = kEvNx, ny = kEvNy;
+  float scale = 1.0/float(kEvK);
   float Dx=-lampD, Dy=0.0, Dz=-lampH, wfac=0.0;
-  float scale=1.0/float(K);
   if(lampR>0.0){
     uint hu=hash32(uSeed ^ (uint(ray)*0x9e3779b9u) ^ (uint(uLampPt)*0x85ebca6bu));
     uint h1=hash32(hu), h2=hash32(h1), h3=hash32(h2);
     float u1=float(h1>>8)*(1.0/16777216.0);
     float u2=float(h2>>8)*(1.0/16777216.0);
     float u3=float(h3>>8)*(1.0/16777216.0);
-    float rho=lampR;
-    float cz=pow(u1,0.33333333), rr=sqrt(max(0.0,1.0-cz*cz));
-    float ang=6.283185307179586*u2;
-    Dx=-lampD-rho*rr*cos(ang);
-    Dy=-rho*rr*sin(ang);
-    float c=rho*cz;
-    if(anz<=1e-5){
-      Dz=-lampH - c*(2.0*u3-1.0);
-    } else {
-      if(!(c >= 1e-7*max(rho,1.0))){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-      float ulim=sqrt((Dx*Dx+Dy*Dy)*max(0.0,1.0-nzr*nzr))/anz;
-      float xlo_raw=(-lampH-c)/ulim, xhi_raw=(-lampH+c)/ulim;
-      float xlo=clamp(xlo_raw,-1.0,1.0), xhi=clamp(xhi_raw,-1.0,1.0);
-      bool whole=(xlo_raw>-1.0)&&(xhi_raw<1.0);
-      float dx=whole?2.0*c/ulim:xhi-xlo;
-      if(!(dx>0.0)){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-      float clo=sqrt(max(0.0,1.0-xlo*xlo)), chi=sqrt(max(0.0,1.0-xhi*xhi));
-      float csum=clo+chi;
-      float dth=3.141592653589793;
-      if(csum>0.0) dth=atan(dx*(clo+xlo*(xhi+xlo)/csum), clo*chi+xlo*xhi);
-      if(!(dth>1e-30)){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-      // 窗口完整覆盖灯盘时，在高度域均匀采样即可（与"斜率均匀"数学等价）；
-      // 不能写成 ulim*sin(asin(xlo)+u3*dth)：ulim∝1/anz 可达 1e6 m，而角度 ~1e-6 rad，
-      // f32 下 asin/atan 的绝对误差 ~1e-7 rad 会放大成米级偏差，把灯点挪出灯盘。
-      Dz = whole ? (-lampH - c + 2.0*c*u3) : (ulim*sin(asin(xlo)+u3*dth));
-      Dz = clamp(Dz, -lampH-c, -lampH+c);      // 兜底：任何数值漂移都不得离开灯盘
-      wfac=2.0*dth/(2.0*c*sinchi*anz);
+    if(int(kLampSample(u1, u2, u3, lampD, lampH, lampR, kAnz, kNzr, kSinchi)) == 0){
+      gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return;
     }
+    Dx = kLampDx; Dy = kLampDy; Dz = kLampDz; wfac = kLampWfac;
   }
   float srcScale = (uSrcScale > 0.0 ? uSrcScale : 1.0);
   int okRoot = int(kPlaceOne(s.x, s.y, s.z, t.x, t.y, t.z, nx, ny,
@@ -3340,7 +3337,7 @@ void main(){
   vRoot=float(uRoot);
   vCol=ndc.x;
   vEl=asin(clamp(outd.z,-1.0,1.0));
-  vAnz=anz;
+  vAnz=kAnz;
   vDzN=abs(Dz+uLampH);                  // 采样灯高度相对真实高度的偏差（理论 ≤ 灯半径）
   vWfac=wfac;
   vSlot=float(gl_VertexID % max(uK,1));
