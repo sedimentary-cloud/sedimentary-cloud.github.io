@@ -331,6 +331,8 @@ function setup(c){
   cosMax = Math.cos(fov*0.5); oneMinusCosMax = 1 - cosMax; tanMax = Math.max(Math.tan(fov*0.5), 1e-6);
   boxMin = c.boxMin; boxMax = c.boxMax; layerExt = c.ext || 0; jeps = (c.jeps===undefined?1e-4:c.jeps);
   F32 = !!c.f32; PXCONV = (c.pxconv|0)||0; SLOTMIN = (c.slotMin|0)||0;
+  PHIH = c.phihist ? {n:new Float64Array(36), pass:new Float64Array(36)} : null;
+  SD = c.sampledump ? {n:0, phi:[], x:[], y:[], w:[], b:[], J:[], wf:[]} : null;
   srcList = c.sources; srcIndex = 0;
   setupGround(c.ground);
   acc = new Float32Array(W*H*3);
@@ -528,7 +530,9 @@ let layerExt=0;
 let jeps=1e-4;   // |J| 下限 = jeps*|D|，抑制近退化样本
 let F32=false;                              // ?f32=1：解三角用 Math.fround 模拟 float32
 let curWfac=0, curRoot=0;
-let SLOTMIN=0;                    // 当前出口是否走 wfac / 根序号（诊断用）
+let SLOTMIN=0;
+let PHIH=null;                                // ?phihist=1：按 φ 统计样本数与通过盒检数
+let SD=null, LASTS=null;                      // 样本级 dump：每个像素样本的 φ/J/b/wfac                    // 当前出口是否走 wfac / 根序号（诊断用）
 let PXCONV=0;                                // 像素取整约定：0=当前 1=减半像素 2=GPU 光栅化
 const wfCnt={root0:0,root1:0};
 const fr=(x)=>F32?Math.fround(x):x;
@@ -606,7 +610,10 @@ function placeOne(sx,sy,sz,tx,ty,tz, ev, Dx,Dy,Dz, wfac, scale, out, base){
     const px = cph*px0 - sph*py0, py = sph*px0 + cph*py0;
     const cA = Math.cos(P.az), sA = Math.sin(P.az);
     const wx = cA*px - sA*py, wy = sA*px + cA*py;
+    if(PHIH){ const b0 = Math.min(35, Math.floor((Math.atan2(sph, cph)*180/Math.PI + 180)/10)); PHIH.n[b0]++; }
     if(wx < boxMin[0] || wx > boxMax[0] || wy < boxMin[1] || wy > boxMax[1]) continue;
+    if(PHIH){ const b1 = Math.min(35, Math.floor((Math.atan2(sph, cph)*180/Math.PI + 180)/10)); PHIH.pass[b1]++; }
+    if(SD) LASTS = {phi:Math.atan2(sph,cph), b, J, wfac};
     if(P.cone_on){
       const ux = cph*sx - sph*sy, uy = sph*sx + cph*sy;
       if(ux*P.cone_ax[0] + uy*P.cone_ax[1] + sz*P.cone_ax[2] < P.cone_cos) continue;
@@ -709,6 +716,10 @@ function addPixel(skyx, skyy, skyz, w, cr, cg, cb){
   else { pxi = ((nx*0.5+0.5)*W)|0; pyi = ((1-(ny*0.5+0.5))*H)|0; }
   if(pxi<0||pxi>=W||pyi<0||pyi>=H) return;
   { if(curRoot){ wfCnt.root1++; } else { wfCnt.root0++; } }
+  if(SD && LASTS && SD.n < 20000){
+    SD.phi.push(LASTS.phi); SD.x.push(pxi); SD.y.push(pyi); SD.w.push(w);
+    SD.b.push(LASTS.b); SD.J.push(LASTS.J); SD.wf.push(LASTS.wfac?1:0); SD.n++;
+  }
   const o = (pyi*W+pxi)*3;
   acc[o] += w*cr; acc[o+1] += w*cg; acc[o+2] += w*cb;
 }
@@ -788,7 +799,7 @@ function tick(){
   if(!running) return;
   if(srcIndex >= srcList.length || raysDone >= budget){
     running = false; postImage(true);
-    self.postMessage({type:'done', rays: raysDone, wf: wfCnt});
+    self.postMessage({type:'done', rays: raysDone, wf: wfCnt, phi: PHIH ? {n:Array.from(PHIH.n), pass:Array.from(PHIH.pass)} : null});
     return;
   }
   const remain = Math.min(frameRays, perSource - srcDone, budget - raysDone);
@@ -2286,6 +2297,19 @@ function renderRenderEditor(){
   selectRow(box, 'CPU 像素取整', [['0','floor（当前）'],['1','floor(x-0.5)'],['2','GPU 光栅化']],
     String(state.render.pxconv|0), v=>{ state.render.pxconv=+v; });
   checkRow(box, 'CPU 分支计数（根序号）', state.wfcount===true, v=>{ state.wfcount=v; });
+  checkRow(box, '样本级 dump（φ→像素）', state.sampledump===true, v=>{ state.sampledump=v; });
+  checkRow(box, '仰角直方图（GPU）', state.elevHist===true, v=>{ state.elevHist=v; });
+  {
+    const hb=document.createElement('button'); hb.textContent='导出仰角直方图 JSON';
+    hb.style.marginTop='6px'; hb.style.width='100%';
+    hb.addEventListener('click', ()=>{
+      const d = state.lastHist || {bins:null, note:'先勾选「仰角直方图（GPU）」并渲染一次'};
+      const blob=new Blob([JSON.stringify(d,null,1)],{type:'application/json'});
+      const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='elev_hist.json'; a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+    });
+    box.append(hb);
+  }
   if(DEV.compact){
     const hint2=document.createElement('div'); hint2.className='hint';
     hint2.textContent='检测到竖屏/小屏，已切换紧凑布局并把光线预算降到 2M。';
@@ -2485,7 +2509,8 @@ function workerConfig(){
     boxMin:[state.layer.x0-ex,state.layer.y0-ey,state.layer.z0-ez],
     boxMax:[state.layer.x1-ex,state.layer.y1-ey,state.layer.z1-ez],
     ext:state.layer.ext||0,
-    jeps:1e-4, f32: state.render.f32?1:0, pxconv: state.render.pxconv|0,
+    jeps:1e-4, f32: state.render.f32?1:0, pxconv: state.render.pxconv|0, phihist: state.phihist?1:0,
+    sampledump: state.sampledump?1:0,
     sources: configSources(ex,ey,ez),
     seed:state.render.seed, budget:state.render.rays, frameRays:state.render.frameRays,
     ground: configGround(),
@@ -2834,7 +2859,7 @@ const GPU_SPLAT_VS = `#version 300 es
 precision highp float;
 precision highp int;
 uniform uint uSeed;
-uniform int uRoot, uK, uLens, uConeOn, uSlotMin;
+uniform int uRoot, uK, uLens, uConeOn, uSlotMin, uHist;
 uniform float uLampD, uLampH, uAz, uExt, uLampR;
 uniform float uJeps;
 uniform float uLensBlur;
@@ -3066,6 +3091,14 @@ void main(){
   else if(uLens==1){ float th=acos(clamp(cz,-1.0,1.0)); if(th>0.5*uFov){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; } r=th/(0.5*uFov); }
   else { if(cz<uCosMax){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; } r=(rxy/max(cz,1e-6))/uTanMax; }
   vec2 ndc = rxy>1e-7 ? vec2(cx/rxy, cy/rxy)*r : vec2(0.0);
+  if(uHist>0){
+    // 仰角直方图：outd.z 的 asin 均分 256 箱
+    float el = asin(clamp(outd.z,-1.0,1.0));
+    float bin = clamp(floor((el/1.5707963267948966*0.5+0.5)*256.0), 0.0, 255.0);
+    gl_Position = vec4(-1.0 + 2.0*(bin+0.5)/256.0, 0.0, 0.0, 1.0);
+    gl_PointSize=1.0;
+    return;
+  }
   gl_Position=vec4(ndc,0.0,1.0);
   gl_PointSize=1.0;
   int band=0; float uu=float(hash32(uint(ray) ^ 0x85ebca6bu)>>8)*(1.0/16777216.0);
@@ -3104,6 +3137,7 @@ in float vWf;
 uniform int uProbe;      // 1 = 计数+总量, 2 = 拆分 f 与 w, 3 = |J| / clamp / wfac
 out vec4 o;
 void main(){
+  if(uProbe==7){ o=vec4(1.0); return; }
   if(uProbe==1){ float vs=vColor.r+vColor.g+vColor.b; o=vec4(vIsG, 1.0, vs*vIsG, vs); return; }
   if(uProbe==2){ o=vec4(vF*vIsG, vW*vIsG, vF*(1.0-vIsG), vW*(1.0-vIsG)); return; }
   if(uProbe==3){ float L=1.0-vIsG; o=vec4(vClamp*L, vJabs*L, vWf*L, L); return; }
@@ -3248,7 +3282,7 @@ function initGPU(){
   }
   const tl={}, sl={}, ol={};
   for(const n of ['uSeed','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(traceProg,n);
-  for(const n of ['uSeed','uRoot','uK','uLens','uConeOn','uSlotMin','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uLampR','uLampK','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe']) sl[n]=gl.getUniformLocation(splatProg,n);
+  for(const n of ['uSeed','uRoot','uK','uLens','uConeOn','uSlotMin','uHist','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uLampR','uLampK','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe']) sl[n]=gl.getUniformLocation(splatProg,n);
   for(const n of ['uAccum','uScale','uExposure']) ol[n]=gl.getUniformLocation(toneProg,n);
   const medProg=gpuCompile(gl, GPU_TONE_VS, GPU_MED_FS, null);
   const ml={}; for(const n of ['uSrc','uK']) ml[n]=gl.getUniformLocation(medProg,n);
@@ -3281,6 +3315,20 @@ function initGPU(){
 
 
 let probeTex=null, probeFbo=null;
+let histTex=null, histFbo=null;
+function histInit(gl){
+  if(histFbo) return;
+  histTex=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,histTex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,256,1,0,gl.RGBA,gl.FLOAT,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  histFbo=gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER,histFbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,histTex,0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.bindTexture(gl.TEXTURE_2D,null);
+}
 function probeInit(gl){
   if(probeFbo) return;
   probeTex=gl.createTexture();
@@ -3351,6 +3399,7 @@ function renderGPU(){
   const cfg=workerConfig();
   const res=state.cam.res;
   gpuR.makeAccum(res,res);
+  if(state.elevHist){ histInit(gl); gl.bindFramebuffer(gl.FRAMEBUFFER,histFbo); gl.viewport(0,0,256,1); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
   if(state.gpuProbe){
     probeInit(gl);
     gl.bindFramebuffer(gl.FRAMEBUFFER,probeFbo); gl.viewport(0,0,1,1);
@@ -3374,7 +3423,7 @@ function renderGPU(){
   const nCry=Math.max(1,cfg.crystals.length);
   const cryW=cfg.crystals.map(c=>Math.max(0,c.weight||0));
   const cryTot=cryW.reduce((a,b)=>a+b,0)||1;
-  gpuJob={cfg,gl,tl,sl,res,nSrc,nCry,cryW,cryTot,total,probe:state.gpuProbe||0,perSrc:Math.ceil(total/nSrc),
+  gpuJob={cfg,gl,tl,sl,res,nSrc,nCry,cryW,cryTot,total,probe:state.gpuProbe||0,hist:state.elevHist?1:0,perSrc:Math.ceil(total/nSrc),
           si:0,ci:0,remain:0,traced:0,seedBase:0,stop:false,raf:0,lastPresent:0,lastPresentRays:0,lastEv:16,K:gpuR.K,t0:performance.now()};
   renderedSig=null; staleShown=false;
   gpuTiming.trace=0; gpuTiming.splat=0; gpuTiming.pending=[];
@@ -3485,6 +3534,7 @@ function gpuBatch(){
   gl.uniform1ui(sl.uSeed, (j.seedBase + j.traced)>>>0);
   gl.uniform1i(sl.uK, K);
   gl.uniform1i(sl.uSlotMin, j.cfg.slotMin|0);
+  gl.uniform1i(sl.uHist, j.hist?1:0);
   gl.bindVertexArray(gpuR.splatVAO);
   const nPt=j.nPt;
   for(let pt=0;pt<nPt;pt++){
@@ -3501,6 +3551,17 @@ function gpuBatch(){
       gl.uniform1i(sl.uRoot, 1); gl.drawArrays(gl.POINTS, 0, n*K);
     }
     gl.uniform1i(sl.uProbe,0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,gpuR.getFbo()); gl.viewport(0,0,j.res,j.res);
+  }
+  if(j.hist){
+    gl.bindFramebuffer(gl.FRAMEBUFFER,histFbo); gl.viewport(0,0,256,1);
+    gl.uniform1i(sl.uProbe,7); gl.uniform1i(sl.uHist,1);
+    for(let pt=0;pt<nPt;pt++){
+      gl.uniform1i(sl.uLampPt, pt);
+      gl.uniform1i(sl.uRoot, 0); gl.drawArrays(gl.POINTS, 0, n*K);
+      gl.uniform1i(sl.uRoot, 1); gl.drawArrays(gl.POINTS, 0, n*K);
+    }
+    gl.uniform1i(sl.uProbe,0); gl.uniform1i(sl.uHist,0);
     gl.bindFramebuffer(gl.FRAMEBUFFER,gpuR.getFbo()); gl.viewport(0,0,j.res,j.res);
   }
   gl.bindVertexArray(null);
@@ -3898,6 +3959,14 @@ function gpuFinish(){
     let mx=0; for(let i=0;i<rawF.length;i+=4){ const v=rawF[i]+rawF[i+1]+rawF[i+2]; if(v>mx) mx=v; }
     document.title='GPUMAX='+mx.toFixed(4)+' EV='+ev.toFixed(2)+' rays='+j.traced;
   }catch(e){}
+  if(j.hist){ try{
+    gl.bindFramebuffer(gl.FRAMEBUFFER,histFbo);
+    const hb=new Float32Array(256*4); gl.readPixels(0,0,256,1,gl.RGBA,gl.FLOAT,hb);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    const bins=new Array(256); for(let i=0;i<256;i++) bins[i]=hb[i*4];
+    state.lastHist={bins, cfg:workerConfig(), rays:j.traced, t:new Date().toISOString()};
+    document.title='HIST rays='+j.traced+' sum='+bins.reduce((a,b)=>a+b,0).toFixed(0);
+  }catch(e){ document.title='HIST ERR '+e.message; } }
   if(j.probe){ try{
     gl.bindFramebuffer(gl.FRAMEBUFFER,probeFbo);
     const pr=new Float32Array(4); gl.readPixels(0,0,1,1,gl.RGBA,gl.FLOAT,pr);
@@ -4028,6 +4097,9 @@ if(qs.get('cfg')){ try{
 }catch(e){ console.error('cfg param', e); } }
 if(qs.get('f32')==='1') state.render.f32=true;
 if(qs.get('wfcount')==='1') state.wfcount=true;
+if(qs.get('phihist')==='1') state.phihist=true;
+if(qs.get('sampledump')==='1') state.sampledump=true;
+if(qs.get('elevhist')==='1') state.elevHist=true;
 if(qs.get('rays')) state.render.rays=parseFloat(qs.get('rays'));
 if(qs.get('res')) state.cam.res=parseInt(qs.get('res'),10);
 if(qs.get('ground')==='0') state.ground.on=false;
