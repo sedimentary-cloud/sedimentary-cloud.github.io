@@ -3005,6 +3005,7 @@ precision highp float;
 precision highp int;
 uniform uint uSeed;
 uniform int uRoot, uK, uLens, uConeOn, uSlotMin, uHist, uProbe;
+uniform float uSrcScale;   // 每条光线的权重反比于该光源分到的预算（不等分但无偏）
 uniform float uLampD, uLampH, uAz, uExt, uLampR;
 uniform float uJeps;
 uniform float uLensBlur;
@@ -3203,7 +3204,7 @@ void main(){
   }
   float ttx=cph*t.x-sph*t.y, tty=sph*t.x+cph*t.y;
   vec3 outd=vec3(ca*ttx-sa*tty, sa*ttx+ca*tty, t.z);
-  float f=(wfac>0.0?wfac:(2.0/max(abs(J), uJeps*length(vec3(Dx,Dy,Dz)))))*scale;
+  float f=(wfac>0.0?wfac:(2.0/max(abs(J), uJeps*length(vec3(Dx,Dy,Dz)))))*scale*(uSrcScale>0.0?uSrcScale:1.0);
   if(uExt>0.0){
     vec3 Pw=vec3(wx,wy,pzs);
     vec3 toLamp=vec3(-(ca*s.x-sa*s.y), -(sa*s.x+ca*s.y), -s.z);
@@ -3457,7 +3458,7 @@ function initGPU(){
   }
   const tl={}, sl={}, ol={};
   for(const n of ['uSeed','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(traceProg,n);
-  for(const n of ['uSeed','uRoot','uK','uLens','uConeOn','uSlotMin','uHist','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uLampR','uLampK','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe']) sl[n]=gl.getUniformLocation(splatProg,n);
+  for(const n of ['uSeed','uRoot','uK','uLens','uConeOn','uSlotMin','uHist','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uLampR','uLampK','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe','uSrcScale']) sl[n]=gl.getUniformLocation(splatProg,n);
   for(const n of ['uAccum','uScale','uExposure']) ol[n]=gl.getUniformLocation(toneProg,n);
   const medProg=gpuCompile(gl, GPU_TONE_VS, GPU_MED_FS, null);
   const ml={}; for(const n of ['uSrc','uK']) ml[n]=gl.getUniformLocation(medProg,n);
@@ -3618,6 +3619,8 @@ function startUnitJob(){
   const src=j.cfg.sources[j.si], cr=j.cfg.crystals[j.ci];
   if(!src || !cr){ return; }
   j.remain=Math.max(1, Math.round((j.budget[j.si]||j.perSrc) * (j.cryW[j.ci]/j.cryTot)));
+  // 预算多的光源每条光线权重小：贡献回到 ∝ intensity，分配只影响方差
+  j.srcScale=(j.total/j.nSrc)/Math.max(1,(j.budget&&j.budget[j.si])||j.perSrc);
   j.seedBase=((j.cfg.seed + j.si*7717)>>>0) ^ 0;
   const thmax=j.cfg.fov*0.5;
   j.cam={alt:j.cfg.camAlt,az:j.cfg.camAz,fov:j.cfg.fov,lens:j.cfg.lens,
@@ -3649,6 +3652,7 @@ function applySplatUnit(j, src){
   const gl=j.gl, sl=j.sl, cfg=j.cfg;
   gl.useProgram(gpuR.splatProg);
   gl.uniform1i(sl.uLens, j.cam.lens);
+  gl.uniform1f(sl.uSrcScale, j.srcScale>0?j.srcScale:1);
   gl.uniform1i(sl.uConeOn, src.cone_on?1:0);
   gl.uniform1f(sl.uLampD, src.lamp_d); gl.uniform1f(sl.uLampH, src.lamp_h);
   gl.uniform1f(sl.uAz, src.az); gl.uniform1f(sl.uExt, cfg.ext||0);
