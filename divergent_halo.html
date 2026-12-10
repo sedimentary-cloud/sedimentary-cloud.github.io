@@ -216,6 +216,17 @@ button.ghost{background:transparent}
   </aside>
 </div>
 
+<!-- 共享内核源：单一源 + 转译（见主脚本 buildKernelSources）。
+     方言约定：@f = float 类型标注（JS 侧去掉、GLSL 侧变 float）；func 关键字在 GLSL 侧变 float。
+     只允许标量运算与 return，保证两语言语法等价。 -->
+<script type="text/kernel" id="kernShared">
+function fresnel2(@f ci, @f ct, @f rr){
+  const Rs = (rr*ci - ct)/(rr*ci + ct);
+  const Rp = (ci - rr*ct)/(ci + rr*ct);
+  return 0.5*(Rs*Rs + Rp*Rp);
+}
+</script>
+
 <script id="workerSrc" type="text/plain">const DEG=Math.PI/180;
 // 子午线方向中值滤波：只把显著高于窗口中值的像素压到中值，去掉单条光线造成的亮斑。
 // 开销 O(W·H·(2K+1)² log)，用复用的类型数组收集邻居，避免逐像素分配。
@@ -280,11 +291,6 @@ function pcg(){ st=(Math.imul(st,747796405)+2891336453)>>>0; const w=Math.imul((
 function rnd(){ return (pcg()>>>8)*5.960464477539063e-8; }
 
 let crystals=[], cryCum=[], cryTotal=1, curCry=-1;
-// 稳定的 Fresnel（与 GPU 完全同一公式）：ci=|cos_i|，ct=cos_t，rr=n1/n2
-function fresnel2(ci, ct, rr){
-  const Rs=(rr*ci-ct)/(rr*ci+ct), Rp=(ci-rr*ct)/(ci+rr*ct);
-  return 0.5*(Rs*Rs+Rp*Rp);
-}
 function gauss(){ let u=0,v=0; while(u<=0) u=rnd(); v=rnd(); return Math.sqrt(-2*Math.log(u))*Math.cos(TAU*v); }
 function sampleZenGauss(){
   // 折叠高斯提议 + sinθ 接受：精确得到 ∝ N(θ;θ0,σ)·sinθ 的分布，无 LUT 分辨率限制
@@ -873,6 +879,19 @@ self.onmessage = function(e){
 const DEG = Math.PI/180;
 // ================= §1 常量与工具 =================
 const $ = id => document.getElementById(id);
+
+// ---- 共享内核源 → 两侧代码（单一源 + 转译）----
+// 方言：@f = float 标注；func 关键字在 GLSL 侧变 float；只允许标量与 return。
+function kernelToJS(src){ return src.replace(/@f /g, ''); }
+function kernelToGLSL(src){
+  return src
+    .replace(/@f /g, 'float ')
+    .replace(/\bconst\b/g, 'float')
+    .replace(/\bfunc(?:tion)?\b/g, 'float');
+}
+const KERNEL_SRC = (()=>{ const el=document.getElementById('kernShared'); return el ? el.textContent : ''; })();
+const KERNEL_JS = kernelToJS(KERNEL_SRC);
+const KERNEL_GLSL = kernelToGLSL(KERNEL_SRC);
 // 观察者眼睛离地高度（米）：相机位置 (x,y,z) 中 z 是脚下高度，光路以眼睛为原点
 const EYE_HEIGHT = 1.6;
 // 拖动画面转视角：每像素改变的角度（度）与拖动中的重启节流（毫秒）
@@ -2547,7 +2566,7 @@ let worker=null, running=false, imgCtx=null;
 let rendering=false;        // 是否正在渲染（决定视角变化要不要重启）
 function ensureWorker(){
   if(worker) return;
-  const src=$('workerSrc').textContent;
+  const src=KERNEL_JS + $('workerSrc').textContent;   // 共享内核源（JS 版）前缀
   worker=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})));
   worker.onmessage=(e)=>{
     const m=e.data;
@@ -2906,18 +2925,13 @@ out vec4 v6; out vec4 v7; out vec4 v8; out vec4 v9; out vec4 v10;
 uint hash32(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
 uint pcgNext(inout uint s){ s=s*747796405u+2891336453u; uint w=((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
 float rnd(inout uint s){ return float(pcgNext(s)>>8)*(1.0/16777216.0); }
-// 稳定的 Fresnel（与 CPU fresnel2 同一公式）：ci=|cos_i|，ct=cos_t，rr=n1/n2
-float fresnel2(float ci, float ct, float rr){
-  float Rs=(rr*ci-ct)/(rr*ci+ct), Rp=(ci-rr*ct)/(ci+rr*ct);
-  return 0.5*(Rs*Rs+Rp*Rp);
-}
 vec3 sampleTrap(vec3 A0,vec3 A1,vec3 B0,vec3 B1,float r1,float r2){
   float w0=length(A1-A0), w1=length(B1-B0), dw=w1-w0, ss;
   if(abs(dw)<1e-6) ss=r1; else ss=(-w0+sqrt(max(w0*w0+r1*(w1*w1-w0*w0),0.0)))/dw;
   vec3 E0=mix(A0,B0,ss), E1=mix(A1,B1,ss);
   return mix(E0,E1,r2);
 }
-` + S0_HASH + `
+` + KERNEL_GLSL + S0_HASH + `
 void main(){
   uint ray=uint(gl_VertexID)+uRayBase;
   uint st=hash32(uSeed+ray*0x9e3779b9u);
