@@ -2230,6 +2230,19 @@ function renderRenderEditor(){
   slider(box,'中值滤波窗口（像素半径）','mwin',0,4,1,r,()=>{},
     v=>{ const n=Math.round(+v||0); return n===0?'关闭（不滤波）':n+' px'; });
   slider(box,'冰晶内反射次数','bounces',1,5,1,state,()=>{},v=>Math.round(+v)+' 次（出口 '+(Math.round(+v)+1)+' 个）');
+  {
+    // 随机种子：CPU 与 GPU 都用它；同一 seed 可复现同一次渲染
+    const row=document.createElement('div'); row.className='row';
+    const lb=document.createElement('label'); lb.textContent='随机种子';
+    const inp=document.createElement('input'); inp.type='number'; inp.step=1; inp.min=1;
+    inp.value=String(state.render.seed===undefined?12345:state.render.seed);
+    inp.style.width='110px';
+    inp.addEventListener('change', ()=>{
+      const v=Math.max(1, Math.floor(+inp.value||1));
+      state.render.seed=v; inp.value=String(v);
+    });
+    row.append(lb, inp); box.append(row);
+  }
   selectRow(box, '分辨率', [256,384,512,768,1024,1152,1280,1536,1792,2048].map(n=>[n,String(n)]),
     state.cam.res, v=>{ state.cam.res=parseInt(v); });
   const dumpBtn=document.createElement('button'); dumpBtn.textContent='导出浮点数据（dump.json + dump.f32）';
