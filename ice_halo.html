@@ -1985,8 +1985,8 @@ function renderCrystalEditor(){
   zs.addEventListener('change', ()=>{ c.zenMode=parseInt(zs.value); buildCrystal(); renderCrystalEditor(); });
   zr.append(zl,zs); cOri.append(zr);
   if(c.zenMode!==0){
-    crySlider(cOri,'天顶角均值','zenMean',0,180,1,c,buildCrystal, v=>v.toFixed(0)+'°');
-    if(c.zenMode>=2) cryLogSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,40,c,buildCrystal, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
+    crySlider(cOri,'天顶角均值','zenMean',0,180,1,c,()=>buildPreview(), v=>v.toFixed(0)+'°');
+    if(c.zenMode>=2) cryLogSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,40,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
   }
   const rr=document.createElement('div'); rr.className='row';
   const rl=document.createElement('label'); rl.textContent='滚转分布';
@@ -1996,7 +1996,7 @@ function renderCrystalEditor(){
   rs.addEventListener('change', ()=>{ c.rollMode=parseInt(rs.value); if(c.rollMode && !(c.rollStd>0)) c.rollStd=1; buildCrystal(); renderCrystalEditor(); });
   rr.append(rl,rs); cOri.append(rr);
   if(c.rollMode===1){
-    crySlider(cOri,'滚转均值','rollMean',0,360,1,c,()=>{}, v=>v.toFixed(0)+'°');
+    crySlider(cOri,'滚转均值','rollMean',0,360,1,c,()=>buildPreview(), v=>v.toFixed(0)+'°');
     cryLogSlider(cOri,'滚转 σ（对数）','rollStd',0.01,90,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
   }
   const btns=document.createElement('div'); btns.className='btns';
