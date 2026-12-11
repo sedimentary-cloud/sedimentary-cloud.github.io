@@ -137,7 +137,7 @@ button.ghost{background:transparent}
     <canvas id="viewimg"></canvas>
     <canvas id="viewgpu"></canvas>
     <div id="labels"></div>
-    <div id="hud">3D 场景 · 拖拽旋转 / 滚轮缩放 / 右键平移</div>
+    <div id="hud">3D 场景 · 拖拽旋转 / 滚轮缩放 / 右键平移 · <b>点灯可直接拖动改位置 · Shift 改高度 · Alt 精细（1/10 速）· 方向键 ±1m</b></div>
     <div id="tabs"><button id="tab3d" class="on">3D 场景</button><button id="tabImg">渲染结果</button></div>
   </div>
 
@@ -1290,6 +1290,21 @@ function citySources(){
   push('东方明珠 蓝色射灯', 957, -482, 461, 30, 180, 0, 6500, 1800, [0.28, 0.5, 1.0]);
   // 人民英雄纪念塔（苏州河与黄浦江交汇处、外白渡桥南侧）：红色射灯，亮度与东方明珠相同
   push('人民英雄纪念塔 红色射灯', -242, 31, 30, 30, 180, 0, 6500, 1800, [1.0, 0.14, 0.10]);
+  // 外滩沿江黄色射灯：从外白渡桥沿中山东一路往南，到延安东路为止（不继续延伸）
+  {
+    const path=[[-352,168],[-491,-323],[-388,-598],[-48,-1130]];
+    const segs=[]; let total=0;
+    for(let i=1;i<path.length;i++){ const dd=Math.hypot(path[i][0]-path[i-1][0], path[i][1]-path[i-1][1]); segs.push(dd); total+=dd; }
+    const N=Math.max(2, Math.round(total/40));
+    for(let k=0;k<=N;k++){
+      const t=total*k/N; let acc=0, i=1;
+      while(i<segs.length && acc+segs[i-1]<t){ acc+=segs[i-1]; i++; }
+      const u=(t-acc)/(segs[i-1]||1);
+      const x=path[i-1][0]+(path[i][0]-path[i-1][0])*u;
+      const y=path[i-1][1]+(path[i][1]-path[i-1][1])*u;
+      push('外滩 黄色射灯', Math.round(x), Math.round(y), 35, 25, 180, 0, 2400, 300);
+    }
+  }
   // 4) 随机点缀射灯：暂时不启用
   // for(const A of CITY.ac) push('点缀射灯', A[0], A[1], A[2], A[3], A[4], A[5], A[6], A[7]/100, CITY.tint[A[8]]);
   return out;
@@ -1459,11 +1474,16 @@ class Scene3D {
       else multi=true;                 // 一旦出现第二根手指，本次就不算点击
       if(pts.size===2){ startPinch(); return; }
       if(pts.size>2) return;
+      if(pts.size===1 && e.pointerType==='mouse' && e.button===0 && this.onPick){
+        const rect=c.getBoundingClientRect();
+        if(this.onPick(e.clientX-rect.left, e.clientY-rect.top, e)){ mode='drag'; lx=e.clientX; ly=e.clientY; return; }
+      }
       mode = (e.pointerType==='mouse' && e.button===1) ? 'pan' : 'orbit';
       lx=e.clientX; ly=e.clientY;
       if(mode==='pan') e.preventDefault();
     });
     const endPt = e=>{
+      if(mode==='drag'){ mode=null; if(this.onDragEnd) this.onDragEnd(e); }
       pts.delete(e.pointerId);
       if(pts.size===1){ const p=[...pts.values()][0]; lx=p.x; ly=p.y; mode='orbit'; }
       else if(pts.size===0){ mode=null; }
@@ -1490,6 +1510,7 @@ class Scene3D {
       }
       if(!mode) return;
       const dx=e.clientX-lx, dy=e.clientY-ly; lx=e.clientX; ly=e.clientY;
+      if(mode==='drag'){ if(this.onDragMove) this.onDragMove(e); return; }
       if(mode==='orbit'){
         this.orbit.az -= dx*0.006;
         this.orbit.el = Math.max(-1.45, Math.min(1.45, this.orbit.el + dy*0.006));
@@ -1649,6 +1670,37 @@ class Scene3D {
     const w=m[3]*pt[0]+m[7]*pt[1]+m[11]*pt[2]+m[15];
     if(!(w>1e-6)) return null;
     return [ (x/w*0.5+0.5)*this._cw, (-y/w*0.5+0.5)*this._ch, w ];
+  }
+  // ---- 屏幕拾取与拖拽的几何工具 ----
+  camBasis(){
+    const o=this.orbit, ce=Math.cos(o.el);
+    const eye=[o.target[0]+o.dist*ce*Math.cos(o.az), o.target[1]+o.dist*ce*Math.sin(o.az), o.target[2]+o.dist*Math.sin(o.el)];
+    let f=[o.target[0]-eye[0], o.target[1]-eye[1], o.target[2]-eye[2]];
+    const fl=Math.hypot(f[0],f[1],f[2])||1; f=[f[0]/fl,f[1]/fl,f[2]/fl];
+    let r=[f[1],-f[0],0];
+    const rl=Math.hypot(r[0],r[1])||1; r=[r[0]/rl,r[1]/rl,0];
+    const u=[r[1]*f[2]-r[2]*f[1], r[2]*f[0]-r[0]*f[2], r[0]*f[1]-r[1]*f[0]];
+    return {eye, fwd:f, right:r, up:u};
+  }
+  rayDir(mx,my){
+    const b=this.camBasis();
+    const asp=(this._cw||1)/(this._ch||1);
+    const ndcX=(mx/(this._cw||1))*2-1, ndcY=1-(my/(this._ch||1))*2;
+    const th=Math.tan(45*Math.PI/360);
+    let d=[0,0,0];
+    for(let i=0;i<3;i++) d[i]=b.fwd[i]+b.right[i]*th*asp*ndcX+b.up[i]*th*ndcY;
+    const l=Math.hypot(d[0],d[1],d[2])||1;
+    return [d[0]/l,d[1]/l,d[2]/l];
+  }
+  hitZ(mx,my,z0){                       // 屏幕点 → 水平面 z=z0 的交点
+    const b=this.camBasis(), d=this.rayDir(mx,my);
+    if(Math.abs(d[2])<1e-6) return null;
+    const t=(z0-b.eye[2])/d[2];
+    if(!(t>0)) return null;
+    return [b.eye[0]+d[0]*t, b.eye[1]+d[1]*t, t];
+  }
+  pitchZ(){                             // 一个屏幕像素在该距离处折算多少世界单位
+    return 2*Math.tan(45*Math.PI/360)*this.orbit.dist/(this._ch||1);
   }
   draw(){
     const gl=this.gl;
@@ -1839,6 +1891,64 @@ function updateLabels(R){
 }
 
 const view = new Scene3D($('view3d'));
+
+// ---- 3D 视图里的光源直接编辑 ----
+// 点击选中（屏幕上 14px 内最近的投影点；已选中项放宽到 20px）、拖动改 XY、Shift+拖动改高度、
+// 方向键 ±1m（Shift ±10m）、PageUp/PageDown 改高度。
+let _drag3d=null, _drag3dRaf=0;
+function srcScreenRadius(){ return 14; }
+view.onPick=(mx,my)=>{
+  if(!state.sources.length) return false;
+  let best=-1, bestD=1e9;
+  for(let i=0;i<state.sources.length;i++){
+    const s=state.sources[i], q=view.project([s.x,s.y,s.z]);
+    if(!q) continue;
+    const d=Math.hypot(q[0]-mx, q[1]-my);
+    const lim = (i===state.sel) ? 20 : srcScreenRadius();
+    if(d<lim && d<bestD){ bestD=d; best=i; }
+  }
+  if(best<0) return false;
+  state.sel=best;
+  const s=state.sources[best];
+  const hit=view.hitZ(mx,my,s.z);
+  _drag3d={ i:best, ox:(hit? s.x-hit[0] : 0), oy:(hit? s.y-hit[1] : 0), z0:s.z, my0:my };
+  renderSourceList(); renderSourceEditor(); buildScene();
+  return true;
+};
+view.onDragMove=(e)=>{
+  const d=_drag3d; if(!d) return;
+  const s=state.sources[d.i]; if(!s) return;
+  const r=view.canvas.getBoundingClientRect();
+  const mx=e.clientX-r.left, my=e.clientY-r.top;
+  const k = e.altKey ? 0.1 : 1;          // Alt = 1/10 速，精细调整
+  if(e.shiftKey){
+    const tz=Math.max(0, d.z0-(my-d.my0)*view.pitchZ());
+    s.z=Math.round(s.z+(tz-s.z)*k);
+  } else {
+    const h=view.hitZ(mx,my,d.z0);
+    if(h){
+      s.x=Math.round(s.x+((h[0]+d.ox)-s.x)*k);
+      s.y=Math.round(s.y+((h[1]+d.oy)-s.y)*k);
+    }
+  }
+  if(!_drag3dRaf) _drag3dRaf=requestAnimationFrame(()=>{ _drag3dRaf=0; buildScene(); });
+};
+view.onDragEnd=()=>{ _drag3d=null; renderSourceList(); renderSourceEditor(); buildScene(); };
+document.addEventListener('keydown', e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey) return;
+  const tag=(document.activeElement&&document.activeElement.tagName)||'';
+  if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT') return;
+  const s=state.sources[state.sel]; if(!s) return;
+  const d=e.shiftKey?10:1;
+  let moved=false;
+  if(e.key==='ArrowLeft'){ s.x-=d; moved=true; }
+  else if(e.key==='ArrowRight'){ s.x+=d; moved=true; }
+  else if(e.key==='ArrowUp'){ s.y+=d; moved=true; }
+  else if(e.key==='ArrowDown'){ s.y-=d; moved=true; }
+  else if(e.key==='PageUp'){ s.z=Math.round(s.z+d); moved=true; }
+  else if(e.key==='PageDown'){ s.z=Math.max(0,Math.round(s.z-d)); moved=true; }
+  if(moved){ e.preventDefault(); buildScene(); renderSourceEditor(); }
+});
 const prev = new Scene3D($('crystalPrev'));
 prev.orbit = {az: 28*DEG, el: 14*DEG, dist: 2.4, target: [0,0,0]};
 
@@ -1868,6 +1978,7 @@ function groundTable(g){
 function groundVisTable(){
   const g=state.ground;
   if(!g || g.on===false || !g.show3d) return null;
+  if(_drag3d) return _gc.table;          // 拖动光源期间不重算地面表（一次重建要好几秒）
   return groundTable(g);
 }
 // 对数色标：深蓝(暗) → 蓝 → 橙 → 米白(亮)
