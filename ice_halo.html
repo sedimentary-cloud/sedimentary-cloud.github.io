@@ -1,5 +1,28 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
+<!--
+  ice_halo.html — 平行日光的冰晶晕模拟器（单文件，无外部依赖）
+
+  文件结构
+    <style>              样式：布局 / 侧栏可折叠分区 / 预览画布
+    <div id="app">
+      #stage             舞台：GPU 画布 #view、CPU 回退画布 #view2d、HUD、错误框
+      <aside>            侧栏：光源 / 冰晶 / 追踪参数 / 相机 / 渲染 / 关于（六段可折叠）
+    script#cpuSrc       CPU 内核（Blob Worker，按横向条带渲染）
+    script（第二个）    主脚本，按 §1–§9 分节：
+      §1 光谱            9 波段 CIE 拟合 / Sellmeier 折射率 / 色温黑体加权
+      §2 GL 基础设施     WebGL2 上下文、着色器编译链接、纹理与缓冲
+      §3 着色器          trace VS（transform feedback）/ splat VS / tone
+      §4 状态与几何      晶体形状生成、取向 LUT、多冰晶、三维预览
+      §5 渲染            批次循环、TF 回读、浮点累加、色调映射与自动曝光
+      §6 UI              冰晶列表 / 编辑器 / 控件绑定
+      §7 CPU 回退        多 Worker 分条带渲染与合并
+      §8 交互            拖动画面转视角、参数变化清屏重绘
+      §9 调试与自动化    URL 参数、基准测试、CPU 信息
+
+  数据流（GPU）：
+    trace VS  ──TF──▶ tfBuf ──▶ splat VS ──▶ accumTex(RGBA32F) ──▶ tone ──▶ 画布
+-->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -93,7 +116,6 @@
       <input type="range" id="sTemp" min="1800" max="12000" step="100" value="6500">
       <canvas id="specPrev"></canvas>
       <div class="hint">黑体谱给 9 个波段重新加权；按 Σw·Y 归一，亮度不变、只改色相。</div>
-      <div id="specHost"></div>
     </div>
   </details>
 
@@ -554,7 +576,7 @@ const $ = id => document.getElementById(id);
 const errBox = $('err');
 function fail(msg){ errBox.style.display='block'; errBox.textContent += msg + "\n"; console.error(msg); }
 
-// ---------------- GL ----------------
+// ================= §2 GL 基础设施 =================
 const WANT_CPU = new URLSearchParams(location.search).get('cpu') === '1';
 const canvas = $('view');
 const cpuCanvas = $('view2d');
@@ -568,7 +590,7 @@ if(gl && !extCBF){ fail("缺少 EXT_color_buffer_float：无法使用浮点累�
 
 let W = canvas.width, H = canvas.height;
 
-// ---------------- 光谱 ----------------
+// ================= §1 光谱 =================
 // 9 波段（400..700nm），Wyman 的 CIE 1931 拟合 -> 线性 sRGB；n 用 Sellmeier。
 const NBANDS = 9;
 const BAND_LAMBDA = [];
@@ -663,7 +685,7 @@ function drawSpecPreview(){
 }
 
 
-// ---------------- 着色器 ----------------
+// ================= §3 着色器 =================
 function traceVS(k){ return `#version 300 es
 #define KEXITS ${k}
 precision highp float;
@@ -1003,7 +1025,7 @@ void main(){
   o = vec4(pow(x, vec3(1.0/2.2)), 1.0);
 }`;
 
-// ---------------- GL helpers ----------------
+// ================= §2 GL 基础设施（编译/链接） =================
 function compile(type, src, name){
   const s = gl.createShader(type);
   gl.shaderSource(s, src); gl.compileShader(s);
@@ -1054,7 +1076,7 @@ if(GL_OK){
   SU = locs(splatProg, ['uCam','uFov','uCosMax','uOneMinusCosMax','uTanMax','uLens','uK','uNB','uGround','uBandTex']);
   OU = locs(toneProg, ['uAccum','uScale','uExposure']);
 
-  // ---------------- 资源 ----------------
+  // ================= §3 着色器资源（纹理 / 缓冲 / TF） =================
   bandTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, bandTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, NBANDS, 1, 0, gl.RGBA, gl.FLOAT, bandData);
@@ -1086,7 +1108,7 @@ if(GL_OK){
   gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
 }
 
-// ---------------- 状态 ----------------
+// ================= §4 状态与几何 =================
 const ORIENT_PRESETS = {
   column: { label:'柱状 column',  short:'柱状',   type:0, height:1.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:90, zenStd:1.5, rollMode:0, rollMean:0, rollStd:0 },
   plate:  { label:'片状 plate',   short:'片状',   type:0, height:0.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:0,  zenStd:1.5, rollMode:0, rollMean:0, rollStd:0 },
@@ -1196,7 +1218,7 @@ function buildShape(){
 }
 
 
-// ---------------- 冰晶三维预览（2D canvas 手绘，无额外 GL 上下文）----------------
+// ================= §4 状态与几何 · 冰晶三维预览（2D canvas 手绘） =================
 // 画的是当前选中冰晶的几何 + 它的取向（天顶角倾斜、竖直参考线）。
 const prevCv = $('crystalPrev');
 let prevAz = 28*DEG, prevEl = 18*DEG, prevDrag = null;
@@ -1330,7 +1352,7 @@ function bindPrevDrag(){
 bindPrevDrag();
 window.addEventListener('resize', ()=>{ try{ drawCrystalPreview(); }catch(_){} });
 
-// ---------------- 多冰晶（与 divergent_halo 对齐） ----------------
+// ================= §4 状态与几何 · 多冰晶 =================
 function buildShapeFor(c){
   const h2=c.height, pyr=c.type===1;
   const h1=pyr?c.upper:0, h3=pyr?c.lower:0;
@@ -1563,7 +1585,7 @@ function clearAccum(){
   state.samples = 0;
 }
 
-// ---------------- 渲染 ----------------
+// ================= §5 渲染 =================
 function ensureTF(n){
   if(!GL_OK || n <= tfCap) return;
   let cap = Math.max(1<<18, tfCap);
@@ -1747,7 +1769,7 @@ function loop(t){
     + (state.autoExp ? ` · EV ${state.autoEV.toFixed(1)}` : '');
 }
 
-// ---------------- UI ----------------
+// ================= §6 UI =================
 function bindRange(id, key, fmt, after){
   const el = $(id), out = $('v'+id.slice(1));
   const apply = ()=>{
@@ -1915,7 +1937,7 @@ if(GL_OK && new URLSearchParams(location.search).get('probe') === '1'){
   }, 300);
 }
 
-// ---------------- CPU 回退渲染（多 Worker 分条带） ----------------
+// ================= §7 CPU 回退（多 Worker 分条带） =================
 let cpuMode = false, cpuSig = '';
 const cpuState = { acc: null, W: 0, H: 0, workers: [], ev: 16, lastEv: 0, lastTone: 0, rateT: 0, rateRays: 0, rateT0: 0 };
 let _cpuLut = null;
@@ -2053,7 +2075,7 @@ function enterCpuMode(msg){
 setInterval(()=>{ if(cpuMode) cpuApply(false); }, 500);
 
 
-// ---------------- 交互：拖动转视角 / 参数变化清屏重绘 ----------------
+// ================= §8 交互：拖动转视角 / 参数变化清屏重绘 =================
 // 画面是逐帧累加的，任何参数变化都必须清零后重新累积，否则新旧样本会混在一起。
 let restartTimer = 0, restartDelay = 0;
 function restartRender(){
@@ -2114,7 +2136,8 @@ let drag=null, dragTimer=0;
  }
 })();
 
-// 调试/自动化：?auto=1 自动开始；?rays=N 累计到 N 条光线后停止
+// ================= §9 调试与自动化（URL 参数 / 基准） =================
+// ?auto=1 自动开始；?rays=N 累计到 N 条光线后停止
 const qs = new URLSearchParams(location.search);
 window.__nosplat = qs.get('nosplat') === '1';
 if(qs.get('seed')) state.seed = parseInt(qs.get('seed'),10) >>> 0;
