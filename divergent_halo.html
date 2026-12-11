@@ -4472,8 +4472,13 @@ function renderGPU(){
   const wTot=wSrc.reduce((p,q)=>p+q,0)||1;
   const minR=Math.max(256, Math.round(total/(nSrc*800)));
   const budget=wSrc.map(w=>Math.max(minR, Math.round(total*w/wTot)));
+  const _thmax=cfg.fov*0.5;
   gpuJob={cfg,gl,tl,sl,res,nSrc,nCry,cryW,cryTot,total,probe:state.gpuProbe||0,hist:state.elevHist?1:0,perSrc:Math.ceil(total/nSrc),budget,minR,
-          si:0,ci:0,remain:0,traced:0,seedBase:0,stop:false,raf:0,lastPresent:0,lastPresentRays:0,lastEv:16,K:gpuR.K,t0:performance.now()};
+          si:0,ci:0,remain:0,traced:0,seedBase:0,stop:false,raf:0,lastPresent:0,lastPresentRays:0,lastEv:16,K:gpuR.K,t0:performance.now(),
+          _lastCi:-1,
+          cam:{alt:cfg.camAlt,az:cfg.camAz,fov:cfg.fov,lens:cfg.lens,
+               cosMax:Math.cos(_thmax),oneMinus:1-Math.cos(_thmax),tanMax:Math.max(Math.tan(_thmax),1e-6)}};
+  applySplatGlobal(gpuJob);
   renderedSig=null; staleShown=false;
   gpuTiming.trace=0; gpuTiming.splat=0; gpuTiming.pending=[];
   $('pbar').style.width='0%';
@@ -4489,11 +4494,10 @@ function startUnitJob(){
   // 预算多的光源每条光线权重小：贡献回到 ∝ intensity，分配只影响方差
   j.srcScale=(j.total/j.nSrc)/Math.max(1,(j.budget&&j.budget[j.si])||j.perSrc);
   j.seedBase=((j.cfg.seed + j.si*7717)>>>0) ^ 0;
-  const thmax=j.cfg.fov*0.5;
-  j.cam={alt:j.cfg.camAlt,az:j.cfg.camAz,fov:j.cfg.fov,lens:j.cfg.lens,
-    cosMax:Math.cos(thmax),oneMinus:1-Math.cos(thmax),tanMax:Math.max(Math.tan(thmax),1e-6)};
-  // 冰晶相关 uniform
+  // 冰晶相关 uniform：只有 ci 变化时才需要重传（循环顺序改成 ci 在外层）
   gl.useProgram(gpuR.traceProg);
+  if(j._lastCi!==j.ci){
+    j._lastCi=j.ci;
   gl.uniform4fv(tl.uPlane, new Float32Array(cr.planes));
   gl.uniform1fv(tl.uArea, new Float32Array(cr.areas));
   gl.uniform1i(tl.uFaceCount, cr.faceCount);
@@ -4505,6 +4509,7 @@ function startUnitJob(){
       gl.uniform1i(tl.uRollMode, cr.rollMode||0);
   gl.uniform1f(tl.uRollMean, cr.rollMean||0);
   gl.uniform1f(tl.uRollStd, cr.rollStd||0);
+  }
   const cdf=new Float32Array(src.wcum);
   gl.uniform1fv(tl.uCdf, cdf);
   j.cdf=cdf;
@@ -4517,17 +4522,12 @@ function startUnitJob(){
   applySplatUnit(j, src);
 }
 
-// 每个「光源 × 冰晶」单元内不变的 splat uniform：只在这里设一次，避免每批次重复
-function applySplatUnit(j, src){
+// 整个渲染都不变的 splat uniform：每个渲染只设一次（以前每个单元要重复上传 ~15 个）
+function applySplatGlobal(j){
   const gl=j.gl, sl=j.sl, cfg=j.cfg;
   gl.useProgram(gpuR.splatProg);
   gl.uniform1i(sl.uLens, j.cam.lens);
-  gl.uniform1f(sl.uSrcScale, j.srcScale>0?j.srcScale:1);
-  gl.uniform1i(sl.uConeOn, src.cone_on?1:0);
-  gl.uniform1f(sl.uLampD, src.lamp_d); gl.uniform1f(sl.uLampH, src.lamp_h);
-  gl.uniform1f(sl.uAz, src.az); gl.uniform1f(sl.uExt, cfg.ext||0);
-  gl.uniform1f(sl.uConeCos, src.cone_cos);
-  gl.uniform3f(sl.uConeAx, src.cone_ax[0], src.cone_ax[1], src.cone_ax[2]);
+  gl.uniform1i(sl.uK, j.K);
   gl.uniform3f(sl.uBoxMin, cfg.boxMin[0], cfg.boxMin[1], cfg.boxMin[2]);
   gl.uniform3f(sl.uBoxMax, cfg.boxMax[0], cfg.boxMax[1], cfg.boxMax[2]);
   gl.uniform1f(sl.uCamAlt, j.cam.alt); gl.uniform1f(sl.uCamAz, j.cam.az);
@@ -4538,18 +4538,28 @@ function applySplatUnit(j, src){
   const bandCol=new Float32Array(27);
   for(let i=0;i<9;i++){ bandCol[i*3]=cfg.bandR[i]; bandCol[i*3+1]=cfg.bandG[i]; bandCol[i*3+2]=cfg.bandB[i]; }
   gl.uniform3fv(sl.uBandColor, bandCol);
-  gl.uniform1fv(sl.uCdf, j.cdf);
-  gl.uniform1f(sl.uIntensity, src.intensity||1);
   gl.uniform1f(sl.uJeps, cfg.jeps===undefined?1e-4:cfg.jeps);
   gl.uniform1f(sl.uLensBlur, cfg.lensBlur||0);
-  const tint=src.tint||[1,1,1];
-  gl.uniform3f(sl.uTint, tint[0], tint[1], tint[2]);
+  gl.uniform3f(sl.uTint, 1, 1, 1);            // 颜色已并入光谱
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, cfg.ground?gndTex:null);
+  gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, cfg.ground?gndSpecTex:null);
+}
+// 每个「光源 × 冰晶」单元内会变的 splat uniform
+function applySplatUnit(j, src){
+  const gl=j.gl, sl=j.sl, cfg=j.cfg;
+  gl.useProgram(gpuR.splatProg);
+  gl.uniform1f(sl.uSrcScale, j.srcScale>0?j.srcScale:1);
+  gl.uniform1i(sl.uConeOn, src.cone_on?1:0);
+  gl.uniform1f(sl.uLampD, src.lamp_d); gl.uniform1f(sl.uLampH, src.lamp_h);
+  gl.uniform1f(sl.uAz, src.az); gl.uniform1f(sl.uExt, cfg.ext||0);
+  gl.uniform1f(sl.uConeCos, src.cone_cos);
+  gl.uniform3f(sl.uConeAx, src.cone_ax[0], src.cone_ax[1], src.cone_ax[2]);
+  gl.uniform1fv(sl.uCdf, j.cdf);
+  gl.uniform1f(sl.uIntensity, src.intensity||1);
   gl.uniform3f(sl.uCapAx, src.capAx[0], src.capAx[1], src.capAx[2]);
   gl.uniform1f(sl.uCapCos, src.capCos);
   gl.uniform1f(sl.uLampR, src.lamp_r||0);
   gl.uniform1i(sl.uLampK, src.lamp_k||1);
-  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, cfg.ground?gndTex:null);
-  gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, cfg.ground?gndSpecTex:null);
 }
 
 function gpuStep(){
@@ -4636,9 +4646,9 @@ function gpuBatch(){
     gpuPresent(j); j.lastPresent=performance.now(); j.lastPresentRays=j.traced;
   }
   if(j.remain<=0){
-    j.ci++;
-    if(j.ci>=j.cfg.crystals.length){ j.ci=0; j.si++; }
-    if(j.si>=j.cfg.sources.length){ gpuFinish(); return false; }
+    j.si++;
+    if(j.si>=j.cfg.sources.length){ j.si=0; j.ci++; }
+    if(j.ci>=j.cfg.crystals.length){ gpuFinish(); return false; }
     startUnitJob();
   }
   return true;
