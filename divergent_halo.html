@@ -2201,6 +2201,19 @@ function slider(parent, label, key, min, max, step, obj, onChange, fmtFn){
   parent.append(row, inp);
   return {input:inp, refresh:()=>{ inp.value=obj[key]; v.textContent=(fmtFn||(x=>fmt(x)))(obj[key]); }};
 }
+// 对数滑块：把 σ∈[min,max]（均 >0）线性映射到 log10 刻度。
+// 展宽常要跨两三个数量级，小值更需要精细档位；均值是角度（可为 0/负），仍用线性滑块。
+function logSlider(parent, label, key, min, max, obj, onChange){
+  const lo=Math.log10(min), hi=Math.log10(max);
+  const cur=+obj[key];
+  const proxy={ v: Math.log10(Math.max(min, Math.min(max, cur>0?cur:min))) };
+  const snap=(v)=>v<=lo+1e-9 ? 0 : Math.pow(10,v);      // 拖到最左 = 精确 0（完美对齐）
+  const show=(x)=>{ const a=Math.abs(x); return (a>=0.1?fmt(x,2):fmt(x,3))+'°'; };
+  return slider(parent, label, 'v', lo, hi, 0.001, proxy, ()=>{
+    obj[key]=+(snap(proxy.v).toFixed(3));
+    if(onChange) onChange();
+  }, (v)=>show(snap(v)));
+}
 function numberField(parent, label, get, set, step=1){
   const row=document.createElement('div'); row.className='row';
   const l=document.createElement('label'); l.textContent=label;
@@ -2489,7 +2502,7 @@ function renderCrystalEditor(){
   zr.append(zl,zs); cOri.append(zr);
   if(c.zenMode!==0){
     slider(cOri,'天顶角均值','zenMean',0,180,1,c,()=>{ buildPreview(); }, v=>fmt(v,0)+'°');
-    if(c.zenMode===2) slider(cOri,'天顶角 σ','zenStd',0,40,0.1,c,()=>{}, v=>fmt(v,1)+'°');
+    if(c.zenMode===2) logSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,40,c,()=>{});
   }
   const rr=document.createElement('div'); rr.className='row';
   const rl=document.createElement('label'); rl.textContent='滚转分布';
@@ -2500,7 +2513,7 @@ function renderCrystalEditor(){
   rr.append(rl,rs); cOri.append(rr);
   if(c.rollMode===1){
     slider(cOri,'滚转均值','rollMean',0,360,1,c,()=>{ buildPreview(); }, v=>fmt(v,0)+'°');
-    slider(cOri,'滚转 σ','rollStd',0,90,0.5,c,()=>{}, v=>fmt(v,1)+'°');
+    logSlider(cOri,'滚转 σ（对数）','rollStd',0.01,90,c,()=>{});
   }
   // 每个面到晶体中心的距离（Lumice 的 face distance）
   {
