@@ -676,7 +676,7 @@ let W = 0, H = 0, acc = null, raysDone = 0, running = false;
 let gnd = null, gndSrc = null, gndCum = new Float32Array(9);
 let planes = null, areas = null, faceCount = 8, A = 0.433, h2 = 1.2, zTop = 0.6, zBot = -0.6, aTop = 0.433, aBot = 0.433, S = 4.9;
 let hits = 6, K = 4, wmin = 1e-4;
-let zenMode = 0, zenMean = 0, zenStd = 0, zenLut = null, zenTheta = null;
+let zenMode = 0, zenMean = 0, zenStd = 0;
 let rollMode = 0, rollMean = 0, rollStd = 0;
 let bandR = null, bandG = null, bandB = null, bandN = null, nB = 9;
 let camAlt = 0, camAz = 0, fov = 2.0, lens = 0, cosMax = 0.5, oneMinusCosMax = 0.5, tanMax = 1.7;
@@ -700,7 +700,7 @@ function useCrystal(ci){
   curCry=ci;
   planes=cr.planes; areas=cr.areas; faceCount=cr.faceCount;
   A=cr.A; h2=cr.h2; zTop=cr.zTop; zBot=cr.zBot; aTop=cr.aTop; aBot=cr.aBot; S=cr.S;
-  zenMode=cr.zenMode; zenMean=cr.zenMean; zenStd=cr.zenStd; zenLut=cr.zenLut; zenTheta=cr.zenTheta;
+  zenMode=cr.zenMode; zenMean=cr.zenMean; zenStd=cr.zenStd;
   rollMode=cr.rollMode||0; rollMean=cr.rollMean||0; rollStd=cr.rollStd||0;
 }
 
@@ -712,7 +712,6 @@ function setup(c){
     planes:new Float32Array(cr.planes), areas:new Float32Array(cr.areas),
     faceCount:cr.faceCount, A:cr.A, h2:cr.h2, zTop:cr.zTop, zBot:cr.zBot, aTop:cr.aTop, aBot:cr.aBot, S:cr.S,
     zenMode:cr.zenMode, zenMean:cr.zenMean, zenStd:cr.zenStd,
-    zenLut:new Float32Array(cr.zenLut), zenTheta:new Float32Array(cr.zenTheta),
     rollMode:cr.rollMode||0, rollMean:cr.rollMean||0, rollStd:cr.rollStd||0, weight:cr.weight||1
   }));
   cryCum=[]; let cw=0; for(const cr of crystals){ cw+=cr.weight; cryCum.push(cw); }
@@ -3009,37 +3008,6 @@ function ensureWorker(){
     }
   };
 }
-const _zenLutCache = new Map();
-function buildZenLut(meanDeg, stdDeg, mode){
-  // mode: 2=高斯, 3=拉普拉斯（b = σ/√2，让同一个 σ 表示同一个标准差，两种分布可比）
-  mode = (mode|0)===3 ? 3 : 2;
-  const key = meanDeg.toFixed(4) + '|' + stdDeg.toFixed(4) + '|' + mode;
-  const hit = _zenLutCache.get(key);
-  if(hit) return hit;
-  const N=256, KN=N+1, PI=Math.PI;
-  const theta=new Float32Array(KN), cdf=new Float32Array(KN);
-  for(let i=0;i<KN;i++) theta[i]=0.5*PI*(1-Math.cos(PI*i/N));
-  const L=(90-meanDeg)*DEG, sg=stdDeg*DEG;
-  if(sg>1e-9){
-    const NQ=65536, lo=L-12*sg, hi=L+12*sg, dL=(hi-lo)/NQ;
-    const mass=new Float64Array(N);
-    for(let i=0;i<NQ;i++){
-      const lat=lo+(i+0.5)*dL, d=lat-L;
-      const w = (mode===3) ? Math.exp(-Math.abs(d)/(sg*0.4636)) : Math.exp(-d*d/(2*sg*sg));
-      let th=PI/2-lat; th=th%(2*PI); if(th<0) th+=2*PI; if(th>PI) th=2*PI-th;
-      const ww=w*Math.sin(th); if(ww<=0) continue;
-      let fi=(N/PI)*Math.acos(Math.max(-1,Math.min(1,1-2*th/PI)));
-      let bin=Math.floor(fi); if(bin<0) bin=0; else if(bin>N-1) bin=N-1;
-      mass[bin]+=ww;
-    }
-    let acc=0; for(let i=0;i<N;i++){ cdf[i]=acc; acc+=mass[i]; } cdf[N]=acc;
-    const inv=acc>0?1/acc:0; for(let i=0;i<KN;i++) cdf[i]*=inv;
-  } else {
-    let th=PI/2-L; th=th%(2*PI); if(th<0) th+=2*PI; if(th>PI) th=2*PI-th;
-    for(let i=0;i<KN;i++) cdf[i]=(theta[i]<th)?0:1;
-  }
-  const out={theta,cdf}; _zenLutCache.set(key,out); return out;
-}
 
 let _bandColors=null;
 function bandColors(){
@@ -3207,12 +3175,11 @@ function configCrystals(){
   buildCrystal();
   return state.crystals.map((c,i)=>{
     const dd=crystalSets[i] || buildCrystalData(c);
-    const zen=buildZenLut(c.zenMean, c.zenStd, c.zenMode);
-    return { planes:Array.from(dd.planes), areas:Array.from(dd.areas), faceCount:dd.faceCount,
+      return { planes:Array.from(dd.planes), areas:Array.from(dd.areas), faceCount:dd.faceCount,
       A:dd.A, h2:dd.h2, zTop:dd.zTop, zBot:dd.zBot, aTop:dd.aTop, aBot:dd.aBot, S:dd.S,
       zenMode:c.zenMode, zenMean:c.zenMean*DEG, zenStd:c.zenStd*DEG,
       rollMode:c.rollMode||0, rollMean:(c.rollMean||0)*DEG, rollStd:(c.rollStd||0)*DEG,
-      zenLut:Array.from(zen.cdf), zenTheta:Array.from(zen.theta), weight:c.weight??1 };
+      weight:c.weight??1 };
   });
 }
 
@@ -3811,8 +3778,6 @@ uniform int uZenMode;
 uniform float uZenMean, uZenStd;
 uniform int uRollMode;
 uniform float uRollMean, uRollStd;
-uniform float uZenLut[257];
-uniform float uZenTheta[257];
 uniform float uBandN[9];
 uniform float uCdf[9];
 uniform int uNB;
@@ -4212,7 +4177,7 @@ function gpuResetTrace(kmax){
   const p=gpuCompile(gl, GPU_TRACE_VS, GPU_TRACE_FS, traceVaryings(kmax));
   const tl={};
   for(const n of ['uCapAx','uCapCos','uCapScale','uGndOn','uGndProb']) tl[n]=gl.getUniformLocation(p,n);
-  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(p,n);
+  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(p,n);
   gpuR.traceProg=p; gpuR.tl=tl; gpuR.K=kmax;
   gl.bindBuffer(gl.ARRAY_BUFFER, gpuR.tfBuf);
   gl.bufferData(gl.ARRAY_BUFFER, 262144*kmax*16, gl.DYNAMIC_COPY);
@@ -4278,7 +4243,7 @@ function initGPU(){
   const tl={}, sl={}, ol={};
   for(const n of ['uCapAx','uCapCos','uCapScale','uGndOn','uGndProb']) tl[n]=gl.getUniformLocation(traceProg,n);
   for(const n of ['uCapAx','uCapCos']) sl[n]=gl.getUniformLocation(splatProg,n);
-  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(traceProg,n);
+  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(traceProg,n);
   for(const n of ['uSeed','uRayBase','uRoot','uK','uLens','uConeOn','uSlotMin','uHist','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uLampR','uLampK','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe','uSrcScale','uGndW']) sl[n]=gl.getUniformLocation(splatProg,n);
   for(const n of ['uAccum','uScale','uExposure']) ol[n]=gl.getUniformLocation(toneProg,n);
   const medProg=gpuCompile(gl, GPU_TONE_VS, GPU_MED_FS, null);
@@ -4468,9 +4433,7 @@ function startUnitJob(){
   gl.uniform1f(tl.uATop, cr.aTop); gl.uniform1f(tl.uABot, cr.aBot);
   gl.uniform1i(tl.uZenMode, cr.zenMode);
   gl.uniform1f(tl.uZenMean, cr.zenMean); gl.uniform1f(tl.uZenStd, cr.zenStd);
-  gl.uniform1fv(tl.uZenLut, new Float32Array(cr.zenLut));
-  gl.uniform1fv(tl.uZenTheta, new Float32Array(cr.zenTheta));
-  gl.uniform1i(tl.uRollMode, cr.rollMode||0);
+      gl.uniform1i(tl.uRollMode, cr.rollMode||0);
   gl.uniform1f(tl.uRollMean, cr.rollMean||0);
   gl.uniform1f(tl.uRollStd, cr.rollStd||0);
   const cdf=new Float32Array(src.wcum);
@@ -5278,7 +5241,6 @@ if(qs.get('crytest')==='1'){
   const cfg=workerConfig();
   const c0=cfg.crystals[0];
   document.title='CRYTEST h2='+c0.h2+' mean='+c0.zenMean.toFixed(3)+' std='+c0.zenStd.toFixed(3)
-    +' lut[100]='+c0.zenLut[100].toFixed(4)+' theta[100]='+c0.zenTheta[100].toFixed(4);
 }
 if(qs.get('cam')){
   const [a,az2,f,l]=qs.get('cam').split(',').map(Number);
