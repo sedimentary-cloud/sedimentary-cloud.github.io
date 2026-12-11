@@ -1217,8 +1217,8 @@ function defaultSources(n){
     out.push(Object.assign({
       id:out.length+1, name:'灯 '+LET[out.length%26]+' · '+tag,
       x, y, z, half:180, tilt:0, az:0,
-      temp, intensity:+intensity.toFixed(1),
-      radius:0.1, points:4, ext:0, on:true, tint:[1,1,1]
+      spec:spdFromLegacy(temp, null), intensity:+intensity.toFixed(1),
+      radius:0.1, points:4, ext:0, on:true
     }, extra||{}));
   };
   // ---- 马路 A（近）：y=-75，高 15m，间距 35m，贯穿 ±500 冰晶盒 ----
@@ -1334,9 +1334,9 @@ function citySources(){
   if(!CITY) return [];
   const out=[];
   const push=(name,x,y,z,half,tilt,az,temp,intensity,tint,extra)=>{
-    const o={ id:out.length+1, name, x, y, z, half, tilt, az, temp,
-      intensity:Math.max(1e-4,+intensity||1), radius:0.1, points:1, ext:0, on:true,
-      tint:tint||[1,1,1] };
+    const o={ id:out.length+1, name, x, y, z, half, tilt, az,
+      spec:spdFromLegacy(temp, tint),
+      intensity:Math.max(1e-4,+intensity||1), radius:0.1, points:1, ext:0, on:true };
     if(extra) Object.assign(o, extra);
     out.push(o);
   };
@@ -1975,10 +1975,10 @@ function visualStateSig(){
   const srcs=state.sources;
   mix(srcs.length);
   for(let i=0;i<srcs.length;i++){
-    const s=srcs[i], t=s.tint||[1,1,1];
+    const s=srcs[i], sp=spdOf(s);
     mix(i+1); mix(s.x); mix(s.y); mix(s.z); mix(s.half===undefined?180:s.half);
     mix(s.tilt||0); mix(s.az||0); mix(s.intensity||1); mix(s.on!==false?1:0);
-    mix(t[0]); mix(t[1]); mix(t[2]);
+    for(let b=0;b<9;b++) mix(sp[b]||0);
   }
   return h;
 }
@@ -2413,49 +2413,67 @@ function renderSourceEditor(){
   slider(cCone,'倾角', 'tilt', 0, 180, 1, s, buildScene, v=>fmt(v,0)+'°');
   slider(cCone,'方位', 'az', -180, 180, 1, s, buildScene, v=>fmt(v,0)+'°');
   const cSpec=card(box,'光色');
-  slider(cSpec,'色温', 'temp', 1800, 30000, 100, s, ()=>{ renderSourceList(); buildScene(); }, v=>fmt(v,0)+'K');
+  // 色温不再是状态：见下面「从色温填充」
   const lint={v:Math.log10(Math.max(0.01, s.intensity||1))};
   // 量程要覆盖真实光源：城市预设里路灯 ~0.2–440、上射 ~600、地标射灯 ~4700
   slider(cSpec,'强度', 'v', -2, 5, 0.02, lint, ()=>{ s.intensity=Math.pow(10,lint.v); },
          v=>{ const x=Math.pow(10,v); return x>=1000?fmt(x,0):(x>=100?fmt(x,1):(x>=10?fmt(x,2):fmt(x,3))); });
 
+  // 主输入：取色器。RGB 是多解的，这里用「离当前光谱最近」的投影解（同色异谱选择）。
+  let bandInputs=[];
   {
     const cr2=document.createElement('div'); cr2.className='row';
-    const cl2=document.createElement('label'); cl2.textContent='光色（乘色温）';
+    const cl2=document.createElement('label'); cl2.textContent='光色';
     const ci2=document.createElement('input'); ci2.type='color';
-    const tt=s.tint||[1,1,1];
-    ci2.value='#'+[tt[0],tt[1],tt[2]].map(v=>Math.round(Math.max(0,Math.min(1,v))*255).toString(16).padStart(2,'0')).join('');
-    ci2.style.width='64px'; ci2.style.height='24px'; ci2.style.padding='0'; ci2.style.background='transparent'; ci2.style.border='none';
+    const lin=sourceColor(s);
+    ci2.value='#'+lin.map(v=>{
+      const c=Math.min(1,Math.max(0,v));
+      const g=c<=0.0031308?c*12.92:1.055*Math.pow(c,1/2.4)-0.055;
+      return Math.round(g*255).toString(16).padStart(2,'0');
+    }).join('');
+    ci2.style.width='64px'; ci2.style.height='24px'; ci2.style.padding='0';
+    ci2.style.background='transparent'; ci2.style.border='none';
     ci2.addEventListener('input', ()=>{
       const h=ci2.value;
-      s.tint=[parseInt(h.slice(1,3),16)/255, parseInt(h.slice(3,5),16)/255, parseInt(h.slice(5,7),16)/255];
-      renderSourceList();
+      const rgb=[0,1,2].map(k=>SRGB_TO_LIN(parseInt(h.slice(1+k*2,3+k*2),16)/255));
+      s.spec=projectSPD(spdOf(s), rgb);
+      for(let i=0;i<9;i++) if(bandInputs[i]) bandInputs[i].value=String(+s.spec[i].toFixed(2));
+      renderSourceList(); buildScene();
     });
     cr2.append(cl2,ci2); cSpec.append(cr2);
   }
-  // 9 波段光谱编辑（高级，默认收起）
+  // 9 波段光谱：唯一真值。取色器和「从色温填充」都只是改它的操作。
   {
     const sub=subCard(cSpec,'光谱（9 波段，400–700nm）');
-    const gw=sourceWeights(s);
+    const gw=spdOf(s);
     const grid=document.createElement('div'); grid.className='grid3';
-    const inputs=[];
     for(let i=0;i<9;i++){
       const cell=document.createElement('div');
       const lam=Math.round(400+i*(300/8));
       const lb=document.createElement('div'); lb.className='mono2'; lb.textContent=lam+'nm';
       const inp=document.createElement('input');
-      inp.type='range'; inp.min='0'; inp.max='1'; inp.step='0.01'; inp.value=String(gw[i]);
-      inputs.push(inp);
+      inp.type='range'; inp.min='0'; inp.max='1'; inp.step='0.01'; inp.value=String(+gw[i].toFixed(2));
+      bandInputs.push(inp);
       inp.addEventListener('input', ()=>{
-        s.spec=inputs.map(x=>parseFloat(x.value));
+        s.spec=bandInputs.map(x=>parseFloat(x.value));
         renderSourceList(); buildScene();
       });
       cell.append(lb,inp); grid.append(cell);
     }
     sub.append(grid);
-    const rst=document.createElement('button'); rst.textContent='重置为黑体光谱（按色温）';
+    const tproxy={v:approxTemp(spdOf(s))};
+    slider(sub,'从色温填充','v',1800,30000,50,tproxy,()=>{
+      s.spec=spectrumWeights(tproxy.v);
+      for(let i=0;i<9;i++) bandInputs[i].value=String(+s.spec[i].toFixed(2));
+      renderSourceList(); buildScene();
+    }, v=>fmt(v,0)+'K');
+    const rst=document.createElement('button'); rst.textContent='归一化（峰值=1）';
     rst.style.marginTop='4px'; rst.style.width='100%';
-    rst.addEventListener('click', ()=>{ s.spec=null; renderSourceEditor(); renderSourceList(); });
+    rst.addEventListener('click', ()=>{
+      const sp=spdOf(s); const mx=Math.max.apply(null,sp)||1;
+      s.spec=sp.map(v=>v/mx);
+      renderSourceEditor(); renderSourceList(); buildScene();
+    });
     sub.append(rst);
   }
   const cSize=card(box,'尺寸与采样');
@@ -2712,8 +2730,10 @@ function sceneGenHash(){
     h=_ih(h, (x.z===undefined?15:x.z)*64);
     h=_ih(h, (x.intensity||1)*64);
     h=_ih(h, (x.half===undefined?180:x.half)*64);
-    h=_ih(h, (x.tilt||0)*64); h=_ih(h, (x.az||0)*64); h=_ih(h, (x.temp||0)*64);
-    h=_ih(h, (x.on!==false?1:0) ^ (x.tint?(((x.tint[0]*97+x.tint[1]*31+x.tint[2]*7)*64)|0):0));
+    h=_ih(h, (x.tilt||0)*64); h=_ih(h, (x.az||0)*64);
+    h=_ih(h, x.on!==false?1:0);
+    const sp=spdOf(x);
+    for(let b=0;b<9;b++) h=_ih(h, (sp[b]||0)*256);
   }
   const C=state.crystals||[];
   for(let i=0;i<C.length;i++){
@@ -2868,8 +2888,8 @@ function defaultState(){
 // 用文档级捕获把「一次交互」包成一个事务：pointerdown..pointerup、focusin..focusout。
 // 快照只存光源的标量字段（Float64Array，约 0.8 MB/万个光源）+ 数组引用 + 其它几个对象，
 // 因此一次快照 ~0.2 ms，不必改任何现有滑块回调。
-const SRC_F=['x','y','z','half','tilt','az','temp','intensity'];
-const SRC_STRIDE=12;
+const SRC_F=['x','y','z','half','tilt','az','intensity'];   // 7 个标量
+const SRC_STRIDE=17;                                        // 7 + on + spec[9]
 const UNDO_MAX=24;
 const _undoStack=[], _redoStack=[];
 let _txn=null;
@@ -2879,8 +2899,9 @@ function snapScene(){
   for(let i=0;i<n;i++){
     const s2=S[i], o=i*SRC_STRIDE;
     for(let f=0;f<SRC_F.length;f++) arr[o+f]=+s2[SRC_F[f]]||0;
-    arr[o+8]=s2.on!==false?1:0;
-    const t=s2.tint; arr[o+9]=t?t[0]:1; arr[o+10]=t?t[1]:1; arr[o+11]=t?t[2]:1;
+    arr[o+7]=s2.on!==false?1:0;
+    const sp=spdOf(s2);
+    for(let b=0;b<9;b++) arr[o+8+b]=sp[b]||0;
   }
   return { arr, list:S.slice(), sel:state.sel,
     layer:JSON.parse(JSON.stringify(state.layer)),
@@ -2897,9 +2918,11 @@ function restoreScene(sn){
   for(let i=0;i<n;i++){
     const s2=S[i], o=i*SRC_STRIDE;
     for(let f=0;f<SRC_F.length;f++) s2[SRC_F[f]]=sn.arr[o+f];
-    s2.on=sn.arr[o+8]!==0;
-    if(!s2.tint) s2.tint=[1,1,1];
-    s2.tint[0]=sn.arr[o+9]; s2.tint[1]=sn.arr[o+10]; s2.tint[2]=sn.arr[o+11];
+    s2.on=sn.arr[o+7]!==0;
+    const sp=new Array(9);
+    for(let b=0;b<9;b++) sp[b]=sn.arr[o+8+b];
+    s2.spec=sp;
+    delete s2.temp; delete s2.tint;
   }
   state.sel=Math.min(sn.sel, n-1);
   Object.assign(state.layer, sn.layer);
@@ -3043,10 +3066,75 @@ function specCum(w){
   const sum=w.reduce((a,b)=>a+b,0)||1;
   let acc=0; return w.map(v=>{ acc+=v/sum; return acc; });
 }
-function sourceWeights(src){
-  return (src && Array.isArray(src.spec) && src.spec.length===9 && src.spec.some(v=>v>0))
-    ? src.spec.map(v=>Math.max(0,v))
-    : spectrumWeights(src ? src.temp : 6500);
+// ===== 光谱：唯一的颜色表示 =====
+// 引擎真正消费的只有 9 个波段权重 w[9]（400–700nm，峰值归一）。temp / tint 都只是它的参数化：
+//   temp  → w = planck(T)
+//   tint  → 对 w 做滤镜（乘性），再投影回「颜色不变」的光谱
+// 所以 spec 是状态，temp/tint 是操作。旧场景文件仍带 temp/tint，由 spdFromLegacy 兜底转换。
+const SRGB_TO_LIN=(x)=>{ x=Math.max(0,Math.min(1,+x||0)); return x<=0.04045 ? x/12.92 : Math.pow((x+0.055)/1.055,2.4); };
+
+function spdOf(src){
+  if(src && Array.isArray(src.spec) && src.spec.length===9 && src.spec.some(v=>v>0))
+    return src.spec.map(v=>Math.max(0,v));
+  return spdFromLegacy(src ? src.temp : 6500, src ? src.tint : null);
+}
+// 线性 RGB（未归一）= M·w
+function spdLinearRGB(w){
+  const bc=bandColors(); let r=0,g=0,b=0;
+  for(let i=0;i<9;i++){ r+=w[i]*bc[i][0]; g+=w[i]*bc[i][1]; b+=w[i]*bc[i][2]; }
+  return [r,g,b];
+}
+function inv3(m){
+  const a=m[0][0],b=m[0][1],c=m[0][2],d=m[1][0],e=m[1][1],f=m[1][2],g=m[2][0],h=m[2][1],i=m[2][2];
+  const A=e*i-f*h, B=-(d*i-f*g), C=d*h-e*g;
+  const det=a*A+b*B+c*C;
+  if(!isFinite(det)||Math.abs(det)<1e-12) return null;
+  const id=1/det;
+  return [[A*id, (c*h-b*i)*id, (b*f-c*e)*id],
+          [B*id, (a*i-c*g)*id, (c*d-a*f)*id],
+          [C*id, (b*g-a*h)*id, (a*e-b*d)*id]];
+}
+// 在所有「颜色等于 target」的光谱里，取离 w0 最近的一个（同色异谱的最小偏移解，闭式投影）
+// 超出色域时截断负值并重新归一，颜色会有可预期的小偏移（静默）。
+function projectSPD(w0, target){
+  const bc=bandColors();
+  const M=[[],[],[]];
+  for(let k=0;k<3;k++) for(let i=0;i<9;i++) M[k][i]=bc[i][k];
+  const ref=spdLinearRGB(w0);
+  const sRef=Math.max(ref[0],ref[1],ref[2],1e-12);
+  const sTar=Math.max(target[0],target[1],target[2],1e-12);
+  const d=[target[0]*sRef/sTar-ref[0], target[1]*sRef/sTar-ref[1], target[2]*sRef/sTar-ref[2]];
+  const G=[[0,0,0],[0,0,0],[0,0,0]];
+  for(let a=0;a<3;a++) for(let b=0;b<3;b++){ let v=0; for(let i=0;i<9;i++) v+=M[a][i]*M[b][i]; G[a][b]=v; }
+  const Gi=inv3(G); if(!Gi) return w0.slice();
+  const y=[0,0,0];
+  for(let a=0;a<3;a++) for(let b=0;b<3;b++) y[a]+=Gi[a][b]*d[b];
+  const out=new Array(9);
+  for(let i=0;i<9;i++){ let v=w0[i]; for(let a=0;a<3;a++) v+=M[a][i]*y[a]; out[i]=Math.max(0,v); }
+  const mx=Math.max.apply(null,out);
+  if(mx>0) for(let i=0;i<9;i++) out[i]/=mx;
+  return out;
+}
+// 旧字段 → 光谱：黑体，再乘 tint（在线性 RGB 意义下）后投影回光谱
+function spdFromLegacy(temp, tint){
+  const w0=spectrumWeights(temp===undefined||temp===null?6500:temp).slice();
+  if(!tint) return w0;
+  if(Math.abs(tint[0]-1)<1e-6 && Math.abs(tint[1]-1)<1e-6 && Math.abs(tint[2]-1)<1e-6) return w0;
+  const c=spdLinearRGB(w0);
+  return projectSPD(w0, [c[0]*SRGB_TO_LIN(tint[0]), c[1]*SRGB_TO_LIN(tint[1]), c[2]*SRGB_TO_LIN(tint[2])]);
+}
+const sourceWeights = spdOf;
+// 反解一个「大约是几 K 黑体」的显示值（不参与渲染，只做 UI 提示/填充初值）
+function approxTemp(w){
+  // 反解一个「大约是几 K 黑体」的显示值（不参与渲染，只做 UI 提示/填充初值）
+  const c0=spectrumRGB(w);
+  let best=6500, bd=1e9;
+  for(let T=1800;T<=30000;T*=1.04){
+    const c=spectrumRGB(spectrumWeights(T));
+    const dd=(c[0]-c0[0])*(c[0]-c0[0])+(c[1]-c0[1])*(c[1]-c0[1])+(c[2]-c0[2])*(c[2]-c0[2]);
+    if(dd<bd){ bd=dd; best=T; }
+  }
+  return Math.round(best/50)*50;
 }
 function spectrumRGB(w){
   const bc=bandColors(); let r=0,g=0,b=0;
@@ -3054,28 +3142,12 @@ function spectrumRGB(w){
   const m=Math.max(r,g,b,1e-6);
   return [r/m, g/m, b/m];
 }
+// 颜色完全由光谱决定（不再有独立的 tint 相乘）
 function sourceColor(src){
-  const c=spectrumRGB(sourceWeights(src));
-  const t=(src && src.tint) || [1,1,1];
-  return [Math.min(1,c[0]*t[0]), Math.min(1,c[1]*t[1]), Math.min(1,c[2]*t[2])];
+  return spectrumRGB(spdOf(src));
 }
 
 const _specCumCache=new Map();     // 色温 -> 累计光谱权重（纯函数，可安全复用）
-function spectrumCum(temp){
-  const key=temp;
-  const hit=_specCumCache.get(key); if(hit) return hit;
-  const w=[]; let sum=0;
-  for(let i=0;i<9;i++){
-    const lam=400+i*(300/8);
-    const x=1.4388e7/(lam*Math.max(1000,temp));
-    const B=1/Math.pow(lam/1000,5)/(Math.exp(x)-1);
-    w.push(B); sum+=B;
-  }
-  let acc=0; const out=w.map(v=>{ acc+=v/sum; return acc; });
-  _specCumCache.set(key,out);
-  return out;
-}
-
 // 渲染配置：CPU Worker 与 GPU 管线共用同一份（两边必须看到完全相同的输入）
 let srcPrunedCount=0, srcTotalCount=0;   // 上次配置：被剔除的盲灯数 / 灯总数
 let lastNDirect=0;                        // 本次配置：真正参与直射的光源数（地面表按它归一）
@@ -3284,9 +3356,9 @@ function configSources(ex,ey,ez){
     cone_ax:sourceAxis(s),
     ext:0, n:1.31,
     lamp_r:s.radius||0, lamp_k:Math.max(1,Math.min(16,s.points|0||4)),
-    wcum:s.spec?specCum(sourceWeights(s)):spectrumCum(s.temp),
+    wcum:specCum(spdOf(s)),
     intensity:s.intensity||1,
-    tint:s.tint||[1,1,1],
+    tint:[1,1,1],                    // 颜色已并入光谱；这里恒为 1，保持内核签名不变
   }));
   if(!sources.length){
     sources.push({name:'(空)',lamp_d:6,lamp_h:3,az:0,cone_on:false,cone_cos:-1,
@@ -3461,12 +3533,11 @@ const mapPanel = (()=>{
     if(az>=0.8 && half>=80) return 'up';
     return 'lm';
   };
-  // 颜色：有 tint 用 tint，否则按色温插值（2000K 橙 → 8000K 近白）
-  const colOf=s=>{
-    if(s.tint && (s.tint[0]!==1||s.tint[1]!==1||s.tint[2]!==1)) return s.tint;
-    const t=Math.max(0,Math.min(1,((s.temp||3000)-2000)/6000));
-    return [1, 0.62+t*0.33, 0.30+t*0.62];
-  };
+  // 颜色：一律由光谱决定（线性 RGB → sRGB）
+  const colOf=s=>sourceColor(s).map(v=>{
+    const c=Math.min(1,Math.max(0,v));
+    return c<=0.0031308?c*12.92:1.055*Math.pow(c,1/2.4)-0.055;
+  });
 
   function resize(){
     const r=cv.getBoundingClientRect();
@@ -3550,7 +3621,7 @@ const mapPanel = (()=>{
     const txt='2D 地图 · 滚轮缩放 / 拖动平移 / 单击选中 / 拖动改位置(SHIFT 吸附 10m)\n'
       +'双击 新建（沿用当前选中参数） / DELETE 删除 / CTRL+Z 撤销 / F 适配全图\n'
       +'光标 '+((hx===hx)?('('+Math.round(hx)+', '+Math.round(hy)+') m'):'—')
-      +(q?('   ·   '+q.name+'  I='+(+q.intensity).toFixed(0)+'  '+Math.round(q.temp)+'K  锥'+(q.half||0)+'°  z='+Math.round(q.z)+'m'):'');
+      +(q?('   ·   '+q.name+'  I='+(+q.intensity).toFixed(0)+'  ≈'+Math.round(approxTemp(spdOf(q)))+'K  锥'+(q.half||0)+'°  z='+Math.round(q.z)+'m'):'');
     if(txt!==hudTxt){ hudTxt=txt; $('mapHud').textContent=txt; }
   }
   function tick(){ if(!active){ raf=0; return; } if(needDraw){ needDraw=false; draw(); } raf=requestAnimationFrame(tick); }
@@ -3572,7 +3643,7 @@ const mapPanel = (()=>{
   }
   function createAt(wx,wy){
     const base=state.sources[state.sel];
-    const t=base?Object.assign({},base):{name:'射灯',z:30,half:30,tilt:180,az:0,temp:6500,intensity:1800,tint:[1,1,1]};
+    const t=base?Object.assign({},base):{name:'射灯',z:30,half:30,tilt:180,az:0,spec:spectrumWeights(6500),intensity:1800};
     let maxId=0; for(const q of state.sources) maxId=Math.max(maxId,q.id||0);
     const s=Object.assign({},t,{ id:maxId+1, x:Math.round(wx), y:Math.round(wy), radius:0.1, points:1, ext:0, on:true });
     const i=state.sources.length;
