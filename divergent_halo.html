@@ -2687,6 +2687,9 @@ function renderRenderEditor(){
     v=>{ const n=Math.pow(10,v); return n>=1e6?(n/1e6).toFixed(1)+'M':(n>=1e3?(n/1e3).toFixed(0)+'k':Math.round(n)); });
   slider(box,'中值滤波窗口（像素半径）','mwin',0,4,1,r,()=>{},
     v=>{ const n=Math.round(+v||0); return n===0?'关闭（不滤波）':n+' px'; });
+  slider(box,'曝光偏移','evOffset',-6,6,0.1,r,()=>{},
+    v=>{ const x=+v||0; return (x>=0?'+':'')+x.toFixed(1)+' 档'; });
+  checkRow(box,'锁定曝光（不再自动配平）', r.evLock===true, v=>{ r.evLock=v; });
   {
     const rowMin={v:state.bouncesMin|0};
     slider(box,'最少内反射次数','bouncesMin',0,10,1,state,()=>{},v=>{
@@ -2777,7 +2780,7 @@ function defaultState(){
               show3d:true, relErr:false, cap:4096 },
     bounces: 3, bouncesMin: 0,
     cam: { alt:90, az:0, fov:180, lens:1, res:512, x:0, y:0, z:0 },
-    render: { rays: 300e6, seed: 12345, mode:'gpu', mwin:0, frameRays: 32768 },
+    render: { rays: 300e6, seed: 12345, mode:'gpu', mwin:0, frameRays: 32768, evOffset:0, evLock:false },
   };
 }
 
@@ -4501,19 +4504,23 @@ function gpuTimerPoll(){
   gpuTiming.pending=keep;
 }
 
+// 曝光锚点 = 每光线均值 × EV_ANCHOR。
+// 均值对光线数严格线性（mean ∝ rays），所以 EV = log2(target·rays / (mean·ANCHOR)) 与预算无关。
+// 原来用 99.5% 分位当锚点：稀疏图上该分位随预算漂移（实测同一场景 5e7→EV 32.2、
+// 1e9→33.8、2e9→35.5，差 3.3 档），表现为「换个预算整体变暗，像灯本身变暗了」。
+const EV_ANCHOR=4.5;        // 标定到 2e9 预算下的既有观感
 function evFromBuffer(raw, n, rays, target){
   const step=Math.max(1, Math.floor(n/20000));
-  const samp=[];
-  for(let i=0;i<n;i+=step){ const o=i*4; samp.push(raw[o]+raw[o+1]+raw[o+2]); }
-  samp.sort((a,b)=>a-b);
-  let p=samp[Math.min(samp.length-1, Math.floor(samp.length*0.995))]||0;
-  // 稀疏图（城市预设：光只占天顶附近一小块）里 99.5% 分位就是 0，会把 EV 顶到上限、画面发黑。
-  // 这种情况改用「非零像素的 95% 分位」；稠密图的 p 本来就 >0，行为完全不变。
-  if(!(p>0)){
-    const nz=samp.filter(v=>v>0);
-    if(nz.length) p=nz[Math.min(nz.length-1, Math.floor(nz.length*0.95))];
-  }
-  return Math.max(-8, Math.min(45, Math.log2(target*Math.max(rays,1)/Math.max(p,1e-12))));
+  let sum=0, cnt=0;
+  for(let i=0;i<n;i+=step){ const o=i*4; sum+=raw[o]+raw[o+1]+raw[o+2]; cnt++; }
+  const mean=sum/Math.max(cnt,1);
+  const anchor=Math.max(mean*EV_ANCHOR, 1e-30);
+  return Math.max(-8, Math.min(55, Math.log2(target*Math.max(rays,1)/anchor)));
+}
+// 锁定曝光：不再每次重算，沿用上次的 EV
+function exposureEV(raw, n, rays, target){
+  if(state.render.evLock && isFinite(state.lastEv)) return state.lastEv;
+  return evFromBuffer(raw, n, rays, target);
 }
 
 // 累积缓冲 → RGBA32F 读回
@@ -4588,7 +4595,7 @@ function gpuPresent(j){
   try{
     const raw=gpuReadPixels(gl, gpuR.getFbo(), j.res, j.res);
     // 全图自动曝光（99.5 分位 → 0.85）
-    const ev=evFromBuffer(raw, j.res*j.res, j.traced, 0.85);
+    const ev=exposureEV(raw, j.res*j.res, j.traced, 0.85) + (+state.render.evOffset||0);
     blitAccumToCanvas(raw, j.res, ev, Math.pow(2,ev)/Math.max(j.traced,1));
     if(state.autoDump) setTimeout(exportDump, 300);
     let mx=0; for(let i=0;i<raw.length;i+=4){ const v=raw[i]+raw[i+1]+raw[i+2]; if(v>mx) mx=v; }
@@ -4883,7 +4890,7 @@ function gpuFinish(){
   cancelAnimationFrame(j.raf);
   const gl=j.gl;
   const rawF=gpuReadPixels(gl, gpuR.getFbo(), j.res, j.res);
-  const ev=evFromBuffer(rawF, j.res*j.res, j.traced, 0.85);
+  const ev=exposureEV(rawF, j.res*j.res, j.traced, 0.85) + (+state.render.evOffset||0);
   const medN=(state.render.mwin>0)?Math.max(1,Math.min(3,Math.round(state.render.mwin))):0;
   const shown=gpuMedianChain(gl, j.res, medN);     // 先滤波再上屏
   gpuToneToScreen(gl, j.res, shown.tex, ev, 1/Math.max(j.traced,1));
