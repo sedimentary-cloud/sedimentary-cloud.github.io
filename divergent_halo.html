@@ -165,7 +165,10 @@ button.ghost{background:transparent}
     <details class="sec" id="secSrc" open>
       <summary>光源 <span class="hint" id="srcCount"></span></summary>
       <div class="secBody">
-        <div id="srcList"></div>
+        <details class="sub" id="srcListWrap" open>
+          <summary>灯列表 <span class="hint" id="srcListCount"></span></summary>
+          <div class="subBody"><div id="srcList"></div></div>
+        </details>
         <div class="btns">
           <button id="btnAddSrc" class="primary">+ 添加光源</button>
           <button id="btnDelSrc" class="danger">删除选中</button>
@@ -2280,6 +2283,7 @@ function renderSourceList(){
     list.append(more);
   }
   $('srcCount').textContent = `(${state.sources.length})`;
+  { const c=$('srcListCount'); if(c) c.textContent = `(${state.sources.length})`; }
 }
 
 function uniqueCrystalName(base, except){
