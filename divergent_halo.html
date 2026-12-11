@@ -1381,7 +1381,7 @@ function sceneCity(){
     // 视场：这类「天顶方向的压缩光图」只占天顶附近 ±17°，180° 鱼眼会把 90% 的像素浪费在空天上，
     // 同样的光线数下噪声会高一个数量级。50° 等距鱼眼刚好把它铺满。
     cam: { alt:90, az:0, fov:50, lens:1, res:512, x:0, y:0, z:0 },
-    render: { rays: 2e9, seed: 12345, mode:'gpu', mwin:0, frameRays: 32768 }, bouncesMin: 0,
+    render: { rays: 2e9, seed: 12345, mode:'gpu', mwin:0, frameRays: 32768, evOffset:-3 },   // 曝光整体降 3 档（仍自动配平） bouncesMin: 0,
   };
 }
 
