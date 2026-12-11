@@ -1867,8 +1867,7 @@ let _gc={sig:'', builtSig:'', table:null, timer:0, onBuild:null};
 function groundSig(g){
   return [g.alb,(g.x0??-500),(g.x1??500),(g.y0??-500),(g.y1??500),g.depth,g.prob,g.relErr!==false?1:0,(g.cap||4096),(state.layer.ext||0),
     (+state.cam.x||0),(+state.cam.y||0),(+state.cam.z||0),
-    state.sources.map(s=>s.x+','+s.y+','+s.z+','+(s.intensity||1)+','+(s.half===undefined?180:s.half)+','
-      +(s.tilt||0)+','+(s.az||0)+','+(s.on!==false?1:0)).join(';')].join('|');
+    sceneGenHash()].join('|');
 }
 function groundTable(g){
   const sig=groundSig(g);
@@ -2628,11 +2627,49 @@ function renderCamEditor(){
 let renderBtn=null;
 let renderedSig=null, staleShown=false;
 // 影响出图的参数指纹：用于提示「参数已修改，需要重新渲染」
+// ---- 单一场景指纹 ----
+// 所有派生缓存（地面表、2D 地图精灵、渲染脏标记）都以它为准，避免各写一套失效逻辑。
+// FNV-1a 累积成 32 位整数：约 15 次乘加/源，1 万个源≈0.2 ms，远比重拼 JSON 便宜。
+const _P=16777619;
+function _ih(h,v){ return Math.imul(h^(v|0), _P); }
+function sceneGenHash(){
+  let h=2166136261;
+  const S=state.sources, N=S.length;
+  h=_ih(h,N);
+  for(let i=0;i<N;i++){
+    const x=S[i];
+    h=_ih(h, x.x*64); h=_ih(h, x.y*64);
+    h=_ih(h, (x.z===undefined?15:x.z)*64);
+    h=_ih(h, (x.intensity||1)*64);
+    h=_ih(h, (x.half===undefined?180:x.half)*64);
+    h=_ih(h, (x.tilt||0)*64); h=_ih(h, (x.az||0)*64); h=_ih(h, (x.temp||0)*64);
+    h=_ih(h, (x.on!==false?1:0) ^ (x.tint?(((x.tint[0]*97+x.tint[1]*31+x.tint[2]*7)*64)|0):0));
+  }
+  const C=state.crystals||[];
+  for(let i=0;i<C.length;i++){
+    const c=C[i];
+    h=_ih(h,(c.zenMean||0)*64); h=_ih(h,(c.zenStd||0)*64); h=_ih(h,c.zenMode||0);
+    h=_ih(h,(c.rollMean||0)*64); h=_ih(h,(c.rollStd||0)*64); h=_ih(h,c.rollMode||0);
+    h=_ih(h,(c.weight===undefined?1:c.weight)*64); h=_ih(h,(c.height||0)*64);
+    h=_ih(h,(c.upper||0)*64); h=_ih(h,(c.lower||0)*64); h=_ih(h,(c.wedge||0)*64);
+  }
+  const L=state.layer;
+  h=_ih(h,L.x0*64); h=_ih(h,L.x1*64); h=_ih(h,L.y0*64); h=_ih(h,L.y1*64);
+  h=_ih(h,L.z0*64); h=_ih(h,L.z1*64); h=_ih(h,(L.ext||0)*64);
+  const g=state.ground;
+  if(g && g.on!==false){
+    h=_ih(h,(g.alb||0)*64); h=_ih(h,(g.x0||0)*64); h=_ih(h,(g.x1||0)*64);
+    h=_ih(h,(g.y0||0)*64); h=_ih(h,(g.y1||0)*64); h=_ih(h,(g.prob||0)*64);
+    h=_ih(h,g.depth||0); h=_ih(h,g.cap||0);
+  }
+  const cm=state.cam;
+  h=_ih(h,(cm.x||0)*64); h=_ih(h,(cm.y||0)*64); h=_ih(h,(cm.z||0)*64);
+  return h>>>0;
+}
 function sceneSig(){
-  return JSON.stringify({
-    c:state.crystals,
-    s:state.sources.map(x=>({x:x.x,y:x.y,z:x.z,t:x.temp,i:x.intensity,h:x.half,u:x.tilt,a:x.az,r:x.radius,p:x.points,on:x.on,spec:x.spec,tint:x.tint})),
-    l:state.layer, cam:state.cam, rays:state.render.rays, bounces:state.bounces, g:state.ground});
+  const r=state.render, c=state.cam;
+  return sceneGenHash()+':'+r.rays+':'+r.seed+':'+c.res+':'+c.alt+':'+c.az+':'+c.fov+':'+c.lens+':'+state.bounces
+    +(state.ground&&state.ground.on!==false?':'+state.ground.prob:':nog');
 }
 function setRenderBtn(on){
   // 按钮状态同时也是「是否可拖动画面」的唯一开关
@@ -3211,7 +3248,7 @@ const mapPanel = (()=>{
   const cv=$('viewmap'), g=cv.getContext('2d');
   const SPR=2048, SPR_HALF=5600;                 // 离屏精灵覆盖 x,y ∈ [-5600,5600] m
   let W=0, H=0, dpr=1, sprite=null, sprDirty=true, needDraw=true, active=false, raf=0;
-  let drag=null, hover=-1, mapActive=false;
+  let drag=null, hover=-1, mapActive=false, sprGen=-1, drawTick=0;
   let lastClick={t:0,x:0,y:0};
   const V={cx:0, cy:-200, scale:0.07};           // 像素/米
   const undoStack=[], redoStack=[];
@@ -3249,6 +3286,7 @@ const mapPanel = (()=>{
     }
   }
   function buildSprite(){
+    sprGen=sceneGenHash();
     if(!sprite){ sprite=document.createElement('canvas'); sprite.width=SPR; sprite.height=SPR; }
     const sg=sprite.getContext('2d');
     sg.clearRect(0,0,SPR,SPR);
@@ -3275,7 +3313,7 @@ const mapPanel = (()=>{
   }
   function draw(){
     if(!W) resize();
-    if(sprDirty) buildSprite();
+    if(sprDirty || ((drawTick++ & 7)===0 && sprGen!==sceneGenHash())) buildSprite();
     g.setTransform(dpr,0,0,dpr,0,0);
     g.fillStyle='#070c10'; g.fillRect(0,0,W,H);
     const step=V.scale>0.2?100:(V.scale>0.06?500:1000);
