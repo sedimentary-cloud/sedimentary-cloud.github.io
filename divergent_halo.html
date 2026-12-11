@@ -64,6 +64,9 @@ h2 .hint{color:var(--dim);letter-spacing:0;text-transform:none;font-weight:400;f
 .sub[open]>summary::before{content:'▾'}
 .sub[open]{padding-bottom:9px}
 .subBody{padding-top:2px}
+/* 浏览器对 <details> 的默认隐藏在这里不生效（新实现走 shadow slot），显式写一条 */
+#srcListWrap:not([open])>.subBody{display:none}
+#srcListWrap:not([open]){padding-bottom:0}
 /* 底部固定操作条：主按钮/进度/状态始终可见 */
 #actionBar{position:sticky;bottom:0;z-index:4;margin-top:10px;background:var(--panel);
   border-top:1px solid var(--line);padding:8px 0 calc(12px + env(safe-area-inset-bottom,0px))}
