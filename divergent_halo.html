@@ -2652,7 +2652,7 @@ function renderGroundEditor(){
   numberField(box,'地面 Y 最大（m）', ()=>(g.y1??500), v=>{ g.y1=v; }, 50);
   slider(box,'光线占比','prob',0.02,0.99,0.01,g,()=>{}, v=>Math.round(100*v)+'%');
   // 均匀网格没有层数概念；误差归一（relErr）只服务旧的四叉树，均已失效
-  slider(box,'采样块数','cap',512,65536,512,g,()=>{}, v=>Math.round(+v)+' 块');
+  slider(box,'采样块数','cap',512,262144,512,g,()=>{}, v=>Math.round(+v)+' 块');
   checkRow(box, '在 3D 视图显示格点', !!g.show3d, v=>{ g.show3d=v; invalidateScene(); });
   const info=document.createElement('div'); info.className='hint';
   let lmaxEl=null;
@@ -4825,7 +4825,7 @@ function groundContext(g){
     R:Rr,
     prob:Math.max(0.002,Math.min(0.99,g.prob===undefined?0.15:g.prob)),
     depth:Math.max(1,Math.min(7,Math.round(g.depth===undefined?4:g.depth))),
-    cap:Math.max(64,Math.min(65536,g.cap||4096)),          // 叶子预算（可由前端指定）
+    cap:Math.max(64,Math.min(262144,g.cap||4096)),         // 采样块预算（可由前端指定）
     ext:state.layer.ext||0,
     ex:+state.cam.x||0, ey:+state.cam.y||0, ez:+state.cam.z||0,   // 观察者位置
     srcList:(state.sources||[]).filter(s=>s.on!==false),
@@ -4835,18 +4835,16 @@ function groundContext(g){
     relErr:g.relErr!==false,
     THETA:0.05,
   };
-  ctx.wsrc=ctx.srcList.map(s=>specCum(sourceWeights(s)));
-  // 光谱分桶：光谱形状由（色温 + tint）决定，场景里通常只有几种；逐格混色时按桶累加即可
-  {
-    const key2b=new Map(); const buckets=[];
-    ctx.wsrcB=ctx.wsrc.map(w=>{
-      const key=Array.from(w).map(v=>v.toFixed(5)).join(',');
-      let bi=key2b.get(key);
-      if(bi===undefined){ bi=buckets.length; buckets.push(w); key2b.set(key,bi); }
-      return bi;
-    });
-    ctx.buckets=buckets;
-  }
+  // 每个光源的 9 波段光谱。地面按波长直接累加，不再枚举「光谱类型」——
+  // 桶方案每块要存 NB 个权重（城市场景 NB=454 → 106 MB），按波长只要 9 个（2.1 MB），
+  // 而且信息量不小于桶（桶权重只是「按光谱求和」的系数，按波长存的就是求和结果）。
+  ctx.spd=ctx.srcList.map(s=>{
+    const w=spdOf(s), out=new Float64Array(9);
+    let mx=0;
+    for(let b=0;b<9;b++){ const v=Math.max(0,(w&&w[b])||0); out[b]=v; if(v>mx) mx=v; }
+    if(!(mx>0)) out[0]=1;
+    return out;
+  });
   ctx.cosHalf=ctx.srcList.map(s=>Math.cos(Math.min((s.half===undefined?180:s.half),90)*DEG));
   ctx.axs=ctx.srcList.map(sourceAxis);   // 光锥轴向（以前地面表只用半角、不看方向，上射灯会漏到地面上）
   let powEmit=0, powDown=0;
@@ -4883,23 +4881,19 @@ function groundContext(g){
 
 // 水平面照度 E(x,y)：世界坐标
 function groundIrradiance(ctx){
-  const {srcList,cosHalf,ext,axs,wsrcB,buckets}=ctx;
-  const N=srcList.length, NB=buckets?buckets.length:0;
+  const {srcList,cosHalf,ext,axs}=ctx;
+  const N=srcList.length;
   // 拍平成 typed array：内层要做上亿次迭代，对象属性查找和数组解引用是主要开销之一
   const SX=new Float64Array(N), SY=new Float64Array(N), SZ=new Float64Array(N), SI=new Float64Array(N);
   const SC=new Float64Array(N), A0=new Float64Array(N), A1=new Float64Array(N), A2=new Float64Array(N);
-  const SBI=new Int32Array(N);
   for(let k=0;k<N;k++){
     const s=srcList[k], a=axs[k];
     SX[k]=s.x; SY[k]=s.y; SZ[k]=(s.z===undefined?15:s.z); SI[k]=(s.intensity||1);
     SC[k]=cosHalf[k]; A0[k]=a[0]; A1[k]=a[1]; A2[k]=a[2];
-    SBI[k]=wsrcB?wsrcB[k]:0;
   }
   const useExp = ext>0;
-  // out 可选：同时累计每个光谱桶的权重（sum(out) 就等于返回值 e）
-  return (x,y,out)=>{
+  return (x,y)=>{
     let e=0;
-    if(out) { for(let b=0;b<NB;b++) out[b]=0; }
     for(let k=0;k<N;k++){
       const dx=SX[k]-x, dy=SY[k]-y, dz=SZ[k];
       const dotA=(-dx)*A0[k]+(-dy)*A1[k]+(-dz)*A2[k];
@@ -4907,7 +4901,6 @@ function groundIrradiance(ctx){
       const d2=dx*dx+dy*dy+dz*dz, d=Math.sqrt(d2)||1, cz=dz/d;
       const w=SI[k]*cz/d2*(useExp?Math.exp(-ext*d):1);
       e+=w;
-      if(out) out[SBI[k]]+=w;
     }
     return e;
   };
@@ -4925,17 +4918,16 @@ function groundIrradiance(ctx){
 // 于是每个光源对全场每个格子都要算一次 → O(格×光源)。
 // 这里严格用 R = h·tan(half) 截断：代价 = Σ足迹面积，与格子总数无关。
 function groundLeaves(ctx){
-  const {srcList,cosHalf,axs,phi,X0,X1,Y0,Y1,cap,buckets,wsrcB}=ctx;
+  const {srcList,cosHalf,axs,phi,spd,X0,X1,Y0,Y1,cap}=ctx;
   const GW=512, GH=512;                       // 辐照度网格：13.5 km / 512 ≈ 26 m
   const cw=(X1-X0)/GW, ch=(Y1-Y0)/GH, cellArea=cw*ch;
-  const NB=buckets?buckets.length:0;
   const E=new Float64Array(GW*GH);
-  // 采样块：GPU 端 CDF 二分固定 14 次迭代 → 块数必须 ≤ 16384
-  let tgt=Math.max(256, Math.min(65536, cap||16384));
+  // 采样块：GPU 端 CDF 二分 18 次迭代 → 块数上限 2^18
+  let tgt=Math.max(256, Math.min(262144, cap||16384));
   let BW=Math.max(1, Math.round(GW/Math.sqrt(tgt)));
   while(Math.ceil(GW/BW)*Math.ceil(GH/BW) > tgt) BW++;
   const NW=Math.ceil(GW/BW), NH=Math.ceil(GH/BW);
-  const WB=new Float64Array(NW*NH*Math.max(1,NB));
+  const EB=new Float64Array(NW*NH*9);          // 每块 9 个波段的辐照度贡献
   const accI=[], accK=[];
   const diag=Math.hypot(X1-X0, Y1-Y0);
   for(let k=0;k<srcList.length;k++){
@@ -4963,12 +4955,13 @@ function groundLeaves(ctx){
     }
     if(!(acc>0)) continue;
     const sc=phi[k]/(acc*cellArea);                  // 通量守恒：Σ E·dA = I·Ω
-    const bi0=(wsrcB?wsrcB[k]:0);
+    const spo=spd[k];
     for(let t=0;t<accI.length;t++){
       const idx=accI[t], w=accK[t]*sc;
       E[idx]+=w;
       const ci=idx%GW, cj=(idx-ci)/GW;
-      WB[(((cj/BW)|0)*NW+((ci/BW)|0))*Math.max(1,NB)+bi0]+=w;
+      const bo=(((cj/BW)|0)*NW+((ci/BW)|0))*9;
+      for(let b=0;b<9;b++) EB[bo+b]+=w*spo[b];
     }
   }
   // 3×3 可分离盒式平滑：抹掉圆盘边缘的格子量化
@@ -4995,11 +4988,33 @@ function groundLeaves(ctx){
       let sum=0, nx=0;
       for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ sum+=E[j*GW+i]; nx++; }
       if(!(sum>0)) continue;
-      const wb=new Float64Array(Math.max(1,NB));
-      if(NB){ const base=(bj*NW+bi)*NB; for(let b=0;b<NB;b++) wb[b]=WB[base+b]; }
+      const eb=new Float64Array(9);
+      const base=(bj*NW+bi)*9;
+      for(let b=0;b<9;b++) eb[b]=EB[base+b];
       out.push({ cx:X0+(i0+i1+1)*0.5*cw, cy:Y0+(j0+j1+1)*0.5*ch,
                  hx:(i1-i0+1)*0.5*cw, hy:(j1-j0+1)*0.5*ch,
-                 e:sum/nx, wb });
+                 e:sum/nx, eb, bi, bj });
+    }
+  }
+  // 3×3 平滑会把亮度渗进没有光源落点的块，那些块的 eb 全是 0。
+  // 光谱为 0 的块被采样到时 bandOf 会落到最后一个波段（偏红），所以用邻居的谱补齐。
+  {
+    const grid=new Map();
+    for(const b of out) grid.set(b.bj*NW+b.bi, b);
+    for(const b of out){
+      let s9=0; for(let q=0;q<9;q++) s9+=b.eb[q];
+      if(s9>0) continue;
+      const acc9=new Float64Array(9); let n=0;
+      for(let dj=-1;dj<=1;dj++) for(let di=-1;di<=1;di++){
+        const nb=grid.get((b.bj+dj)*NW+(b.bi+di));
+        if(!nb || nb===b) continue;
+        let q2=0; for(let q=0;q<9;q++) q2+=nb.eb[q];
+        if(!(q2>0)) continue;
+        for(let q=0;q<9;q++) acc9[q]+=nb.eb[q]/q2;
+        n++;
+      }
+      if(n>0){ for(let q=0;q<9;q++) acc9[q]/=n; b.eb=acc9; }
+      else { b.eb=Float64Array.from({length:9},()=>1/9); }
     }
   }
   return out;
@@ -5009,8 +5024,7 @@ function groundLeaves(ctx){
 
 // 采样表：CDF、格中心/半宽、辐亮度、逐格混合光谱与统计量
 function groundTables(ctx, leaves){
-  const {alb,ex,ey,ez,X0,X1,Y0,Y1,srcList,cosHalf,wsrc,wsrcB,buckets,powEmit,powDown,prob,depth,R,axs}=ctx;
-  const wb=new Float64Array(buckets.length);
+  const {alb,ex,ey,ez,X0,X1,Y0,Y1,srcList,cosHalf,powEmit,powDown,prob,depth,R,axs}=ctx;
   const ext=ctx.ext;
   const N=leaves.length;
   const cdf=new Float32Array(N+1), lx=new Float32Array(N), ly=new Float32Array(N);
@@ -5023,16 +5037,9 @@ function groundTables(ctx, leaves){
     L.L=alb/Math.PI*L.e; L.area=area; Lv[i]=L.L;
     fluxIn += L.e*area; S += L.L*area; if(L.L>fmax) fmax=L.L;
     lx[i]=L.cx; ly[i]=L.cy; lhx[i]=L.hx; lhy[i]=L.hy;
-    // 桶权重在求 Ev 时已经按格中心顺便算好了（L.wb），这里只做 O(桶×9) 的展开
-    sp.fill(0);
-    const lwb=L.wb;
-    if(lwb){
-      for(let bi=0;bi<buckets.length;bi++){
-        const w=lwb[bi]; if(!(w>0)) continue;
-        const wk=buckets[bi];
-        for(let b=0;b<9;b++) sp[b]+=w*(b?wk[b]-wk[b-1]:wk[0]);
-      }
-    }
+    // 按波长的辐照度已经在 splat 时累加好（L.eb），这里直接取 9 个值
+    const eb=L.eb;
+    if(eb) for(let b=0;b<9;b++) sp[b]=eb[b]; else sp.fill(0);
     const cum=specCum(Array.from(sp));
     for(let b=0;b<9;b++) spec[i*9+b]=cum[b];
   }
