@@ -4535,16 +4535,31 @@ function groundContext(g){
 
 // 水平面照度 E(x,y)：世界坐标
 function groundIrradiance(ctx){
-  const {srcList,cosHalf,ext,axs}=ctx;
-  return (x,y)=>{
+  const {srcList,cosHalf,ext,axs,wsrcB,buckets}=ctx;
+  const N=srcList.length, NB=buckets?buckets.length:0;
+  // 拍平成 typed array：内层要做上亿次迭代，对象属性查找和数组解引用是主要开销之一
+  const SX=new Float64Array(N), SY=new Float64Array(N), SZ=new Float64Array(N), SI=new Float64Array(N);
+  const SC=new Float64Array(N), A0=new Float64Array(N), A1=new Float64Array(N), A2=new Float64Array(N);
+  const SBI=new Int32Array(N);
+  for(let k=0;k<N;k++){
+    const s=srcList[k], a=axs[k];
+    SX[k]=s.x; SY[k]=s.y; SZ[k]=(s.z===undefined?15:s.z); SI[k]=(s.intensity||1);
+    SC[k]=cosHalf[k]; A0[k]=a[0]; A1[k]=a[1]; A2[k]=a[2];
+    SBI[k]=wsrcB?wsrcB[k]:0;
+  }
+  const useExp = ext>0;
+  // out 可选：同时累计每个光谱桶的权重（sum(out) 就等于返回值 e）
+  return (x,y,out)=>{
     let e=0;
-    for(let k=0;k<srcList.length;k++){
-      const s=srcList[k];
-      const dx=s.x-x, dy=s.y-y, dz=(s.z===undefined?15:s.z);
+    if(out) { for(let b=0;b<NB;b++) out[b]=0; }
+    for(let k=0;k<N;k++){
+      const dx=SX[k]-x, dy=SY[k]-y, dz=SZ[k];
+      const dotA=(-dx)*A0[k]+(-dy)*A1[k]+(-dz)*A2[k];
+      if(dotA<SC[k]) continue;
       const d2=dx*dx+dy*dy+dz*dz, d=Math.sqrt(d2)||1, cz=dz/d;
-      const al=axs[k], dotA=(-dx)*al[0]+(-dy)*al[1]+(-dz)*al[2];
-      if(dotA<cosHalf[k]) continue;                 // 必须落在光锥里（上射灯照不到地面）
-      e += (s.intensity||1)*cz/d2*Math.exp(-ext*d);
+      const w=SI[k]*cz/d2*(useExp?Math.exp(-ext*d):1);
+      e+=w;
+      if(out) out[SBI[k]]+=w;
     }
     return e;
   };
@@ -4602,19 +4617,23 @@ function groundLeaves(ctx){
     }
     return top;
   };
-  const mkCell=(x0,y0,sx,sy,lv,c0,e1,e2,e3,e4)=>{
+  const NB=ctx.buckets?ctx.buckets.length:0;
+  const newWb=()=>new Float64Array(NB);
+  const mkCell=(x0,y0,sx,sy,lv,c0,e1,e2,e3,e4,wb)=>{
     const avg=(4*c0+e1+e2+e3+e4)/8;
     const dev=(e1+e2+e3+e4)*0.25 - c0;
     const den = relErr ? avg : Lbar;
     let err = den>0 ? 2*Math.abs(dev)/den : 0;
     if(lv<3) err=BIG;                                    // 前 3 层强制细分
     else if(rims.length && onEdge(x0,y0,x0+sx,y0+sy)) err=BIG;   // 跨光锥边界
-    return {x0,y0,sx,sy,lv,c0,e1,e2,e3,e4,avg,err};
+    return {x0,y0,sx,sy,lv,c0,e1,e2,e3,e4,avg,err,wb:wb||newWb()};
   };
   const base=4, bsx=(X1-X0)/base, bsy=(Y1-Y0)/base;
   for(let i=0;i<base;i++) for(let j=0;j<base;j++){
     const x0=X0+j*bsx, y0=Y0+i*bsy, sx=bsx, sy=bsy, hx=0.5*sx, hy=0.5*sy;
-    heapPush(mkCell(x0,y0,sx,sy,0, Ev(x0+hx,y0+hy), Ev(x0,y0), Ev(x0+sx,y0), Ev(x0,y0+sy), Ev(x0+sx,y0+sy)));
+    const wb=newWb();
+    const c0=Ev(x0+hx,y0+hy,wb);
+    heapPush(mkCell(x0,y0,sx,sy,0, c0, Ev(x0,y0), Ev(x0+sx,y0), Ev(x0,y0+sy), Ev(x0+sx,y0+sy), wb));
   }
   const done=[];
   while(heap.length){
@@ -4623,13 +4642,16 @@ function groundLeaves(ctx){
     if(c.lv>=depth || c.err<=THETA){ done.push(c); continue; }
     const x0=c.x0, y0=c.y0, sx=c.sx, sy=c.sy, hx=0.5*sx, hy=0.5*sy;
     const m01=Ev(x0+hx,y0), m10=Ev(x0,y0+hy), m11=Ev(x0+sx,y0+hy), m12=Ev(x0+hx,y0+sy);
-    heapPush(mkCell(x0,y0,hx,hy,c.lv+1, Ev(x0+0.25*sx,y0+0.25*sy), c.e1, m01, m10, c.c0));
-    heapPush(mkCell(x0+hx,y0,hx,hy,c.lv+1, Ev(x0+0.75*sx,y0+0.25*sy), m01, c.e2, c.c0, m12));
-    heapPush(mkCell(x0,y0+hy,hx,hy,c.lv+1, Ev(x0+0.25*sx,y0+0.75*sy), m10, c.c0, c.e3, m11));
-    heapPush(mkCell(x0+hx,y0+hy,hx,hy,c.lv+1, Ev(x0+0.75*sx,y0+0.75*sy), c.c0, m12, m11, c.e4));
+    const w0=newWb(), w1=newWb(), w2=newWb(), w3=newWb();
+    const q0=Ev(x0+0.25*sx,y0+0.25*sy,w0), q1=Ev(x0+0.75*sx,y0+0.25*sy,w1);
+    const q2=Ev(x0+0.25*sx,y0+0.75*sy,w2), q3=Ev(x0+0.75*sx,y0+0.75*sy,w3);
+    heapPush(mkCell(x0,y0,hx,hy,c.lv+1, q0, c.e1, m01, m10, c.c0, w0));
+    heapPush(mkCell(x0+hx,y0,hx,hy,c.lv+1, q1, m01, c.e2, c.c0, m12, w1));
+    heapPush(mkCell(x0,y0+hy,hx,hy,c.lv+1, q2, m10, c.c0, c.e3, m11, w2));
+    heapPush(mkCell(x0+hx,y0+hy,hx,hy,c.lv+1, q3, c.c0, m12, m11, c.e4, w3));
   }
   while(heap.length) done.push(heapPop());
-  return done.map(c=>({cx:c.x0+0.5*c.sx, cy:c.y0+0.5*c.sy, hx:0.5*c.sx, hy:0.5*c.sy, e:c.avg}));
+  return done.map(c=>({cx:c.x0+0.5*c.sx, cy:c.y0+0.5*c.sy, hx:0.5*c.sx, hy:0.5*c.sy, e:c.avg, wb:c.wb}));
 }
 
 // 采样表：CDF、格中心/半宽、辐亮度、逐格混合光谱与统计量
@@ -4648,21 +4670,15 @@ function groundTables(ctx, leaves){
     L.L=alb/Math.PI*L.e; L.area=area; Lv[i]=L.L;
     fluxIn += L.e*area; S += L.L*area; if(L.L>fmax) fmax=L.L;
     lx[i]=L.cx; ly[i]=L.cy; lhx[i]=L.hx; lhy[i]=L.hy;
+    // 桶权重在求 Ev 时已经按格中心顺便算好了（L.wb），这里只做 O(桶×9) 的展开
     sp.fill(0);
-    // 先按光谱桶累计权重（O(光源)），再对桶做 9 波段展开（O(桶×9)）
-    for(let b=0;b<wb.length;b++) wb[b]=0;
-    for(let k=0;k<srcList.length;k++){
-      const s=srcList[k];
-      const dx=s.x-L.cx, dy=s.y-L.cy, dz=(s.z===undefined?15:s.z);
-      const d2=dx*dx+dy*dy+dz*dz, d=Math.sqrt(d2)||1, cz=dz/d;
-      const al=axs[k], dotA=(-dx)*al[0]+(-dy)*al[1]+(-dz)*al[2];
-      if(dotA<cosHalf[k]) continue;
-      wb[wsrcB[k]]+=(s.intensity||1)*cz/d2*Math.exp(-ext*d);
-    }
-    for(let bi=0;bi<buckets.length;bi++){
-      const w=wb[bi]; if(!(w>0)) continue;
-      const wk=buckets[bi];
-      for(let b=0;b<9;b++) sp[b]+=w*(b?wk[b]-wk[b-1]:wk[0]);
+    const lwb=L.wb;
+    if(lwb){
+      for(let bi=0;bi<buckets.length;bi++){
+        const w=lwb[bi]; if(!(w>0)) continue;
+        const wk=buckets[bi];
+        for(let b=0;b<9;b++) sp[b]+=w*(b?wk[b]-wk[b-1]:wk[0]);
+      }
     }
     const cum=specCum(Array.from(sp));
     for(let b=0;b<9;b++) spec[i*9+b]=cum[b];
