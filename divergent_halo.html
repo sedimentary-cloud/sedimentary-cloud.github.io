@@ -3027,6 +3027,46 @@ function spectrumCum(temp){
 // 渲染配置：CPU Worker 与 GPU 管线共用同一份（两边必须看到完全相同的输入）
 let srcPrunedCount=0, srcTotalCount=0;   // 上次配置：被剔除的盲灯数 / 灯总数
 let lastNDirect=0;                        // 本次配置：真正参与直射的光源数（地面表按它归一）
+// ================= 单位与量纲约定（易错点都集中在这里） =================
+//  state.sources[i].half         度，0..180 —— 光锥的**半角**
+//  state.sources[i].tilt/az      度 —— 轴 = (-sin(tilt)cos(az), -sin(tilt)sin(az), -cos(tilt))
+//  cfg.sources[j].cone_cos       无量纲余弦 = cos(half)
+//  cfg.sources[j].lamp_d/lamp_h  米，相对**眼睛**
+//  state.layer.z0/z1、ground 域  米，绝对世界坐标
+//  ⚠ 光锥判定必须是「单位方向 · 轴 ≥ cos(half)」。
+//    点积没归一化时量纲是「米」，直接和余弦比较会恒真/恒假
+//    —— 地面辐照度那个「没有锥体边界」的 bug 正是这么来的。
+const DEV_MODE = /[?&]debug=1/.test(location.search);
+const _devFails=[];
+function devAssert(cond,msg){ if(!cond) _devFails.push(msg); }
+function devCheckConfig(cfg){
+  _devFails.length=0;
+  devAssert(cfg && Array.isArray(cfg.sources) && cfg.sources.length>0, '光源列表为空');
+  for(const s2 of cfg.sources||[]){
+    devAssert(isFinite(s2.lamp_d) && s2.lamp_d>=0, 'lamp_d 必须是 >=0 的米: '+s2.name);
+    devAssert(isFinite(s2.cone_cos) && s2.cone_cos>=-1.0001 && s2.cone_cos<=1.0001, 'cone_cos 必须在 [-1,1]: '+s2.name);
+    devAssert(isFinite(s2.intensity) && s2.intensity>0, 'intensity 必须 >0: '+s2.name);
+    devAssert(!s2.cone_ax || (isFinite(s2.cone_ax[0])&&isFinite(s2.cone_ax[1])&&isFinite(s2.cone_ax[2])), 'cone_ax 非法: '+s2.name);
+  }
+  for(const c of cfg.crystals||[]){
+    devAssert(isFinite(c.zenStd) && c.zenStd>=0, 'zenStd 必须 >=0（弧度）');
+    devAssert(isFinite(c.zenMean), 'zenMean 非法');
+  }
+  const L=state.layer;
+  devAssert(L.x1>L.x0 && L.y1>L.y0 && L.z1>L.z0, '冰晶层盒子退化');
+  const g=cfg.ground;
+  if(g){
+    devAssert(isFinite(g.prob) && g.prob>0 && g.prob<1, '地面光线占比必须在 (0,1)');
+    devAssert(g.NR>0 && g.NR<=65536, '地面采样块数越界: '+g.NR);
+    devAssert(isFinite(g.I) && g.I>0, '地面表 I 非法');
+  }
+  if(_devFails.length){
+    console.warn('[dev] 配置不变量失败:\n  '+_devFails.join('\n  '));
+    document.title='DEVCHECK '+_devFails.length+' 项失败 · '+_devFails[0];
+  }
+  return _devFails.length;
+}
+
 function workerConfig(){
   const ex=+state.cam.x||0, ey=+state.cam.y||0, ez=+state.cam.z||0;
   // 冰晶层盒子先算出来：光源筛选要用它
@@ -3036,7 +3076,7 @@ function workerConfig(){
   for(const _s of _pruned.list){ const cap=capForSource(_s, bmin, bmax); _s.capAx=cap.ax; _s.capCos=cap.cc; _s.capScale=cap.scale; }
   srcPrunedCount=_pruned.pruned; srcTotalCount=_pruned.list.length+_pruned.pruned;
   lastNDirect=Math.max(1,_pruned.list.length);
-  return {
+  const _cfg={
     W:state.cam.res, H:state.cam.res,
     crystals: configCrystals(),
     // hits = 单条光线的最大迭代次数（含全反射），它不应成为限制：出口槽数由 k 决定。
@@ -3059,6 +3099,8 @@ function workerConfig(){
     seed:state.render.seed, budget:state.render.rays, frameRays:state.render.frameRays,
     ground: configGround(),
   };
+  if(DEV_MODE) devCheckConfig(_cfg);
+  return _cfg;
 }
 
 // 9 个波段的颜色（线性 sRGB）与折射率
