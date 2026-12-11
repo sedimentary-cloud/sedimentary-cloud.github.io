@@ -60,6 +60,8 @@
   details.sec>summary:hover{background:#111a23}
   details.sec>summary .hint{margin-left:auto;font-weight:400}
   .secBody{padding:2px 10px 10px;border-top:1px solid var(--line)}
+  #specPrev{width:100%;height:42px;display:block;border:1px solid var(--line);border-radius:8px;
+    background:#0a0f14;margin:4px 0 6px}
   #crystalPrev{width:100%;height:170px;display:block;border:1px solid var(--line);border-radius:8px;
     background:radial-gradient(120% 120% at 30% 20%,#101a22,#0a0f14);margin:2px 0 8px;cursor:grab;touch-action:none}
   #crystalPrev.dragging{cursor:grabbing}
@@ -87,6 +89,10 @@
       <input type="range" id="sAlt" min="-10" max="90" step="0.5" value="20">
       <div class="row"><label>太阳角直径</label><span class="val" id="vDia">0.5°</span></div>
       <input type="range" id="sDia" min="0" max="4" step="0.1" value="0.5">
+      <div class="row"><label>光源色温</label><span class="val" id="vTemp">6500 K</span></div>
+      <input type="range" id="sTemp" min="1800" max="12000" step="100" value="6500">
+      <canvas id="specPrev"></canvas>
+      <div class="hint">黑体谱给 9 个波段重新加权；按 Σw·Y 归一，亮度不变、只改色相。</div>
       <div id="specHost"></div>
     </div>
   </details>
@@ -583,26 +589,79 @@ function iceN(lamNm){
   const n2 = 1 + 0.701777/(1-0.884400e-2/(w*w)) + 1.091144/(1-0.796950e2/(w*w));
   return Math.sqrt(n2);
 }
+// 9 波段基础色（已按 ΣY 归一）与每波段 CIE Y，供「光源色温」重新加权
+const bandBase = new Float32Array(NBANDS*3);
+const bandY = new Float32Array(NBANDS);
 const bandData = new Float32Array(NBANDS*4);
 {
   let sumY = 0;
   const raw = [];
   for(let i=0;i<NBANDS;i++){
     const [X,Y,Z] = cieXYZ(BAND_LAMBDA[i]);
-    let r =  3.2406*X -1.5372*Y -0.4986*Z;
-    let g = -0.9689*X +1.8758*Y +0.0415*Z;
-    let b =  0.0557*X -0.2040*Y +1.0570*Z;
-    raw.push([r,g,b]);
-    sumY += Y;
+    const r =  3.2406*X -1.5372*Y -0.4986*Z;
+    const g = -0.9689*X +1.8758*Y +0.0415*Z;
+    const b =  0.0557*X -0.2040*Y +1.0570*Z;
+    raw.push([r,g,b]); bandY[i] = Y; sumY += Y;
   }
   const k = 1/sumY;
   for(let i=0;i<NBANDS;i++){
-    bandData[i*4+0] = raw[i][0]*k;
-    bandData[i*4+1] = raw[i][1]*k;
-    bandData[i*4+2] = raw[i][2]*k;
+    bandBase[i*3+0] = raw[i][0]*k;
+    bandBase[i*3+1] = raw[i][1]*k;
+    bandBase[i*3+2] = raw[i][2]*k;
     bandData[i*4+3] = iceN(BAND_LAMBDA[i]);
   }
 }
+// 普朗克谱（相对值）：λ 用纳米，T 用开尔文
+function blackbodyRel(lamNm, T){
+  const l = lamNm*1e-9, c2 = 1.4388e-2;
+  const e = Math.exp(Math.min(700, c2/(l*Math.max(T, 100))));
+  return 1/(Math.pow(l,5)*Math.max(e-1, 1e-30));
+}
+// 按色温重新给 9 个波段加权；亮度（Σ w·Y）归一，色温只改色相不改整体明度
+function applySpectrum(T){
+  T = Math.max(1000, Math.min(20000, +T || 6500));
+  const w = new Float64Array(NBANDS);
+  let sY = 0;
+  for(let i=0;i<NBANDS;i++){ w[i] = blackbodyRel(BAND_LAMBDA[i], T); sY += w[i]*bandY[i]; }
+  let sY0 = 0; for(let i=0;i<NBANDS;i++) sY0 += bandY[i];
+  const k = sY > 0 ? sY0/sY : 1;
+  for(let i=0;i<NBANDS;i++){
+    bandData[i*4+0] = bandBase[i*3+0]*w[i]*k;
+    bandData[i*4+1] = bandBase[i*3+1]*w[i]*k;
+    bandData[i*4+2] = bandBase[i*3+2]*w[i]*k;
+  }
+  uploadBandTex();
+  drawSpecPreview();
+}
+function uploadBandTex(){
+  if(typeof bandTex === 'undefined' || !bandTex || !gl) return;
+  gl.bindTexture(gl.TEXTURE_2D, bandTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, NBANDS, 1, 0, gl.RGBA, gl.FLOAT, bandData);
+}
+function drawSpecPreview(){
+  const cv = $('specPrev'); if(!cv) return;
+  const dpr = Math.min(devicePixelRatio||1, 2);
+  const cw = cv.clientWidth || 260, ch = cv.clientHeight || 42;
+  if(cv.width !== (cw*dpr|0) || cv.height !== (ch*dpr|0)){ cv.width = cw*dpr|0; cv.height = ch*dpr|0; }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,cw,ch);
+  let mx = 1e-30;
+  for(let i=0;i<NBANDS;i++) mx = Math.max(mx, bandData[i*4], bandData[i*4+1], bandData[i*4+2]);
+  const bw = cw/NBANDS, top = 3, hgt = ch-10;
+  let wr=0, wg=0, wb=0;
+  for(let i=0;i<NBANDS;i++){
+    const r = bandData[i*4]/mx, g = bandData[i*4+1]/mx, b = bandData[i*4+2]/mx;
+    wr += bandData[i*4]; wg += bandData[i*4+1]; wb += bandData[i*4+2];
+    ctx.fillStyle = 'rgb(' + Math.round(255*Math.min(1,Math.max(0,r))) + ',' + Math.round(255*Math.min(1,Math.max(0,g))) + ',' + Math.round(255*Math.min(1,Math.max(0,b))) + ')';
+    ctx.fillRect(i*bw+0.5, top, Math.max(1,bw-1), hgt);
+  }
+  // 合成白点
+  const wsum = Math.max(wr, wg, wb) || 1;
+  ctx.fillStyle = 'rgb(' + Math.round(255*Math.min(1,wr/wsum)) + ',' + Math.round(255*Math.min(1,wg/wsum)) + ',' + Math.round(255*Math.min(1,wb/wsum)) + ')';
+  ctx.fillRect(0, top+hgt+2, cw, 4);
+}
+
 
 // ---------------- 着色器 ----------------
 function traceVS(k){ return `#version 300 es
@@ -1040,7 +1099,7 @@ const state = {
   crystals: [ Object.assign({id:1, name:'随机', weight:1}, ORIENT_PRESETS.random) ],
   selCrystal: 0,
   type: 0, h1: 0.3, h3: 0.3, wedge: 28, prob: 0, layers: 2, k: 4, wmin: 1e-4,
-  lens: 0, fov: 120, camAlt: 20, camAz: 0, exp: 0, batchLog2: 18,
+  lens: 0, fov: 120, camAlt: 20, camAz: 0, exp: 0, batchLog2: 18, temp: 6500,
   running: false, samples: 0, seed: (Math.random()*1e9)|0, scaleTotal: 0, autoExp: true, autoEV: 16, ground: true,
 };
 const A = Math.sqrt(3)/4; // 面距（与 C++ 的 face_distance=1 同单位）
@@ -1701,6 +1760,7 @@ function bindRange(id, key, fmt, after){
 }
 bindRange('sAlt','alt', v=>v.toFixed(1)+'°', ()=>{ state.camAlt = state.alt; $('sCamAlt').value = state.alt; $('vCamAlt').textContent = state.alt.toFixed(1)+'°'; });
 bindRange('sDia','dia', v=>v.toFixed(1)+'°');
+bindRange('sTemp','temp', v=>v.toFixed(0)+' K', ()=>applySpectrum(state.temp));
 bindRange('sProb','prob', v=>v.toFixed(2));
 bindRange('sLayers','layers', v=>v.toFixed(0));
 bindRange('sHits','hits', v=>v.toFixed(0));
@@ -2058,6 +2118,7 @@ let drag=null, dragTimer=0;
 const qs = new URLSearchParams(location.search);
 window.__nosplat = qs.get('nosplat') === '1';
 if(qs.get('seed')) state.seed = parseInt(qs.get('seed'),10) >>> 0;
+if(qs.get('temp')){ state.temp = Math.max(1800, Math.min(12000, parseFloat(qs.get('temp')))); const el=$('sTemp'); if(el) el.value=state.temp; }
 if(qs.get('aexp') === '0'){ state.autoExp = false; $('autoExp').checked = false; }
 if(qs.get('bench') === '1'){ setTimeout(()=>{ const b = $('btnBench'); if(b) b.click(); }, 150); }
 if(qs.get('auto') === '1'){
@@ -2087,6 +2148,7 @@ if(qs.get('h')||qs.get('zen')||qs.get('std')||qs.get('type')||qs.get('h1')||qs.g
 }
 buildCrystal();
 renderCrystalEditor();
+applySpectrum(state.temp);
 
 if(qs.get('res')){
   const rz = parseInt(qs.get('res'), 10);
