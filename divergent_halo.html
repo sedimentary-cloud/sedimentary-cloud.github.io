@@ -1284,7 +1284,7 @@ function sceneTown(){
   // cam.alt/az/fov 单位是度；lens 0=等积鱼眼 1=等距鱼眼 2=直线；x/y/z = 观察者世界坐标（米）
   cam: { alt:90, az:0, fov:180, lens:1, res:512, x:0, y:0, z:0 },
   // frameRays = 每帧光线数（画面刷新粒度）；mwin = 中值滤波窗口（像素半径），0 = 关闭
-  render: { rays: 300e6, seed: 12345, mode: 'gpu', mwin:0, frameRays: 32768 }, bouncesMin: 0,
+  render: { rays: 300e6, seed: 12345, mode: 'gpu', mwin:0, frameRays: 131072 }, bouncesMin: 0,
   };
 }
 
@@ -1308,7 +1308,7 @@ function sceneLumice(){
     ground: { on:false, alb:0.9, x0:-50, x1:50, y0:-50, y1:50, prob:0.15, depth:4, show3d:true, relErr:false, cap:4096 },
     bounces: 3,
     cam: { alt:90, az:-90.19999694824219, fov:180, lens:1, res:512, x:0, y:0, z:0 },
-    render: { rays: 380189, seed: 12345, mode: 'gpu', mwin:0, frameRays: 32768 }, bouncesMin: 0,
+    render: { rays: 380189, seed: 12345, mode: 'gpu', mwin:0, frameRays: 131072 }, bouncesMin: 0,
   };
 }
 
@@ -1403,7 +1403,7 @@ function sceneCity(){
     // 视场：这类「天顶方向的压缩光图」只占天顶附近 ±17°，180° 鱼眼会把 90% 的像素浪费在空天上，
     // 同样的光线数下噪声会高一个数量级。50° 等距鱼眼刚好把它铺满。
     cam: { alt:90, az:0, fov:50, lens:1, res:512, x:0, y:0, z:0 },
-    render: { rays: 2e9, seed: 12345, mode:'gpu', mwin:0, frameRays: 32768, evOffset:-3 },   // 曝光整体降 3 档（仍自动配平） bouncesMin: 0,
+    render: { rays: 2e9, seed: 12345, mode:'gpu', mwin:0, frameRays: 131072, evOffset:-3 },   // 曝光整体降 3 档（仍自动配平） bouncesMin: 0,
   };
 }
 
@@ -2775,7 +2775,7 @@ function renderRenderEditor(){
   const lg={lg:Math.log10(r.rays)};
   const budgetText=(v)=>{ const n=Math.pow(10,v); return n>=1e9?(n/1e9).toFixed(n>=1e10?0:1)+'G':(n>=1e6?(n/1e6).toFixed(1)+'M':(n/1e3).toFixed(0)+'k'); };
   slider(box,'光线预算','lg',5,11,0.02,lg,()=>{ r.rays=Math.round(Math.pow(10,lg.lg)); }, budgetText);
-  const fg={v:Math.log10(r.frameRays||32768)};
+  const fg={v:Math.log10(r.frameRays||131072)};
   slider(box,'每帧光线','v',3,6,0.02,fg,()=>{ r.frameRays=Math.round(Math.pow(10,fg.v)); },
     v=>{ const n=Math.pow(10,v); return n>=1e6?(n/1e6).toFixed(1)+'M':(n>=1e3?(n/1e3).toFixed(0)+'k':Math.round(n)); });
   slider(box,'中值滤波窗口（像素半径）','mwin',0,4,1,r,()=>{},
@@ -2880,7 +2880,7 @@ function defaultState(){
               show3d:true, relErr:false, cap:4096 },
     bounces: 3, bouncesMin: 0,
     cam: { alt:90, az:0, fov:180, lens:1, res:512, x:0, y:0, z:0 },
-    render: { rays: 300e6, seed: 12345, mode:'gpu', mwin:0, frameRays: 32768, evOffset:0, evLock:false },
+    render: { rays: 300e6, seed: 12345, mode:'gpu', mwin:0, frameRays: 131072, evOffset:0, evLock:false },
   };
 }
 
@@ -4679,7 +4679,7 @@ function gpuBatch(){
   const j=gpuJob; if(!j) return false;
   if(j.stop){ gpuFinish(); return false; }
   const gl=j.gl, tl=j.tl, sl=j.sl, src=j.cfg.sources[j.si];
-  const K=j.K, frAmt=Math.max(1024,Math.min(1048576,state.render.frameRays||32768));
+  const K=j.K, frAmt=Math.max(1024,Math.min(1048576,state.render.frameRays||131072));
   const BATCH=Math.max(8192, Math.min(262144, frAmt));
   const n=Math.min(BATCH, j.remain);
   // gpuPresent 会把 framebuffer 解绑，这里必须重新绑定累加 FBO
