@@ -2863,8 +2863,14 @@ function spectrumCum(temp){
 }
 
 // 渲染配置：CPU Worker 与 GPU 管线共用同一份（两边必须看到完全相同的输入）
+let srcPrunedCount=0, srcTotalCount=0;   // 上次配置：被剔除的盲灯数 / 灯总数
 function workerConfig(){
   const ex=+state.cam.x||0, ey=+state.cam.y||0, ez=+state.cam.z||0;
+  // 冰晶层盒子先算出来：光源筛选要用它
+  const bmin=[state.layer.x0-ex,state.layer.y0-ey,state.layer.z0-ez];
+  const bmax=[state.layer.x1-ex,state.layer.y1-ey,state.layer.z1-ez];
+  const _pruned=pruneBlindSources(configSources(ex,ey,ez), bmin, bmax);
+  srcPrunedCount=_pruned.pruned; srcTotalCount=_pruned.list.length+_pruned.pruned;
   return {
     W:state.cam.res, H:state.cam.res,
     crystals: configCrystals(),
@@ -2879,12 +2885,12 @@ function workerConfig(){
     mcore:state.render.mcore===undefined?0.3:state.render.mcore,
     // 观察者位置：整个发散光求解都在「以眼为原点」的坐标系里做，
     // 所以把光源与冰晶层盒子整体平移 −eye 即可，算法本身不用改。
-    boxMin:[state.layer.x0-ex,state.layer.y0-ey,state.layer.z0-ez],
-    boxMax:[state.layer.x1-ex,state.layer.y1-ey,state.layer.z1-ez],
+    boxMin:bmin,
+    boxMax:bmax,
     ext:state.layer.ext||0,
     jeps:1e-4, f32: state.render.f32?1:0, pxconv: state.render.pxconv|0, phihist: state.phihist?1:0, elevhist: state.elevHist?1:0,
     sampledump: state.sampledump?1:0,
-    sources: configSources(ex,ey,ez),
+    sources: _pruned.list,
     seed:state.render.seed, budget:state.render.rays, frameRays:state.render.frameRays,
     ground: configGround(),
   };
@@ -2918,6 +2924,49 @@ function configCrystals(){
 }
 
 // 光源：全部改成「相对观察者」的距离/高度/方位（求解器只认这个）
+// 光锥与冰晶层盒子是否完全不相交（保守判定，只会剔除「必然无贡献」的灯）
+// 原理：盒子是凸的，它从灯点看过去的全部方向都落在一个以「灯→盒心」为轴、半径 = 到 8 个角
+// 最大夹角的球冠内；光锥本身也是一个球冠。两个球冠不相交 ⇒ 光锥内没有任何方向能照到盒子。
+function capMisses(L, A, half, bmin, bmax){
+  const [Lx,Ly,Lz]=L, [Ax,Ay,Az]=A;
+  if(!(half < Math.PI-1e-6)) return false;                     // 全方向
+  if(Lx>=bmin[0]&&Lx<=bmax[0]&&Ly>=bmin[1]&&Ly<=bmax[1]&&Lz>=bmin[2]&&Lz<=bmax[2])
+    return false;                                              // 灯在盒内
+  const cx=(bmin[0]+bmax[0])/2, cy=(bmin[1]+bmax[1])/2, cz=(bmin[2]+bmax[2])/2;
+  let dx=cx-Lx, dy=cy-Ly, dz=cz-Lz;
+  const dl=Math.hypot(dx,dy,dz)||1; dx/=dl; dy/=dl; dz/=dl;
+  let alpha=0;
+  for(let i=0;i<8;i++){
+    const px=((i&1)?bmax:bmin)[0]-Lx, py=((i&2)?bmax:bmin)[1]-Ly, pz=((i&4)?bmax:bmin)[2]-Lz;
+    const pl=Math.hypot(px,py,pz);
+    if(pl<1e-9) return false;
+    const c=(px*dx+py*dy+pz*dz)/pl;
+    const a=Math.acos(Math.max(-1,Math.min(1,c)));
+    if(a>alpha) alpha=a;
+  }
+  const ang=Math.acos(Math.max(-1,Math.min(1,Ax*dx+Ay*dy+Az*dz)));
+  return ang > half + alpha + 1e-9;
+}
+function coneMissesLayer(src, bmin, bmax){
+  const d=src.lamp_d, h=src.lamp_h, az=src.az;
+  const L=[d*Math.cos(az), d*Math.sin(az), h];
+  const cA=Math.cos(az), sA=Math.sin(az);
+  const ax=src.cone_ax[0], ay=src.cone_ax[1], azv=src.cone_ax[2];
+  const half=Math.acos(Math.max(-1,Math.min(1,src.cone_cos)));
+  // 光锥轴到底属于「灯的局部系」还是「世界系」，两侧实现里没有明确注释；
+  // 两种解释都判为 miss 才剔除，避免误删。
+  const A1=[cA*ax-sA*ay, sA*ax+cA*ay, azv];
+  const A2=[ax, ay, azv];
+  return capMisses(L, A1, half, bmin, bmax) && capMisses(L, A2, half, bmin, bmax);
+}
+// 剔除后若一个不剩，保留第一个（它对冰晶贡献本来就是 0，只是避免空列表）
+function pruneBlindSources(list, bmin, bmax){
+  if(!list.length) return {list, pruned:0};
+  const kept=list.filter(s=>!coneMissesLayer(s, bmin, bmax));
+  const pruned=list.length-kept.length;
+  return {list: kept.length ? kept : list.slice(0,1), pruned};
+}
+
 function configSources(ex,ey,ez){
   // groundOnly 的光源（截光型路灯：只向下照）对冰晶的直射贡献恒为 0（光锥挡住了向上的方向），
   // 它们只参与地面照度表。若不剔除，每条光线预算里近一半会被浪费在「必然被锥体挡掉」的样本上。
