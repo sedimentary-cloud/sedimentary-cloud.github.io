@@ -146,7 +146,7 @@ button.ghost{background:transparent}
     <canvas id="viewgpu"></canvas>
     <canvas id="viewmap"></canvas>
     <div id="labels"></div>
-    <div id="hud">3D 场景 · 拖拽旋转 / 滚轮缩放 / 右键平移</div>
+    <div id="hud">3D 场景 · 拖拽旋转 / 滚轮缩放 / 中键拖动平移 / 双击复位</div>
     <div id="mapHud"></div>
     <div id="tabs"><button id="tabMap">2D 地图</button><button id="tab3d" class="on">3D 场景</button><button id="tabImg">渲染结果</button></div>
   </div>
@@ -1998,7 +1998,9 @@ function rebuildSceneGeometry(){
   const R = Math.max(2, ext);
   // 观察者眼睛位置（世界坐标）；场景里所有「到观察者」的连线都用它
   const EYE=[+state.cam.x||0, +state.cam.y||0, (+state.cam.z||0)+EYE_HEIGHT];
-  const center=[(L.x0+L.x1)/2,(L.y0+L.y1)/2,(L.z0+L.z1)/2];
+  // 轨道中心 = 地面/城市原点。以前取冰晶层盒子的中心，那是 6.3km 高空的一个点：
+  // 绕着它转、朝它缩放时，城市和地面都在画面外，视野里基本只剩那一层冰晶。
+  const center=[0,0,0];
   view.fit(center, R);
   _sceneR = R;
   // 地面网格
