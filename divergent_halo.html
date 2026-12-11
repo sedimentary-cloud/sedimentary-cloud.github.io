@@ -3645,6 +3645,49 @@ const mapPanel = (()=>{
     }
     sprDirty=false;
   }
+  // 观察者：位置（十字 + 圆点）+ 朝向（方位角箭头 + 视场楔形，只画方位，不画高度）
+  // 世界方向 (cos az, sin az)（x=东、y=北）在屏幕上要取反 y，所以屏幕角 = -az。
+  function drawObserver(g){
+    const ex=toSX(+state.cam.x||0), ey=toSY(+state.cam.y||0);
+    if(ex<-400||ey<-400||ex>W+400||ey>H+400) return;
+    const az=(+state.cam.az||0)*Math.PI/180;
+    const alt=+state.cam.alt||0;
+    const fov=Math.min(180, Math.max(1, +state.cam.fov||50));
+    const half=fov*0.5*Math.PI/180, R=74;
+    const zen=Math.abs(alt)>85;                      // 天顶/天底视角：视线没有水平投影，不画视场楔形
+    const dir=a=>[Math.cos(a), -Math.sin(a)];
+    const v=dir(az-half);
+    g.save();
+    // 视场楔形（从 v 方向起弧到 u 方向，避免多画一条弦）
+    if(!zen){
+      g.beginPath(); g.moveTo(ex,ey);
+      g.lineTo(ex+v[0]*R, ey+v[1]*R);
+      g.arc(ex,ey,R, -az-half, -az+half);
+      g.closePath();
+      g.fillStyle='rgba(78,238,255,0.16)';
+      g.fill();
+      g.strokeStyle='rgba(78,238,255,0.55)'; g.lineWidth=1.2; g.stroke();
+    }
+    // 中心指向线 + 箭头
+    const c=dir(az), ax=ex+c[0]*R, ay=ey+c[1]*R;
+    g.strokeStyle='#4ef'; g.lineWidth=1.6;
+    g.setLineDash(zen?[5,4]:[]);
+    g.beginPath(); g.moveTo(ex,ey); g.lineTo(ax,ay); g.stroke();
+    g.setLineDash([]);
+    const px=-c[1], py=c[0];
+    g.beginPath();
+    g.moveTo(ax+c[0]*7, ay+c[1]*7);
+    g.lineTo(ax-px*4.5, ay-py*4.5);
+    g.lineTo(ax+px*4.5, ay+py*4.5);
+    g.closePath(); g.fillStyle='#4ef'; g.fill();
+    // 位置：十字 + 圆点
+    g.strokeStyle='#4ef'; g.lineWidth=1.5;
+    g.beginPath();
+    g.moveTo(ex-11,ey); g.lineTo(ex+11,ey); g.moveTo(ex,ey-11); g.lineTo(ex,ey+11); g.stroke();
+    g.beginPath(); g.arc(ex,ey,3.2,0,6.2832); g.fillStyle='#0b1218'; g.fill();
+    g.strokeStyle='#4ef'; g.lineWidth=1.6; g.stroke();
+    g.restore();
+  }
   function draw(){
     if(!W) resize();
     if(sprDirty || ((drawTick++ & 7)===0 && sprGen!==sceneGenHash())) buildSprite();
@@ -3660,9 +3703,7 @@ const mapPanel = (()=>{
     g.imageSmoothingEnabled = V.scale < 0.18;
     g.drawImage(sprite, toSX(-SPR_HALF), toSY(SPR_HALF), 2*SPR_HALF*V.scale, 2*SPR_HALF*V.scale);
     g.imageSmoothingEnabled=true;
-    const ex=toSX(+state.cam.x||0), ey=toSY(+state.cam.y||0);
-    g.strokeStyle='#4ef'; g.lineWidth=1.5;
-    g.beginPath(); g.moveTo(ex-9,ey); g.lineTo(ex+9,ey); g.moveTo(ex,ey-9); g.lineTo(ex,ey+9); g.stroke();
+    drawObserver(g);
     const ring=(i,col,r)=>{ const s=state.sources[i]; if(!s) return;
       g.strokeStyle=col; g.lineWidth=2; g.beginPath(); g.arc(toSX(s.x), toSY(s.y), r, 0, 6.2832); g.stroke(); };
     if(hover>=0 && hover!==state.sel) ring(hover,'rgba(255,220,120,0.9)',9);
@@ -3690,9 +3731,14 @@ const mapPanel = (()=>{
   let hudTxt='', hx=NaN, hy=NaN;
   function hudUpdate(){
     const q=hover>=0?state.sources[hover]:null;
+    const cm=state.cam, oaz=((+cm.az||0)%360+360)%360, oalt=+cm.alt||0;
+    const obs='观察者 ('+Math.round(+cm.x||0)+', '+Math.round(+cm.y||0)+') m · 视线 az '+oaz.toFixed(0)
+      +'° / alt '+oalt.toFixed(0)+'° · 视场 '+(+cm.fov||0).toFixed(0)+'°（方位角自东起算：0°=东、90°=北）'
+      +(Math.abs(oalt)>85?' · 天顶视角：画面上方 = az+180°':'');
     const txt='2D 地图 · 滚轮缩放 / 拖动平移 / 单击选中 / 拖动改位置(SHIFT 吸附 10m)\n'
       +'双击 新建（沿用当前选中参数） / DELETE 删除 / CTRL+Z 撤销 / F 适配全图\n'
       +'点样式：实心=朝下（只照地面）  空心环=朝上（照冰晶层）  箭头=倾斜 · 点径 ∝ log 亮度 · 颜色=光谱\n'
+      +obs+'\n'
       +'光标 '+((hx===hx)?('('+Math.round(hx)+', '+Math.round(hy)+') m'):'—')
       +(q?('   ·   '+q.name+'  I='+(+q.intensity).toFixed(0)+'  ≈'+Math.round(approxTemp(spdOf(q)))+'K  锥'+(q.half||0)+'°  z='+Math.round(q.z)+'m'):'');
     if(txt!==hudTxt){ hudTxt=txt; $('mapHud').textContent=txt; }
