@@ -153,16 +153,12 @@
   </details>
 
   <details class="sec">
-    <summary>追踪参数 <span class="hint">内反射与多次散射</span></summary>
+    <summary>追踪参数 <span class="hint">内反射与出射支数</span></summary>
     <div class="secBody">
       <div class="card">
         <div class="cardT">光线追迹</div>
         <div class="row"><label>最大内部反射次数</label><span class="val" id="vHits">6</span></div>
         <input type="range" id="sHits" min="1" max="12" step="1" value="6">
-        <div class="row"><label>多次散射概率 p</label><span class="val" id="vProb">0.00</span></div>
-        <input type="range" id="sProb" min="0" max="0.9" step="0.01" value="0">
-        <div class="row"><label>最多散射层数</label><span class="val" id="vLayers">2</span></div>
-        <input type="range" id="sLayers" min="1" max="3" step="1" value="2">
         <div class="row"><label>出射支数</label>
           <select id="exitK" style="width:130px">
             <option value="4">4 支（完整）</option>
@@ -228,7 +224,7 @@
     <div class="secBody">
       <div class="note">
         入口按投影面积采样，每次界面按菲涅尔分成反射/折射两支，折射出射计入图像；
-        多次散射时出射光线按概率 p 继续进入下一个晶层（沿权重采样主支链，近似 C++ 的全树展开）。
+        只做单次散射：每根光线只追迹一颗冰晶，不做多次散射。
         光谱按 9 个波段逐光线采样（冰的色散用 Sellmeier 公式）。
       </div>
     </div>
@@ -252,7 +248,7 @@
 let cfg = null;
 let W = 0, H = 0, y0 = 0, y1 = 0, sh = 0, acc = null, rays = 0, running = false;
 let planes = null, areas = null, fc = 8, A = 0.433, h2 = 1.2, zTop = 0.6, zBot = -0.6, aTop = 0.433, aBot = 0.433, S = 4.9;
-let hits = 6, K = 4, wmin = 1e-4, prob = 0, layers = 1;
+let hits = 6, K = 4, wmin = 1e-4;
 let sunX = 0, sunY = 0, sunZ = 1, sunRad = 0, zenMode = 0, zenMean = 0, zenStd = 0, zenLut = null, zenTheta = null;
 let camR0 = 1, camR1 = 0, camR2 = 0, camU0 = 0, camU1 = 0, camU2 = 1, camF0 = 0, camF1 = 0, camF2 = 0;
 let lens = 0, fov = 2.0, ground = 1, cosMax = 0.5, oneMinusCosMax = 0.5, tanMax = 1.7;
@@ -300,7 +296,7 @@ function setup(c) {
   }));
   cryCum=[]; let cw=0; for(const q of crystals){ cw+=q.weight; cryCum.push(cw); }
   cryTotal=cw||1; curCryIdx=-1; useCrystal(0);
-  hits = c.hits; K = c.k; wmin = c.wmin; prob = c.prob; layers = c.layers;
+  hits = c.hits; K = c.k; wmin = c.wmin;
   sunX = c.sun[0]; sunY = c.sun[1]; sunZ = c.sun[2]; sunRad = c.sunRad;
   camR0 = c.camR[0]; camR1 = c.camR[1]; camR2 = c.camR[2];
   camU0 = c.camU[0]; camU1 = c.camU[1]; camU2 = c.camU[2];
@@ -561,23 +557,10 @@ function renderChunk(count) {
     let uCry = cryTotal * rnd(), ci = 0;
     while (ci < cryCum.length - 1 && uCry > cryCum[ci]) ci++;
     if (ci !== curCryIdx) useCrystal(ci);
-    let cx = sx, cy = sy, cz2 = sz, chainW = 1;
-    const maxL = (prob > 0) ? layers : 1;
-    for (let L = 0; L < maxL; L++) {
-      if (chainW < wmin) break;
-      const n = traceCrystal(cx, cy, cz2, nrefr, cnt);
-      if (n <= 0) break;
-      const esc = (1 - prob) * chainW;
-      for (let j = 0; j < n; j++) addPixel(exD[j * 3], exD[j * 3 + 1], exD[j * 3 + 2], exW[j] * esc, cr, cg, cb2);
-      if (L === maxL - 1 || prob <= 0) break;
-      let tot = 0;
-      for (let j = 0; j < n; j++) tot += exW[j];
-      if (tot <= 0) break;
-      let rr = rnd() * tot, jj = 0;
-      for (let j = 0; j < n; j++) { rr -= exW[j]; if (rr <= 0) { jj = j; break; } }
-      cx = exD[jj * 3]; cy = exD[jj * 3 + 1]; cz2 = exD[jj * 3 + 2];
-      chainW *= tot * prob;
-    }
+    // 单次散射：一根光线只在冰晶内追迹一次
+    const n = traceCrystal(sx, sy, sz, nrefr, cnt);
+    if (n <= 0) continue;
+    for (let j = 0; j < n; j++) addPixel(exD[j * 3], exD[j * 3 + 1], exD[j * 3 + 2], exW[j], cr, cg, cb2);
   }
   rays += count;
 }
@@ -757,8 +740,6 @@ uniform int uFaceCount;
 uniform int uPyr;
 uniform int uMaxHits;
 uniform float uWMin;
-uniform int uLayers;
-uniform float uEscape;
 uniform sampler2D uBandTex;
 uniform int uNB;
 out vec4 v0; out vec4 v1;
@@ -968,43 +949,13 @@ void main(){
     sun = normalize(sun*cz + (e1*cos(ph)+e2*sin(ph))*sp);
   }
 
-  vec3 cur = sun;
-  float chainW = 1.0;
-  for(int L=0; L<uLayers; L++){
-    if(chainW < uWMin) break;
-    ExitSet es = traceCrystal(cur, nrefr, st);
-    if(es.n <= 0) break;
-    if(L == uLayers-1){
-      float g = chainW*uEscape;
-      v0 = vec4(es.a.xyz, es.a.w*g);
-      v1 = (es.n > 1) ? vec4(es.b.xyz, es.b.w*g) : vec4(0.0);
+  // 单次散射：每根光线只追迹一颗冰晶
+  ExitSet es = traceCrystal(sun, nrefr, st);
+  v0 = (es.n > 0) ? es.a : vec4(0.0);
+  v1 = (es.n > 1) ? es.b : vec4(0.0);
 #if KEXITS > 2
-      v2 = (es.n > 2) ? vec4(es.c.xyz, es.c.w*g) : vec4(0.0);
-      v3 = (es.n > 3) ? vec4(es.d.xyz, es.d.w*g) : vec4(0.0);
-#endif
-      return;
-    }
-    float tot = 0.0;
-    for(int i=0;i<4;i++){
-      if(i==0) tot += es.a.w; else if(i==1) tot += es.b.w; else if(i==2) tot += es.c.w; else tot += es.d.w;
-    }
-    if(tot <= 0.0) break;
-    float r = rnd(st)*tot;
-    vec4 pickE = es.a;
-    for(int i=0;i<4;i++){
-      float ww = (i==0) ? es.a.w : (i==1) ? es.b.w : (i==2) ? es.c.w : es.d.w;
-      r -= ww;
-      if(r <= 0.0){
-        pickE = (i==0) ? es.a : (i==1) ? es.b : (i==2) ? es.c : es.d;
-        break;
-      }
-    }
-    cur = normalize(pickE.xyz);
-    chainW *= tot;
-  }
-  v0 = vec4(0.0); v1 = vec4(0.0);
-#if KEXITS > 2
-  v2 = vec4(0.0); v3 = vec4(0.0);
+  v2 = (es.n > 2) ? es.c : vec4(0.0);
+  v3 = (es.n > 3) ? es.d : vec4(0.0);
 #endif
 }`; }
 
@@ -1128,7 +1079,7 @@ function locs(p, names){
   return o;
 }
 const TU_NAMES = ['uSeed','uSunDir','uSunRad','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uA','uH2','uZTop','uZBot','uATop','uABot',
-  'uPlane','uFaceArea','uS','uFaceCount','uPyr','uMaxHits','uWMin','uLayers','uEscape','uZenLut','uZenTheta','uBandTex','uNB'];
+  'uPlane','uFaceArea','uS','uFaceCount','uPyr','uMaxHits','uWMin','uZenLut','uZenTheta','uBandTex','uNB'];
 
 if(GL_OK){
   traceProg2 = makeProgram(traceVS(2), TRACE_FS, ['v0','v1'], 'trace2');
@@ -1184,7 +1135,7 @@ const state = {
   alt: 20, dia: 0.5, zenMode: 0, zen: 0, std: 8, h: 1.2, hits: 6,
   crystals: [ Object.assign({id:1, name:'随机', weight:1}, ORIENT_PRESETS.random) ],
   selCrystal: 0,
-  type: 0, h1: 0.3, h3: 0.3, wedge: 28, prob: 0, layers: 2, k: 4, wmin: 1e-4,
+  type: 0, h1: 0.3, h3: 0.3, wedge: 28, k: 4, wmin: 1e-4,
   lens: 0, fov: 120, camAlt: 20, camAz: 0, exp: 0, batchLog2: 18, temp: 6500,
   running: false, samples: 0, seed: (Math.random()*1e9)|0, scaleTotal: 0, autoExp: true, autoEV: 18, ground: true,   // 初始值≈标定值，启动时不必从 16 爬上来
 };
@@ -2085,7 +2036,7 @@ function ensureTF(n){
   tfCap = cap;
 }
 
-function renderPass(n, layers, esc, seed, kx){
+function renderPass(n, seed, kx){
   ensureTF(n);
   const prog = (kx === 2) ? traceProg2 : traceProg4;
   const U = (kx === 2) ? TU2 : TU4;
@@ -2120,8 +2071,6 @@ function renderPass(n, layers, esc, seed, kx){
   gl.uniform1i(U.uPyr, isPyr);
   gl.uniform1i(U.uMaxHits, state.hits);
   gl.uniform1f(U.uWMin, state.wmin);
-  gl.uniform1i(U.uLayers, layers);
-  gl.uniform1f(U.uEscape, esc);
   gl.uniform1i(U.uNB, NBANDS);
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, bandTex);
@@ -2169,14 +2118,8 @@ function renderBatch(n, skipTone){
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE);
   gl.disable(gl.DEPTH_TEST);
-  const pr = Math.min(0.95, Math.max(0, state.prob));
-  const nL = Math.max(1, Math.min(3, state.layers));
   const kx = (state.k === 2) ? 2 : 4;
-  for(let k=0;k<nL;k++){
-    const esc = (1.0 - pr) * Math.pow(pr, k);
-    if(esc < 1e-5) break;
-    renderPass(n, k+1, esc, (state.seed + state.samples + k*0x85ebca6b) >>> 0, kx);
-  }
+  renderPass(n, (state.seed + state.samples) >>> 0, kx);
   if(skipTone){ state.samples += n; return; }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0,0,W,H);
@@ -2286,8 +2229,6 @@ function bindRange(id, key, fmt, after){
 bindRange('sAlt','alt', v=>v.toFixed(1)+'°', ()=>{ state.camAlt = state.alt; $('sCamAlt').value = state.alt; $('vCamAlt').textContent = state.alt.toFixed(1)+'°'; });
 bindRange('sDia','dia', v=>v.toFixed(1)+'°');
 bindRange('sTemp','temp', v=>v.toFixed(0)+' K', ()=>applySpectrum(state.temp));
-bindRange('sProb','prob', v=>v.toFixed(2));
-bindRange('sLayers','layers', v=>v.toFixed(0));
 bindRange('sHits','hits', v=>v.toFixed(0));
 bindRange('sFov','fov', v=>v.toFixed(0)+'°');
 bindRange('sCamAlt','camAlt', v=>v.toFixed(1)+'°');
@@ -2466,7 +2407,7 @@ function cpuCfgFor(y0, y1, seed){
   return {
     W: cpuCanvas.width, H: cpuCanvas.height, y0, y1,
     crystals,
-    hits: state.hits, k: state.k, wmin: state.wmin, prob: state.prob, layers: state.layers,
+    hits: state.hits, k: state.k, wmin: state.wmin,
     sun: [-sun[0], -sun[1], -sun[2]], sunRad: state.dia*0.5*DEG,
     camR: [cam[0], cam[3], cam[6]], camU: [cam[1], cam[4], cam[7]], camF: [cam[2], cam[5], cam[8]],
     lens: state.lens, fov: state.fov*DEG, ground: state.ground ? 1 : 0,
@@ -2665,7 +2606,7 @@ if(qs.get('auto') === '1'){
 }
 
 // URL 参数覆盖（便于分享/复现）
-for(const [k,f] of [['alt','alt'],['dia','dia'],['zen','zen'],['std','std'],['h','h'],['fov','fov'],['lens','lens'],['zm','zenMode'],['hits','hits'],['exp','exp'],['batch','batchLog2'],['type','type'],['h1','h1'],['h3','h3'],['wedge','wedge'],['prob','prob'],['layers','layers'],['camAz','camAz'],['camAlt','camAlt'],['k','k'],['wmin','wmin']]){
+for(const [k,f] of [['alt','alt'],['dia','dia'],['zen','zen'],['std','std'],['h','h'],['fov','fov'],['lens','lens'],['zm','zenMode'],['hits','hits'],['exp','exp'],['batch','batchLog2'],['type','type'],['h1','h1'],['h3','h3'],['wedge','wedge'],['camAz','camAz'],['camAlt','camAlt'],['k','k'],['wmin','wmin']]){
   if(qs.get(k) !== null && qs.get(k) !== ''){
     state[f] = parseFloat(qs.get(k));
     const sid = {alt:'sAlt',dia:'sDia',zen:'sZen',std:'sStd',h:'sH',fov:'sFov',lens:'lens',zenMode:'zenMode',hits:'sHits',exp:'sExp',batchLog2:'sBatch',type:'cryType',h1:'sH1',h3:'sH3',wedge:'sWedge',prob:'sProb',layers:'sLayers',camAz:'sCamAz',camAlt:'sCamAlt',k:'exitK',wmin:'wminSel'}[f];
