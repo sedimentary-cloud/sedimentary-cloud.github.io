@@ -385,6 +385,7 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN) {
     }
     az = TAU * rnd(); roll = sampleRollW();
   }
+  roll += Math.PI/6;   // 与 GPU/预览同一约定：roll=0 时一条棱水平
   if (zen < 0) zen = 0; else if (zen > Math.PI) zen = Math.PI;
   const sax = Math.sin(zen) * Math.cos(az), say = Math.sin(zen) * Math.sin(az), saz = Math.cos(zen);
   let ux, uy, uz;
@@ -801,6 +802,9 @@ ExitSet traceCrystal(vec3 din, float nrefr, inout uint st){
   } else {
     roll = 6.283185307179586*rnd(st);
   }
+  // roll 约定：0° = 一个侧面（横截面里的一条棱）水平；六边形面法向在 k·60°，
+  // 整体加 30° 才让 90° 方向有一个面（否则那条棱是竖直的）
+  roll += 0.5235987755982988;
   if(uZenMode == 0){
     zen = acos(clamp(2.0*rnd(st)-1.0,-1.0,1.0));
     az = 6.283185307179586*rnd(st);
@@ -1429,6 +1433,7 @@ class Scene3D {
         const mx=(a.x+b.x)*0.5, my=(a.y+b.y)*0.5;
         pan(mx-mx0, my-my0);
         mx0=mx; my0=my;
+        this.draw();
         return;
       }
       if(!mode) return;
@@ -1439,10 +1444,12 @@ class Scene3D {
       } else {
         pan(dx,dy);
       }
+      this.draw();
     });
     c.addEventListener('wheel', e=>{
       e.preventDefault();
       this.orbit.dist = Math.max(this.minDist, Math.min(this.maxDist, this.orbit.dist * Math.exp(e.deltaY*0.001)));
+      this.draw();
     }, {passive:false});
     // 双击复位到默认视角（移动端没有滚轮，给一个回到全景的手势）
     // 注意：只有「单指、几乎没移动」的抬起才算一次点击，否则双指缩放的两次抬起会被误判成双击
@@ -1455,6 +1462,7 @@ class Scene3D {
         this.orbit.dist = this.fitR*3.2;
         if(this.fitTarget) this.orbit.target = this.fitTarget.slice();
         lastTap=null;
+        this.draw();
       } else {
         lastTap={t, x:tapStart.x, y:tapStart.y};
       }
@@ -1702,7 +1710,8 @@ function rebuildPreviewGeometry(){
   const {verts, faces}=polyFromPlanes(d.planes, d.faceCount);
   // 与追迹一致的取向基（az=0）：R = Rz(-π)·Ry(-θ)·Rz(ψ)
   const {zen, roll}=previewOrientation();
-  const ct=Math.cos(zen), st=Math.sin(zen), cr=Math.cos(roll), sr=Math.sin(roll);
+  const roll2=roll+Math.PI/6;   // 与追迹同一约定：roll=0 时一条棱水平
+  const ct=Math.cos(zen), st=Math.sin(zen), cr=Math.cos(roll2), sr=Math.sin(roll2);
   const bx=[-ct*cr, -sr, st*cr], by=[ct*sr, -cr, -st*sr], azv=[st, 0, ct];
   const rot=(p)=>[bx[0]*p[0]+by[0]*p[1]+azv[0]*p[2],
                   bx[1]*p[0]+by[1]*p[1]+azv[1]*p[2],
