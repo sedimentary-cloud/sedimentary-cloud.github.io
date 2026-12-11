@@ -33,11 +33,11 @@
     --accent:#4fd1c5;
   }
   *{box-sizing:border-box}
-  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);
     font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC",sans-serif}
-  #app{display:grid;grid-template-columns:1fr 320px;height:100vh}
+  #app{display:grid;grid-template-columns:1fr 320px;height:100vh;height:100dvh}
   #stage{position:relative;display:flex;align-items:center;justify-content:center;padding:14px}
-  canvas{width:min(calc(100vh - 28px),calc(100vw - 348px));height:auto;aspect-ratio:1/1;
+  canvas{width:min(calc(100vh - 28px),calc(100vw - 348px));height:auto;aspect-ratio:1/1;touch-action:none;
     background:#000;border-radius:10px;box-shadow:0 0 0 1px var(--line)}
   #hud{position:absolute;left:24px;top:22px;font:11px/1.5 ui-monospace,monospace;color:#8fa3b8;
     background:rgba(6,9,13,.6);border:1px solid var(--line);padding:6px 9px;border-radius:7px;pointer-events:none}
@@ -74,6 +74,28 @@
   .row3 .mono2{font-size:9px;color:var(--dim);margin-bottom:2px}
   .row3 input{padding:3px 5px;font-size:12px}
   .stat{font:11px/1.6 ui-monospace,monospace;color:#8fa3b8;margin-top:6px}
+  /* 竖屏 / 窄屏：侧栏改为底部面板，上方保留渲染区域 */
+  @media (max-aspect-ratio: 1/1), (max-width: 760px), (max-height: 560px){
+    #app{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 45dvh;height:100dvh}
+    #stage{padding:8px}
+    canvas{width:min(calc(100vw - 16px),calc(45dvh - 16px))}
+    aside{height:100%;min-height:0;border-left:none;border-top:1px solid var(--line);
+      padding:10px 12px calc(8px + env(safe-area-inset-bottom, 0px));overscroll-behavior:contain}
+    aside h1{font-size:14px}
+    .sub{font-size:11px;margin-bottom:8px}
+    .secBody{padding:2px 8px 8px}
+    details.sec{margin:7px 0}
+    #crystalPrev{height:130px}
+    #specPrev{height:38px}
+    .card{padding:2px 7px 5px}
+    .btns{margin-top:8px}
+  }
+  /* 横放手机：底部面板再矮一点 */
+  @media (max-height: 480px) and (max-width: 1000px){
+    #app{grid-template-rows:minmax(0,1fr) 52dvh}
+    canvas{width:min(calc(100vw - 16px),calc(48dvh - 16px))}
+    #crystalPrev{height:104px}
+  }
   /* 可折叠分区：按逻辑语义组织侧栏 */
   details.sec{border:1px solid var(--line);border-radius:9px;background:#0c1218;margin:9px 0;overflow:hidden}
   details.sec>summary{list-style:none;cursor:pointer;padding:7px 10px;font-size:12px;font-weight:600;
