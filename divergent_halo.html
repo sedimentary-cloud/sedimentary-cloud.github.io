@@ -2728,24 +2728,6 @@ function renderRenderEditor(){
     hint.textContent='未检测到可用的 GPU（'+DEV.gpuReason+'），仅提供 CPU 渲染。';
     box.append(hint);
   }
-  // 调试：让 CPU 用 float32 跑内核与解三角，复现 GPU 的数值行为
-  checkRow(box, 'CPU 用 f32 模拟（对齐 GPU）', state.render.f32===true, v=>{ state.render.f32=v; });
-  selectRow(box, 'CPU 像素取整', [['0','floor（当前）'],['1','floor(x-0.5)'],['2','GPU 光栅化']],
-    String(state.render.pxconv|0), v=>{ state.render.pxconv=+v; });
-  checkRow(box, 'CPU 分支计数（根序号）', state.wfcount===true, v=>{ state.wfcount=v; });
-  checkRow(box, '样本级 dump（φ→像素）', state.sampledump===true, v=>{ state.sampledump=v; });
-  checkRow(box, '仰角直方图（GPU）', state.elevHist===true, v=>{ state.elevHist=v; });
-  {
-    const hb=document.createElement('button'); hb.textContent='导出仰角直方图 JSON';
-    hb.style.marginTop='6px'; hb.style.width='100%';
-    hb.addEventListener('click', ()=>{
-      const d = state.lastHist || {bins:null, note:'先勾选「仰角直方图（GPU）」并渲染一次'};
-      const blob=new Blob([JSON.stringify(d,null,1)],{type:'application/json'});
-      const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='elev_hist.json'; a.click();
-      setTimeout(()=>URL.revokeObjectURL(a.href),2000);
-    });
-    box.append(hb);
-  }
   if(DEV.compact){
     const hint2=document.createElement('div'); hint2.className='hint';
     hint2.textContent='检测到竖屏/小屏，已切换紧凑布局并把光线预算降到 2M。';
