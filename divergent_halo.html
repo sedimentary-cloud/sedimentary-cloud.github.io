@@ -90,6 +90,7 @@ button:hover{background:#1c2b39}
 button.primary{background:#1d4b45;border-color:#2f8a7f;color:#d9fff9}
 button.danger{background:#2a1618;border-color:#5a2a30;color:#ffb3ba}
 button.ghost{background:transparent}
+button:disabled{opacity:.4;cursor:not-allowed}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .btns.srcBtns{grid-template-columns:repeat(3,1fr);gap:5px;margin-top:7px}
 .btns.srcBtns button{font-size:11px;padding:5px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2747,6 +2748,7 @@ function renderCamEditor(){
 }
 
 let renderBtn=null;
+let saveBtn=null;                // 「保存 PNG」：放在开始渲染下面，渲染进行中禁用
 let renderedSig=null, staleShown=false;
 // 影响出图的参数指纹：用于提示「参数已修改，需要重新渲染」
 // ---- 单一场景指纹 ----
@@ -2798,6 +2800,7 @@ function sceneSig(){
 function setRenderBtn(on){
   // 按钮状态同时也是「是否可拖动画面」的唯一开关
   document.body.classList.toggle('rendering', !!on);
+  if(saveBtn) saveBtn.disabled=!!on;      // 渲染中不给存图（存下来的是半成品）
   if(!renderBtn) return;
   renderBtn.dataset.on=on?'1':'0';
   renderBtn.textContent=on?'停止渲染':'开始渲染';
@@ -2884,13 +2887,18 @@ function renderRenderEditor(){
     }
   });
   const host=$('renderBtnHost');
-  if(host){ host.innerHTML=''; host.append(btn); } else box.append(btn);
-  const save=document.createElement('button'); save.textContent='保存 PNG'; save.style.marginTop='8px'; save.style.width='100%';
+  const save=document.createElement('button');
+  save.textContent='保存 PNG';
+  save.className='savePng';
+  save.style.marginTop='6px'; save.style.width='100%';
   save.addEventListener('click', ()=>{
     const src = (resultCanvas==='viewimg') ? $('viewimg') : $('viewgpu');
     src.toBlob(b=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='divergent_halo.png'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); }, 'image/png');
   });
-  box.append(save);
+  saveBtn=save;
+  save.disabled=!!rendering;                 // 面板可能在渲染中被重建
+  if(host){ host.innerHTML=''; host.append(btn, save); }
+  else { box.append(btn, save); }
 }
 
 // 停止正在进行的渲染（场景切换前调用）
