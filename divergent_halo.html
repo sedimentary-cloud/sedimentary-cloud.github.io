@@ -4507,14 +4507,17 @@ function groundContext(g){
   ctx.powEmit=powEmit; ctx.powDown=powDown;
   // 地面采样的归一化基准必须等于「直射光源单元数」（渲染循环按它分批），
   // 否则地面与直射的相对权重会随参与直射的光源数漂移。
-  // 首次构建（boot 时 3D 视图先建表，workerConfig 还没跑过）就地按光锥几何推一次，
-  // 否则会用 0 建出错误归一化的表、渲染时不得不重建。
-  if(!lastNDirect){
+  // 每次建表都按光锥几何重推一次（不能用缓存值：换场景后光源集合完全不同）。
+  // 之前用 if(!lastNDirect) 只推一次，导致「先建小镇的表、再切到城市」时沿用小镇的
+  // 极小 nS，地面项被放大一个数量级以上，把地标射灯相对淹没。
+  {
+    let nd=0;
     try{
       const bmin=[state.layer.x0-ctx.ex,state.layer.y0-ctx.ey,state.layer.z0-ctx.ez];
       const bmax=[state.layer.x1-ctx.ex,state.layer.y1-ctx.ey,state.layer.z1-ctx.ez];
-      lastNDirect=Math.max(1, pruneBlindSources(configSources(ctx.ex,ctx.ey,ctx.ez), bmin, bmax).list.length);
-    }catch(e){ lastNDirect=ctx.srcList.length; }
+      nd=Math.max(1, pruneBlindSources(configSources(ctx.ex,ctx.ey,ctx.ez), bmin, bmax).list.length);
+    }catch(e){ nd=ctx.srcList.length; }
+    lastNDirect=nd;
   }
   ctx.nDirect=Math.max(1, lastNDirect || ctx.srcList.length);
   ctx.Ev=groundIrradiance(ctx);
