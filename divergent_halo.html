@@ -3390,6 +3390,53 @@ const mapPanel = (()=>{
     V.scale=Math.max(0.004, Math.min(3.0, Math.min(w,h)/(ext*1.25)));
     needDraw=true;
   }
+  // ---- 双指缩放 / 平移（移动端）----
+  // 用捕获阶段的监听器抢先处理：两根手指时立刻接管，并用 stopImmediatePropagation
+  // 阻止同一元素上后面的单指逻辑（拖灯/平移）。单指仍走原来的路径。
+  const ptrs=new Map();
+  let pinch=null;
+  const rectNow=()=>cv.getBoundingClientRect();
+  cv.addEventListener('pointerdown', e=>{
+    if(e.pointerType==='mouse') return;
+    const r=rectNow();
+    ptrs.set(e.pointerId, {x:e.clientX-r.left, y:e.clientY-r.top});
+    if(ptrs.size===2){
+      // 手势开始时如果正在拖某盏灯，撤销那次位移（双指一般不意图改坐标）
+      if(drag && drag.mode==='move' && drag.moved && drag.before){
+        const s2=state.sources[drag.i];
+        if(s2) Object.assign(s2, drag.before);
+      }
+      drag=null; hover=-1;
+      const arr=[...ptrs.values()], p1=arr[0], p2=arr[1];
+      const mx=(p1.x+p2.x)/2, my=(p1.y+p2.y)/2;
+      pinch={ d0:Math.hypot(p1.x-p2.x, p1.y-p2.y)||1, s0:V.scale,
+              wx:(mx-W/2)/V.scale + V.cx, wy:-(my-H/2)/V.scale + V.cy };
+      invalidate();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+  cv.addEventListener('pointermove', e=>{
+    if(!ptrs.has(e.pointerId)) return;
+    const r=rectNow();
+    ptrs.set(e.pointerId, {x:e.clientX-r.left, y:e.clientY-r.top});
+    if(pinch && ptrs.size>=2){
+      const p1=[...ptrs.values()][0], p2=[...ptrs.values()][1];
+      const d=Math.hypot(p1.x-p2.x, p1.y-p2.y)||1;
+      const mx=(p1.x+p2.x)/2, my=(p1.y+p2.y)/2;
+      V.scale=Math.max(0.004, Math.min(3.0, pinch.s0*(d/pinch.d0)));
+      V.cx=pinch.wx-(mx-W/2)/V.scale;
+      V.cy=pinch.wy+(my-H/2)/V.scale;
+      needDraw=true;
+      e.stopImmediatePropagation();
+    }
+  }, true);
+  const endPtr=e=>{
+    ptrs.delete(e.pointerId);
+    if(ptrs.size<2) pinch=null;
+  };
+  cv.addEventListener('pointerup', endPtr, true);
+  cv.addEventListener('pointercancel', endPtr, true);
+
   // ---- 事件（只挂在自己的画布上）----
   cv.addEventListener('pointerdown', e=>{
     resize();
