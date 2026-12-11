@@ -1114,20 +1114,44 @@ const VIEW_DEBOUNCE_MS = 200;
 const DEV = (()=>{
   const w = window.innerWidth || 1200, h = window.innerHeight || 800;
   const compact = (h > w) || (w < 760) || (w*h > 0 && (w/h) < 1.05);
-  let gpu = false, gpuReason = '';
+  let gpu = false, gpuReason = '', renderer = '', maxTex = 0, f32Fbo = false, webgl2 = false;
   try{
     const c = document.createElement('canvas');
-    const gl = c.getContext('webgl2');
+    const gl = c.getContext('webgl2', {antialias:false, depth:false, stencil:false});
     if(!gl){ gpuReason = '没有 WebGL2'; }
     else {
+      webgl2 = true;
+      try{
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        renderer = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+      }catch(_){ renderer = ''; }
+      maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE)|0;
       const f = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
       if(!f){ gpuReason = 'WebGL2 不支持浮点渲染目标'; }
-      else gpu = true;
+      else {
+        // 光有扩展还不够：真的建一张 RGBA32F 的 FBO 并检查完整性。
+        // 手机上「有 WebGL2 + 有扩展，但 float FBO 建不起来」是最常见的黑屏原因。
+        try{
+          const t = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, t);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 4, 4, 0, gl.RGBA, gl.FLOAT, new Float32Array(64));
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+          const fb = gl.createFramebuffer();
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+          f32Fbo = (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.deleteFramebuffer(fb); gl.deleteTexture(t);
+        }catch(_){ f32Fbo = false; }
+        if(f32Fbo) gpu = true;
+        else gpuReason = '浮点 FBO 不完整（驱动限制）';
+      }
     }
   }catch(e){ gpuReason = 'WebGL2 初始化失败'; }
   const forced = new URLSearchParams(location.search).get('nogpu') === '1';
   if(forced){ gpu = false; gpuReason = '手动禁用 (?nogpu=1)'; }
-  return {compact, gpu, gpuReason, w, h};
+  return {compact, gpu, gpuReason, renderer, maxTex, f32Fbo, webgl2, w, h};
 })();
 window.DEV = DEV;
 window.addEventListener('resize', ()=>{ invalidateScene(); invalidatePreview(); });
@@ -2750,9 +2774,16 @@ function renderRenderEditor(){
     const ms=selectRow(box, '渲染器', [['cpu','CPU (Worker)']], 'cpu', ()=>{});
     state.render.mode='cpu'; ms.disabled=true;
   }
-  if(!DEV.gpu){
+  {
+    // 设备能力：出图异常时先看这里
     const hint=document.createElement('div'); hint.className='hint';
-    hint.textContent='未检测到可用的 GPU（'+DEV.gpuReason+'），仅提供 CPU 渲染。';
+    const rs=(DEV.renderer||'未知渲染器').replace(/^ANGLE \(/,'').replace(/\)$/,'');
+    hint.textContent=(DEV.gpu ? 'GPU 可用' : ('GPU 不可用：'+(DEV.gpuReason||'未知原因')+(DEV.gpu?'':'，已自动改用 CPU')))
+      +' · '+(DEV.webgl2?'WebGL2 ✓':'WebGL2 ✗')
+      +' · 浮点FBO '+(DEV.f32Fbo?'✓':'✗')
+      +' · 纹理 '+DEV.maxTex
+      +'\n'+rs;
+    hint.style.whiteSpace='pre-wrap';
     box.append(hint);
   }
   if(DEV.compact){
@@ -2908,6 +2939,7 @@ function applyScenePreset(key){
   const def=defaultState();
   const d = Object.assign(def, SCENES[k].build());
   for(const f of Object.keys(def)) state[f] = d[f];
+  if(!DEV.gpu) state.render.mode='cpu';       // 预设里写的是 gpu，但本机没有可用 GPU
   clearUndo();
   if(window.__mapClearUndo) window.__mapClearUndo();   // 换场景后旧的撤销记录已失效
   if(window.__mapRefit) window.__mapRefit();             // 2D 地图要重建精灵并重新取景
