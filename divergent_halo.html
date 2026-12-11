@@ -3324,6 +3324,11 @@ function bindLookDrag(cv){
   });
 }
 function startRender(){
+  if(!state.sources.length){
+    rendering=false; setRenderBtn(false);
+    $('stat').textContent='没有光源：可以在地图里双击新建，或用「+ 添加光源」';
+    return;
+  }
   rendering=true;
   setRenderBtn(true);          // 同时更新按钮文案与 body 的 .rendering 类（光标/拖拽开关）
   const mode = (state.render.mode==='gpu' && DEV.gpu) ? 'gpu' : 'cpu';
