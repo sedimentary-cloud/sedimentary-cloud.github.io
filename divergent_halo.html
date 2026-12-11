@@ -1290,6 +1290,21 @@ function citySources(){
   push('东方明珠 蓝色射灯', 957, -482, 461, 30, 180, 0, 6500, 1800, [0.28, 0.5, 1.0]);
   // 人民英雄纪念塔（苏州河与黄浦江交汇处、外白渡桥南侧）：红色射灯，亮度与东方明珠相同
   push('人民英雄纪念塔 红色射灯', -242, 31, 30, 30, 180, 0, 6500, 1800, [1.0, 0.14, 0.10]);
+  // 外滩沿江黄色射灯：从外白渡桥沿中山东一路往南，到延安东路为止（不继续延伸）
+  {
+    const path=[[-352,168],[-491,-323],[-388,-598],[-48,-1130]];
+    const segs=[]; let total=0;
+    for(let i=1;i<path.length;i++){ const dd=Math.hypot(path[i][0]-path[i-1][0], path[i][1]-path[i-1][1]); segs.push(dd); total+=dd; }
+    const N=Math.max(2, Math.round(total/40));
+    for(let k=0;k<=N;k++){
+      const t=total*k/N; let acc=0, i=1;
+      while(i<segs.length && acc+segs[i-1]<t){ acc+=segs[i-1]; i++; }
+      const u=(t-acc)/(segs[i-1]||1);
+      const x=path[i-1][0]+(path[i][0]-path[i-1][0])*u;
+      const y=path[i-1][1]+(path[i][1]-path[i-1][1])*u;
+      push('外滩 黄色射灯', Math.round(x), Math.round(y), 35, 25, 180, 0, 2400, 300);
+    }
+  }
   // 4) 随机点缀射灯：暂时不启用
   // for(const A of CITY.ac) push('点缀射灯', A[0], A[1], A[2], A[3], A[4], A[5], A[6], A[7]/100, CITY.tint[A[8]]);
   return out;
