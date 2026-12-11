@@ -21,16 +21,18 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 #app{display:grid;grid-template-columns:1fr 380px;height:100vh;height:100dvh;overflow:hidden}
 #stage{position:relative;min-width:0;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;background:
   radial-gradient(1200px 700px at 35% 0%, #14202c 0%, #0b1016 60%)}
-canvas#view3d,canvas#viewimg,canvas#viewgpu{width:100%;height:100%;object-fit:contain;display:block;outline:none}
-canvas#view3d,canvas#viewimg,canvas#viewgpu{touch-action:none;-webkit-user-select:none;user-select:none}
+canvas#view3d,canvas#viewimg,canvas#viewgpu,canvas#viewmap{width:100%;height:100%;object-fit:contain;display:block;outline:none}
+canvas#view3d,canvas#viewimg,canvas#viewgpu,canvas#viewmap{touch-action:none;-webkit-user-select:none;user-select:none}
 canvas#viewimg,canvas#viewgpu{cursor:grab}
 body:not(.rendering) canvas#viewimg,body:not(.rendering) canvas#viewgpu{cursor:default}
 canvas#viewimg:active,canvas#viewgpu:active{cursor:grabbing}
 canvas#viewimg{display:none;image-rendering:auto}
 canvas#viewgpu{display:none}
-#hud{position:absolute;left:14px;top:14px;padding:6px 10px;border:1px solid var(--line);
+canvas#viewmap{display:none;cursor:crosshair;background:#070c10}
+#hud,#mapHud{position:absolute;left:14px;top:14px;padding:6px 10px;border:1px solid var(--line);
   border-radius:8px;background:rgba(10,16,22,.72);color:var(--dim);font:11px/1.4 ui-monospace,monospace;
   white-space:pre;pointer-events:none}
+#mapHud{display:none;white-space:pre}
 #tabs{position:absolute;right:14px;top:14px;display:flex;gap:6px;background:rgba(10,16,22,.8);
   border:1px solid var(--line);border-radius:9px;padding:4px}
 #tabs button{border:0;background:transparent;color:var(--dim);padding:5px 12px;border-radius:6px;cursor:pointer;font-size:12px}
@@ -136,9 +138,11 @@ button.ghost{background:transparent}
     <canvas id="view3d"></canvas>
     <canvas id="viewimg"></canvas>
     <canvas id="viewgpu"></canvas>
+    <canvas id="viewmap"></canvas>
     <div id="labels"></div>
     <div id="hud">3D 场景 · 拖拽旋转 / 滚轮缩放 / 右键平移</div>
-    <div id="tabs"><button id="tab3d" class="on">3D 场景</button><button id="tabImg">渲染结果</button></div>
+    <div id="mapHud"></div>
+    <div id="tabs"><button id="tab3d" class="on">3D 场景</button><button id="tabImg">渲染结果</button><button id="tabMap">2D 地图</button></div>
   </div>
 
   <aside>
@@ -2752,6 +2756,7 @@ function applyScenePreset(key){
   stopRenderNow();
   const d = SCENES[k].build();
   for(const f of ['sources','crystals','layer','ground','cam','render','bounces','sel','selCrystal']) state[f] = d[f];
+  if(window.__mapClearUndo) window.__mapClearUndo();   // 换场景后旧的撤销记录已失效
   sceneKey = k;
   const sel=$('sceneSel'); if(sel) sel.value=k;
   buildCrystal(); buildScene(); buildPreview(); renderAll();
@@ -3163,19 +3168,30 @@ function startRender(){
   worker.postMessage({type:'run'});
 }
 let resultCanvas='viewgpu';
-function switchTab(img){
-  if(img){
-    // 回到渲染页时显示真正持有结果的那块画布（GPU 中间呈现会切到 2D 画布）
-    $('viewgpu').style.display = (resultCanvas==='viewgpu')?'block':'none';
-    $('viewimg').style.display = (resultCanvas==='viewimg')?'block':'none';
+function switchTab(mode){
+  const map=(mode==='map'), img=(mode===true);
+  if(map){
+    $('view3d').style.display='none'; $('viewgpu').style.display='none'; $('viewimg').style.display='none';
+    $('labels').style.display='none'; $('hud').style.display='none';
+    $('viewmap').style.display='block'; $('mapHud').style.display='block';
   } else {
-    $('viewgpu').style.display='none';
-    $('viewimg').style.display='none';
+    $('viewmap').style.display='none'; $('mapHud').style.display='none';
+    $('hud').style.display='block';
+    if(img){
+      // 回到渲染页时显示真正持有结果的那块画布（GPU 中间呈现会切到 2D 画布）
+      $('viewgpu').style.display = (resultCanvas==='viewgpu')?'block':'none';
+      $('viewimg').style.display = (resultCanvas==='viewimg')?'block':'none';
+    } else {
+      $('viewgpu').style.display='none';
+      $('viewimg').style.display='none';
+    }
+    $('view3d').style.display = img?'none':'block';
+    $('labels').style.display = img?'none':'block';
   }
-  $('view3d').style.display = img?'none':'block';
-  $('labels').style.display = img?'none':'block';
-  $('tab3d').classList.toggle('on',!img);
+  $('tab3d').classList.toggle('on',!map && !img);
   $('tabImg').classList.toggle('on',img);
+  $('tabMap').classList.toggle('on',map);
+  if(map) mapPanel.activate(); else mapPanel.deactivate();
   if(img && !imgCtx){
     const c=$('viewimg'); c.width=state.cam.res; c.height=state.cam.res;
     imgCtx=c.getContext('2d');
@@ -3183,6 +3199,245 @@ function switchTab(img){
 }
 $('tab3d').addEventListener('click',()=>switchTab(false));
 $('tabImg').addEventListener('click',()=>switchTab(true));
+$('tabMap').addEventListener('click',()=>switchTab('map'));
+
+// ================= §6b 2D 地图编辑器 =================
+// 俯视图：滚轮缩放（以光标为中心）、拖动平移、单击选中、拖动改 x/y（Shift 吸附 10m）、
+// 双击 = 在光标处新建（参数沿用当前选中项）、Delete / 右键删除、Ctrl+Z / Ctrl+Shift+Z 撤销重做、F 适配。
+const mapPanel = (()=>{
+  const cv=$('viewmap'), g=cv.getContext('2d');
+  const SPR=2048, SPR_HALF=5600;                 // 离屏精灵覆盖 x,y ∈ [-5600,5600] m
+  let W=0, H=0, dpr=1, sprite=null, sprDirty=true, needDraw=true, active=false, raf=0;
+  let drag=null, hover=-1, mapActive=false;
+  let lastClick={t:0,x:0,y:0};
+  const V={cx:0, cy:-200, scale:0.07};           // 像素/米
+  const undoStack=[], redoStack=[];
+
+  const toSX=x=>W/2+(x-V.cx)*V.scale;
+  const toSY=y=>H/2-(y-V.cy)*V.scale;
+  const toWX=sx=>(sx-W/2)/V.scale+V.cx;
+  const toWY=sy=>-(sy-H/2)/V.scale+V.cy;
+  const catOf=s=>(s.name==='路灯'?'lamp':(s.name==='城市上射'?'up':'lm'));
+
+  function resize(){
+    const r=cv.getBoundingClientRect();
+    dpr=Math.min(devicePixelRatio||1,2);
+    const w=Math.max(1,r.width|0), h=Math.max(1,r.height|0);
+    if(w!==W||h!==H||cv.width!==w*dpr||cv.height!==h*dpr){
+      W=w; H=h; cv.width=w*dpr; cv.height=h*dpr; needDraw=true;
+    }
+  }
+  function buildSprite(){
+    if(!sprite){ sprite=document.createElement('canvas'); sprite.width=SPR; sprite.height=SPR; }
+    const sg=sprite.getContext('2d');
+    sg.clearRect(0,0,SPR,SPR);
+    const k=SPR/(2*SPR_HALF);
+    for(const s of state.sources){
+      const px=(s.x+SPR_HALF)*k, py=(SPR_HALF-s.y)*k;
+      if(px<0||py<0||px>SPR||py>SPR) continue;
+      const cat=catOf(s);
+      if(cat==='lamp'){
+        const t=Math.max(0,Math.min(1,((s.temp||3000)-2200)/3000));
+        sg.fillStyle='rgba(255,'+Math.round(150+t*80)+','+Math.round(40+t*150)+',0.75)';
+        sg.fillRect(px-1.5,py-1.5,3,3);
+      } else if(cat==='up'){
+        sg.fillStyle='rgba(120,130,200,0.30)';
+        sg.fillRect(px-1,py-1,2,2);
+      } else {
+        let c=[1,1,1];
+        if(s.tint && (s.tint[0]!==1||s.tint[1]!==1||s.tint[2]!==1)) c=s.tint;
+        else { const t=Math.max(0,Math.min(1,((s.temp||6500)-2000)/8000)); c=[1,0.75+t*0.25,0.45+t*0.55]; }
+        sg.fillStyle='rgb('+Math.round(255*c[0])+','+Math.round(255*c[1])+','+Math.round(255*c[2])+')';
+        sg.beginPath(); sg.arc(px,py,4.5,0,6.2832); sg.fill();
+        sg.strokeStyle='rgba(0,0,0,.55)'; sg.lineWidth=1; sg.stroke();
+      }
+    }
+    sprDirty=false;
+  }
+  function draw(){
+    if(!W) resize();
+    if(sprDirty) buildSprite();
+    g.setTransform(dpr,0,0,dpr,0,0);
+    g.fillStyle='#070c10'; g.fillRect(0,0,W,H);
+    const step=V.scale>0.2?100:(V.scale>0.06?500:1000);
+    g.strokeStyle='rgba(60,90,120,0.30)'; g.lineWidth=1; g.beginPath();
+    for(let x=Math.ceil(toWX(0)/step)*step; x<=toWX(W); x+=step){ const sx=toSX(x); g.moveTo(sx,0); g.lineTo(sx,H); }
+    for(let y=Math.ceil(toWY(H)/step)*step; y<=toWY(0); y+=step){ const sy=toSY(y); g.moveTo(0,sy); g.lineTo(W,sy); }
+    g.stroke();
+    const box=(h,col)=>{ g.strokeStyle=col; g.lineWidth=1; g.strokeRect(toSX(-h), toSY(h), 2*h*V.scale, 2*h*V.scale); };
+    box(2500,'rgba(90,140,180,0.45)'); box(5400,'rgba(70,110,150,0.30)');
+    g.imageSmoothingEnabled = V.scale < 0.18;
+    g.drawImage(sprite, toSX(-SPR_HALF), toSY(SPR_HALF), 2*SPR_HALF*V.scale, 2*SPR_HALF*V.scale);
+    g.imageSmoothingEnabled=true;
+    const ex=toSX(+state.cam.x||0), ey=toSY(+state.cam.y||0);
+    g.strokeStyle='#4ef'; g.lineWidth=1.5;
+    g.beginPath(); g.moveTo(ex-9,ey); g.lineTo(ex+9,ey); g.moveTo(ex,ey-9); g.lineTo(ex,ey+9); g.stroke();
+    const ring=(i,col,r)=>{ const s=state.sources[i]; if(!s) return;
+      g.strokeStyle=col; g.lineWidth=2; g.beginPath(); g.arc(toSX(s.x), toSY(s.y), r, 0, 6.2832); g.stroke(); };
+    if(hover>=0 && hover!==state.sel) ring(hover,'rgba(255,220,120,0.9)',9);
+    if(state.sel>=0 && state.sel<state.sources.length) ring(state.sel,'#5ff',11);
+    g.font='11px ui-monospace,monospace'; g.textBaseline='middle';
+    const labelAll = V.scale > 0.10;
+    const drawn=[];
+    for(let i=0;i<state.sources.length;i++){
+      const s=state.sources[i];
+      if(catOf(s)!=='lm') continue;
+      if(!labelAll && i!==state.sel && i!==hover) continue;
+      const lx=toSX(s.x)+10, ly=toSY(s.y)-10;
+      if(!labelAll && drawn.some(r=>Math.abs(r[0]-lx)<90 && Math.abs(r[1]-ly)<14)) continue;
+      drawn.push([lx,ly]);
+      g.fillStyle='rgba(8,14,20,0.75)'; g.fillRect(lx-2,ly-7,g.measureText(s.name).width+4,14);
+      g.fillStyle=(i===state.sel)?'#5ff':'rgba(230,245,255,0.92)';
+      g.fillText(s.name, lx, ly);
+    }
+    const bar=500, bw=bar*V.scale;
+    g.strokeStyle='rgba(200,220,235,0.7)'; g.lineWidth=1.5; g.beginPath();
+    g.moveTo(W-24-bw,H-24); g.lineTo(W-24,H-24); g.stroke();
+    g.fillStyle='rgba(200,220,235,0.8)'; g.fillText(bar+' m', W-24-bw, H-34);
+    hudUpdate();
+  }
+  let hudTxt='', hx=NaN, hy=NaN;
+  function hudUpdate(){
+    const q=hover>=0?state.sources[hover]:null;
+    const txt='2D 地图 · 滚轮缩放 / 拖动平移 / 单击选中 / 拖动改位置(SHIFT 吸附 10m)\n'
+      +'双击 新建（沿用当前选中参数） / DELETE 删除 / CTRL+Z 撤销 / F 适配全图\n'
+      +'光标 '+((hx===hx)?('('+Math.round(hx)+', '+Math.round(hy)+') m'):'—')
+      +(q?('   ·   '+q.name+'  I='+(+q.intensity).toFixed(0)+'  '+Math.round(q.temp)+'K  锥'+(q.half||0)+'°  z='+Math.round(q.z)+'m'):'');
+    if(txt!==hudTxt){ hudTxt=txt; $('mapHud').textContent=txt; }
+  }
+  function tick(){ if(!active){ raf=0; return; } if(needDraw){ needDraw=false; draw(); } raf=requestAnimationFrame(tick); }
+  function invalidate(){ sprDirty=true; needDraw=true; }
+  function afterEdit(){ invalidate(); renderSourceList(); renderSourceEditor(); buildScene(); }
+  function pushAction(a){ undoStack.push(a); if(undoStack.length>80) undoStack.shift(); redoStack.length=0; }
+  function doUndo(){
+    const a=undoStack.pop(); if(!a) return;
+    a.undo(); redoStack.push(a);
+    if(state.sel>=state.sources.length) state.sel=state.sources.length-1;
+    afterEdit();
+  }
+  function doRedo(){
+    const a=redoStack.pop(); if(!a) return;
+    a.redo(); undoStack.push(a);
+    if(state.sel>=state.sources.length) state.sel=state.sources.length-1;
+    afterEdit();
+  }
+  function pick(mx,my){
+    let best=-1, bestD=1e9;
+    for(let i=0;i<state.sources.length;i++){
+      const s=state.sources[i];
+      const cat=catOf(s);
+      const bias = cat==='lm' ? 7 : (cat==='up' ? 2 : 0);
+      const d=Math.hypot(toSX(s.x)-mx, toSY(s.y)-my) - bias;
+      if(d<11 && d<bestD){ bestD=d; best=i; }
+    }
+    return best;
+  }
+  function createAt(wx,wy){
+    const base=state.sources[state.sel];
+    const t=base?Object.assign({},base):{name:'射灯',z:30,half:30,tilt:180,az:0,temp:6500,intensity:1800,tint:[1,1,1]};
+    let maxId=0; for(const q of state.sources) maxId=Math.max(maxId,q.id||0);
+    const s=Object.assign({},t,{ id:maxId+1, x:Math.round(wx), y:Math.round(wy), radius:0.1, points:1, ext:0, on:true });
+    const i=state.sources.length;
+    state.sources.push(s); state.sel=i;
+    pushAction({label:'新建', undo:()=>{ state.sources.splice(i,1); }, redo:()=>{ state.sources.splice(i,0,s); }});
+    afterEdit();
+    return i;
+  }
+  function delAt(i){
+    if(i<0||i>=state.sources.length) return;
+    const src=state.sources[i];
+    state.sources.splice(i,1);
+    if(state.sel>=state.sources.length) state.sel=state.sources.length-1;
+    pushAction({label:'删除', undo:()=>{ state.sources.splice(i,0,src); }, redo:()=>{ state.sources.splice(i,1); }});
+    afterEdit();
+  }
+  function fit(){
+    const w=W||1, h=H||1;
+    V.scale=Math.min(w,h)/12500;
+    V.cx=0; V.cy=-200;
+    needDraw=true;
+  }
+  // ---- 事件（只挂在自己的画布上）----
+  cv.addEventListener('pointerdown', e=>{
+    resize();
+    const r=cv.getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top;
+    if(e.button===2){ const h2=pick(mx,my); if(h2>=0) delAt(h2); return; }
+    if(e.button!==0) return;
+    // 双击 = 在光标处新建。不判「附近有没有灯」——城市地图密到任何一点 100m 内都有路灯
+    const now=Date.now();
+    if(now-lastClick.t<400 && Math.hypot(mx-lastClick.x,my-lastClick.y)<8){
+      lastClick={t:0,x:0,y:0}; drag=null;
+      createAt(toWX(mx), toWY(my));
+      return;
+    }
+    lastClick={t:now,x:mx,y:my};
+    try{ cv.setPointerCapture(e.pointerId); }catch(_){}
+    const hit=pick(mx,my);
+    if(hit>=0){
+      state.sel=hit;
+      const s=state.sources[hit];
+      drag={mode:'move', i:hit, ox:s.x-toWX(mx), oy:s.y-toWY(my), before:{x:s.x,y:s.y,z:s.z}, moved:false};
+      renderSourceList(); renderSourceEditor(); invalidate();
+    } else {
+      drag={mode:'pan', mx, my, cx:V.cx, cy:V.cy, moved:false};
+    }
+  });
+  cv.addEventListener('pointermove', e=>{
+    const r=cv.getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top;
+    hx=toWX(mx); hy=toWY(my);
+    if(drag && drag.mode==='pan'){
+      const dx=mx-drag.mx, dy=my-drag.my;
+      if(Math.abs(dx)+Math.abs(dy)>2) drag.moved=true;
+      V.cx=drag.cx-dx/V.scale; V.cy=drag.cy+dy/V.scale;
+      needDraw=true; hudUpdate(); return;
+    }
+    if(drag && drag.mode==='move'){
+      const s=state.sources[drag.i]; if(!s) return;
+      let nx=toWX(mx)+drag.ox, ny=toWY(my)+drag.oy;
+      if(e.shiftKey){ nx=Math.round(nx/10)*10; ny=Math.round(ny/10)*10; }
+      s.x=Math.round(nx); s.y=Math.round(ny); drag.moved=true;
+      needDraw=true; hudUpdate(); return;
+    }
+    const h=pick(mx,my);
+    if(h!==hover){ hover=h; needDraw=true; }
+    else hudUpdate();
+  });
+  cv.addEventListener('pointerup', e=>{
+    if(!drag) return;
+    if(drag.mode==='move' && drag.moved){
+      const s=state.sources[drag.i], b=drag.before;
+      const after={x:s.x,y:s.y,z:s.z};
+      pushAction({label:'移动', undo:()=>{ Object.assign(s,b); }, redo:()=>{ Object.assign(s,after); }});
+      afterEdit();
+    }
+    drag=null; needDraw=true;
+  });
+  cv.addEventListener('wheel', e=>{
+    e.preventDefault();
+    const r=cv.getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top;
+    const wx=toWX(mx), wy=toWY(my);
+    V.scale=Math.max(0.004, Math.min(3.0, V.scale*Math.exp(-e.deltaY*0.0012)));
+    V.cx=wx-(mx-W/2)/V.scale; V.cy=wy+(my-H/2)/V.scale;
+    needDraw=true;
+  }, {passive:false});
+  cv.addEventListener('contextmenu', e=>e.preventDefault());
+  window.addEventListener('resize', ()=>{ if(mapActive){ resize(); needDraw=true; } });
+  document.addEventListener('keydown', e=>{
+    if(!mapActive) return;
+    const tag=(document.activeElement&&document.activeElement.tagName)||'';
+    if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT') return;
+    if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ e.preventDefault(); if(e.shiftKey) doRedo(); else doUndo(); return; }
+    if(e.key==='Delete'||e.key==='Backspace'){ e.preventDefault(); delAt(state.sel); return; }
+    if(e.key==='f'||e.key==='F'){ e.preventDefault(); fit(); return; }
+  });
+  window.__mapInv=invalidate;
+  window.__mapClearUndo=()=>{ undoStack.length=0; redoStack.length=0; };
+  return { activate(){ active=true; mapActive=true; resize(); fit(); needDraw=true; if(!raf) raf=requestAnimationFrame(tick); },
+    deactivate(){ active=false; mapActive=false; },
+    invalidate, fit, pick, createAt, delAt, doUndo, doRedo,
+    w2s:(x,y)=>[toSX(x),toSY(y)], s2w:(sx,sy)=>[toWX(sx),toWY(sy)],
+    info:()=>({V:{cx:V.cx,cy:V.cy,scale:V.scale},W,H,active}) };
+})();
 
 
 // ================= §7 GPU 渲染器（WebGL2） =================
