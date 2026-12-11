@@ -4520,16 +4520,14 @@ function groundContext(g){
     lastNDirect=nd;
   }
   ctx.nDirect=Math.max(1, lastNDirect || ctx.srcList.length);
-  ctx.Ev=groundIrradiance(ctx);
-  ctx.rims=groundRims(ctx.srcList);
-  // 误差归一化基准：按全场均值时用 16×16 网格估一次
-  ctx.Lbar=0;
-  if(!ctx.relErr){
-    const M=16, gsx=(ctx.X1-ctx.X0)/M, gsy=(ctx.Y1-ctx.Y0)/M;
-    let sum=0;
-    for(let i=0;i<M;i++) for(let j=0;j<M;j++) sum += ctx.Ev(ctx.X0+(j+0.5)*gsx, ctx.Y0+(i+0.5)*gsy);
-    ctx.Lbar=(sum/(M*M))*ctx.alb/Math.PI;
-  }
+  ctx.Ev=groundIrradiance(ctx);          // 仅留作离线精度对照的全量参考实现
+  ctx.rims=[];                           // 均匀网格不再需要锥体硬边吸附
+  ctx.Lbar=1;
+  // 每个光源落到地面的总通量 = I·Ω（锥内均匀分布，地面全收）
+  ctx.phi=ctx.srcList.map(s2=>{
+    const half=Math.min(s2.half===undefined?180:s2.half, 90);
+    return (s2.intensity||1)*2*Math.PI*(1-Math.cos(half*DEG));
+  });
   return ctx;
 }
 
@@ -4582,7 +4580,93 @@ function groundRims(srcList){
 //   e   = (4·中心 + 四角之和)/8      五点加权的格平均值
 //   dev = 四角均值 − 中心值           曲率偏差（≈ (hx²f_xx+hy²f_yy)/2）
 //   err = 2·|dev| / e                 相对曲率误差（对矩形格同样成立）
+// ================= 均匀网格 + 圆锥足迹 splatting =================
+// 旧实现在锥体判据上量纲错了（dotA 是米、cosHalf 是余弦），等于没有边界，
+// 于是每个光源对全场每个格子都要算一次 → O(格×光源)。
+// 这里严格用 R = h·tan(half) 截断：代价 = Σ足迹面积，与格子总数无关。
 function groundLeaves(ctx){
+  const {srcList,cosHalf,axs,phi,X0,X1,Y0,Y1,cap,buckets,wsrcB}=ctx;
+  const GW=512, GH=512;                       // 辐照度网格：13.5 km / 512 ≈ 26 m
+  const cw=(X1-X0)/GW, ch=(Y1-Y0)/GH, cellArea=cw*ch;
+  const NB=buckets?buckets.length:0;
+  const E=new Float64Array(GW*GH);
+  // 采样块：GPU 端 CDF 二分固定 14 次迭代 → 块数必须 ≤ 16384
+  let tgt=Math.max(256, Math.min(16384, cap||16384));
+  let BW=Math.max(1, Math.round(GW/Math.sqrt(tgt)));
+  while(Math.ceil(GW/BW)*Math.ceil(GH/BW) > 16384) BW++;
+  const NW=Math.ceil(GW/BW), NH=Math.ceil(GH/BW);
+  const WB=new Float64Array(NW*NH*Math.max(1,NB));
+  const accI=[], accK=[];
+  const diag=Math.hypot(X1-X0, Y1-Y0);
+  for(let k=0;k<srcList.length;k++){
+    if(axs[k][2]>=0) continue;                       // 轴的 z ≥ 0：照不到地面
+    const s=srcList[k];
+    const h=(s.z===undefined?15:s.z);
+    if(!(h>0)) continue;
+    const half=Math.acos(Math.max(-1,Math.min(1,cosHalf[k])));   // 弧度
+    const unbounded = half>=89.5*DEG;
+    const R = unbounded ? diag : h*Math.tan(half);
+    const i0=Math.max(0,Math.floor((s.x-R-X0)/cw)), i1=Math.min(GW-1,Math.floor((s.x+R-X0)/cw));
+    const j0=Math.max(0,Math.floor((s.y-R-Y0)/ch)), j1=Math.min(GH-1,Math.floor((s.y+R-Y0)/ch));
+    if(i1<i0||j1<j0) continue;
+    accI.length=0; accK.length=0;
+    let acc=0;
+    for(let j=j0;j<=j1;j++){
+      const dy=Y0+(j+0.5)*ch-s.y;
+      for(let i=i0;i<=i1;i++){
+        const dx=X0+(i+0.5)*cw-s.x;
+        const rho2=dx*dx+dy*dy;
+        if(!unbounded && rho2>R*R) continue;
+        const kk=h/Math.pow(rho2+h*h,1.5);
+        accI.push(j*GW+i); accK.push(kk); acc+=kk;
+      }
+    }
+    if(!(acc>0)) continue;
+    const sc=phi[k]/(acc*cellArea);                  // 通量守恒：Σ E·dA = I·Ω
+    const bi0=(wsrcB?wsrcB[k]:0);
+    for(let t=0;t<accI.length;t++){
+      const idx=accI[t], w=accK[t]*sc;
+      E[idx]+=w;
+      const ci=idx%GW, cj=(idx-ci)/GW;
+      WB[(((cj/BW)|0)*NW+((ci/BW)|0))*Math.max(1,NB)+bi0]+=w;
+    }
+  }
+  // 3×3 可分离盒式平滑：抹掉圆盘边缘的格子量化
+  {
+    const t1=new Float64Array(GW*GH);
+    for(let j=0;j<GH;j++){
+      const row=j*GW;
+      for(let i=0;i<GW;i++){
+        const a=E[row+(i>0?i-1:0)], b=E[row+i], c=E[row+(i<GW-1?i+1:GW-1)];
+        t1[row+i]=(a+b+c)/3;
+      }
+    }
+    for(let j=0;j<GH;j++){
+      const row=j*GW, up=(j>0?j-1:0)*GW, dn=(j<GH-1?j+1:GH-1)*GW;
+      for(let i=0;i<GW;i++) E[row+i]=(t1[up+i]+t1[row+i]+t1[dn+i])/3;
+    }
+  }
+  // 聚合成采样块
+  const out=[];
+  for(let bj=0;bj<NH;bj++){
+    const j0=bj*BW, j1=Math.min(GH-1, j0+BW-1);
+    for(let bi=0;bi<NW;bi++){
+      const i0=bi*BW, i1=Math.min(GW-1, i0+BW-1);
+      let sum=0, nx=0;
+      for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ sum+=E[j*GW+i]; nx++; }
+      if(!(sum>0)) continue;
+      const wb=new Float64Array(Math.max(1,NB));
+      if(NB){ const base=(bj*NW+bi)*NB; for(let b=0;b<NB;b++) wb[b]=WB[base+b]; }
+      out.push({ cx:X0+(i0+i1+1)*0.5*cw, cy:Y0+(j0+j1+1)*0.5*ch,
+                 hx:(i1-i0+1)*0.5*cw, hy:(j1-j0+1)*0.5*ch,
+                 e:sum/nx, wb });
+    }
+  }
+  return out;
+}
+
+// ---- 以下为旧的四叉树实现，保留以便做精度/速度对照（不再被调用）----
+function groundLeavesOld(ctx){
   const {Ev,X0,X1,Y0,Y1,rims,relErr,Lbar,THETA,cap,depth}=ctx;
   const BIG=1e9;
   const onEdge=(x0,y0,x1,y1)=>{
