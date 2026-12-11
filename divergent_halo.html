@@ -2787,12 +2787,124 @@ function stopRenderNow(){
   if(worker){ worker.postMessage({type:'pause'}); }
 }
 
+// ================= state 的完整形状 =================
+// 预设只需给出**局部覆盖**，缺省字段自动落回这里；applyScenePreset 的字段清单也由它派生，
+// 以后给 state 加字段只要改这一个函数（之前是一份硬编码清单，加了字段所有预设都会漏设）。
+function defaultState(){
+  return {
+    sources: [], sel: 0,
+    crystals: [Object.assign({id:1,name:'柱状 column',weight:1}, ORIENT_PRESETS.column)],
+    selCrystal: 0,
+    layer: { x0:-500, x1:500, y0:-500, y1:500, z0:0, z1:200, ext:0.003 },
+    ground: { on:true, alb:0.9, x0:-500, x1:500, y0:-500, y1:500, prob:0.15, depth:4,
+              show3d:true, relErr:false, cap:4096 },
+    bounces: 3, bouncesMin: 0,
+    cam: { alt:90, az:0, fov:180, lens:1, res:512, x:0, y:0, z:0 },
+    render: { rays: 300e6, seed: 12345, mode:'gpu', mwin:0, frameRays: 32768 },
+  };
+}
+
+// ================= 全局编辑事务 + 撤销/重做 =================
+// 用文档级捕获把「一次交互」包成一个事务：pointerdown..pointerup、focusin..focusout。
+// 快照只存光源的标量字段（Float64Array，约 0.8 MB/万个光源）+ 数组引用 + 其它几个对象，
+// 因此一次快照 ~0.2 ms，不必改任何现有滑块回调。
+const SRC_F=['x','y','z','half','tilt','az','temp','intensity'];
+const SRC_STRIDE=12;
+const UNDO_MAX=24;
+const _undoStack=[], _redoStack=[];
+let _txn=null;
+function snapScene(){
+  const S=state.sources, n=S.length;
+  const arr=new Float64Array(n*SRC_STRIDE);
+  for(let i=0;i<n;i++){
+    const s2=S[i], o=i*SRC_STRIDE;
+    for(let f=0;f<SRC_F.length;f++) arr[o+f]=+s2[SRC_F[f]]||0;
+    arr[o+8]=s2.on!==false?1:0;
+    const t=s2.tint; arr[o+9]=t?t[0]:1; arr[o+10]=t?t[1]:1; arr[o+11]=t?t[2]:1;
+  }
+  return { arr, list:S.slice(), sel:state.sel,
+    layer:JSON.parse(JSON.stringify(state.layer)),
+    ground:JSON.parse(JSON.stringify(state.ground)),
+    cam:JSON.parse(JSON.stringify(state.cam)),
+    crystals:JSON.parse(JSON.stringify(state.crystals)),
+    bounces:state.bounces, bouncesMin:state.bouncesMin,
+    hash:sceneGenHash() };
+}
+function restoreScene(sn){
+  state.sources.length=0;
+  for(const src of sn.list) state.sources.push(src);
+  const S=state.sources, n=S.length;
+  for(let i=0;i<n;i++){
+    const s2=S[i], o=i*SRC_STRIDE;
+    for(let f=0;f<SRC_F.length;f++) s2[SRC_F[f]]=sn.arr[o+f];
+    s2.on=sn.arr[o+8]!==0;
+    if(!s2.tint) s2.tint=[1,1,1];
+    s2.tint[0]=sn.arr[o+9]; s2.tint[1]=sn.arr[o+10]; s2.tint[2]=sn.arr[o+11];
+  }
+  state.sel=Math.min(sn.sel, n-1);
+  Object.assign(state.layer, sn.layer);
+  Object.assign(state.ground, sn.ground);
+  Object.assign(state.cam, sn.cam);
+  state.crystals=sn.crystals;
+  state.bounces=sn.bounces; state.bouncesMin=sn.bouncesMin;
+}
+function refreshAll(){
+  try{ buildCrystal(); }catch(e){}
+  try{ buildScene(); }catch(e){}
+  try{ buildPreview(); }catch(e){}
+  try{ renderAll(); }catch(e){}
+}
+function beginEdit(){ if(!_txn) _txn=snapScene(); }
+function endEdit(label){
+  const before=_txn; if(!before) return;
+  _txn=null;
+  if(before.hash===sceneGenHash()) return;          // 没有实际变化，不记
+  _undoStack.push({before, label:label||'编辑'});
+  if(_undoStack.length>UNDO_MAX) _undoStack.shift();
+  _redoStack.length=0;
+}
+function doUndo(){
+  if(_txn) endEdit('编辑');
+  const e=_undoStack.pop(); if(!e) return;
+  _redoStack.push({before:snapScene(), label:e.label});
+  restoreScene(e.before);
+  refreshAll();
+}
+function doRedo(){
+  if(_txn) endEdit('编辑');
+  const e=_redoStack.pop(); if(!e) return;
+  _undoStack.push({before:snapScene(), label:e.label});
+  restoreScene(e.before);
+  refreshAll();
+}
+function clearUndo(){ _txn=null; _undoStack.length=0; _redoStack.length=0; }
+document.addEventListener('pointerdown', ()=>{ beginEdit(); }, true);
+document.addEventListener('pointerup', ()=>{ setTimeout(()=>endEdit('编辑'),0); }, true);
+document.addEventListener('pointercancel', ()=>{ setTimeout(()=>endEdit('编辑'),0); }, true);
+document.addEventListener('focusin', e=>{
+  const t=e.target&&e.target.tagName;
+  if(t==='INPUT'||t==='SELECT'||t==='TEXTAREA') beginEdit();
+}, true);
+document.addEventListener('focusout', e=>{
+  const t=e.target&&e.target.tagName;
+  if(t==='INPUT'||t==='SELECT'||t==='TEXTAREA') endEdit('编辑');
+}, true);
+document.addEventListener('keydown', e=>{
+  if(!(e.ctrlKey||e.metaKey) || e.key.toLowerCase()!=='z') return;
+  const t=(document.activeElement&&document.activeElement.tagName)||'';
+  if(t==='INPUT'||t==='TEXTAREA') return;          // 输入框里让浏览器自己撤销
+  e.preventDefault();
+  if(e.shiftKey) doRedo(); else doUndo();
+}, true);
+
 // 切换场景预设：整体替换 state 的各个部分并重建 UI / 3D / 预览
 function applyScenePreset(key){
   const k = SCENES[key] ? key : 'town';
   stopRenderNow();
-  const d = SCENES[k].build();
-  for(const f of ['sources','crystals','layer','ground','cam','render','bounces','sel','selCrystal']) state[f] = d[f];
+  const def=defaultState();
+  const d = Object.assign(def, SCENES[k].build());
+  for(const f of Object.keys(def)) state[f] = d[f];
+  clearUndo();
   if(window.__mapClearUndo) window.__mapClearUndo();   // 换场景后旧的撤销记录已失效
   if(window.__mapRefit) window.__mapRefit();             // 2D 地图要重建精灵并重新取景
   sceneKey = k;
@@ -3544,8 +3656,7 @@ const mapPanel = (()=>{
     if(!mapActive) return;
     const tag=(document.activeElement&&document.activeElement.tagName)||'';
     if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT') return;
-    if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ e.preventDefault(); if(e.shiftKey) doRedo(); else doUndo(); return; }
-    if(e.key==='Delete'||e.key==='Backspace'){ e.preventDefault(); delAt(state.sel); return; }
+    if(e.key==='Delete'||e.key==='Backspace'){ e.preventDefault(); beginEdit(); delAt(state.sel); endEdit('\u5220\u9664'); return; }
     if(e.key==='f'||e.key==='F'){ e.preventDefault(); fit(); return; }
   });
   window.__mapInv=invalidate;
