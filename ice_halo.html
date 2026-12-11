@@ -60,6 +60,9 @@
   details.sec>summary:hover{background:#111a23}
   details.sec>summary .hint{margin-left:auto;font-weight:400}
   .secBody{padding:2px 10px 10px;border-top:1px solid var(--line)}
+  #crystalPrev{width:100%;height:170px;display:block;border:1px solid var(--line);border-radius:8px;
+    background:radial-gradient(120% 120% at 30% 20%,#101a22,#0a0f14);margin:2px 0 8px;cursor:grab;touch-action:none}
+  #crystalPrev.dragging{cursor:grabbing}
   #view{cursor:grab}
   body.lookDrag #view{cursor:grabbing}
   .stat b{color:var(--text);font-weight:600}
@@ -93,6 +96,7 @@
     <div class="secBody">
       <div id="crystalList"></div>
       <div class="hint" style="margin:-2px 0 6px">权重决定光线分配比例（1:1 = 各 50%）</div>
+      <canvas id="crystalPrev"></canvas>
       <div id="crystalEditor"></div>
     </div>
   </details>
@@ -1132,6 +1136,141 @@ function buildShape(){
   }
 }
 
+
+// ---------------- 冰晶三维预览（2D canvas 手绘，无额外 GL 上下文）----------------
+// 画的是当前选中冰晶的几何 + 它的取向（天顶角倾斜、竖直参考线）。
+const prevCv = $('crystalPrev');
+let prevAz = 28*DEG, prevEl = 18*DEG, prevDrag = null;
+function crystalRings(c){
+  const pyr = c.type === 1;
+  const h2 = c.height, h1 = pyr ? c.upper : 0, h3 = pyr ? c.lower : 0;
+  const tw = Math.tan((c.wedge || 28)*DEG);
+  const zTop = h2*0.5 + (h1 > 0 ? h1*A/tw : 0);
+  const zBot = -h2*0.5 - (h3 > 0 ? h3*A/tw : 0);
+  const aTop = A - (zTop - h2*0.5)*tw, aBot = A - ((-h2*0.5) - zBot)*tw;
+  let rings = [];
+  if(pyr && h3 > 0) rings.push({z:zBot, ap:aBot});
+  rings.push({z:-h2*0.5, ap:A});
+  rings.push({z:h2*0.5, ap:A});
+  if(pyr && h1 > 0) rings.push({z:zTop, ap:aTop});
+  // 去掉重合环（棱柱的 zTop/zBot 与 ±h2/2 重合）
+  const out = [];
+  for(const r of rings){ const last = out[out.length-1]; if(last && Math.abs(last.z - r.z) < 1e-9) continue; out.push(r); }
+  return out;
+}
+function crystalMesh(c){
+  const rings = crystalRings(c);
+  const R = ap => ap/Math.cos(30*DEG);
+  const vs = [], ringIdx = [];
+  for(const r of rings){
+    const rr = R(r.ap), idx = [];
+    for(let k=0;k<6;k++){
+      const a = (k*60 + 30)*DEG;
+      idx.push(vs.length); vs.push([rr*Math.cos(a), rr*Math.sin(a), r.z]);
+    }
+    ringIdx.push(idx);
+  }
+  const faces = [];
+  for(let i=0;i+1<ringIdx.length;i++){
+    const lo = ringIdx[i], hi = ringIdx[i+1];
+    for(let k=0;k<6;k++){
+      const k2 = (k+1)%6;
+      faces.push([lo[k], lo[k2], hi[k2], hi[k]]);
+    }
+  }
+  faces.push(ringIdx[0].slice().reverse());                    // 底面
+  faces.push(ringIdx[ringIdx.length-1].slice());               // 顶面
+  return {vs, faces};
+}
+function prevProject(p, az, el, scale, cx, cy){
+  const ca = Math.cos(az), sa = Math.sin(az);
+  const x1 =  p[0]*ca + p[1]*sa;
+  const y1 = -p[0]*sa + p[1]*ca;
+  const ce = Math.cos(el), se = Math.sin(el);
+  const y2 =  y1*ce - p[2]*se;
+  const z2 =  y1*se + p[2]*ce;
+  return [cx + x1*scale, cy - y2*scale, z2];
+}
+function drawCrystalPreview(){
+  const cv = $('crystalPrev'); if(!cv) return;
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const cw = cv.clientWidth || 280, ch = cv.clientHeight || 170;
+  if(cv.width !== (cw*dpr|0) || cv.height !== (ch*dpr|0)){ cv.width = cw*dpr|0; cv.height = ch*dpr|0; }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cw, ch);
+  const c = curCrystal(); if(!c) return;
+  const mesh = crystalMesh(c);
+  // 取向：绕 y 轴倾斜 zenMean（天顶角），滚转只影响绕 c 轴的转角，对轮廓影响小，这里不画
+  const zt = (c.zenMode === 0 ? 0 : (c.zenMean||0))*DEG;
+  const cz = Math.cos(zt), sz = Math.sin(zt);
+  const verts = mesh.vs.map(p=>[p[0]*cz + p[2]*sz, p[1], -p[0]*sz + p[2]*cz]);
+  const maxR = Math.max(0.35, ...verts.map(v=>Math.hypot(v[0], v[1], v[2])));
+  const scale = Math.min(cw, ch)*0.34/maxR;
+  const cx = cw*0.5, cy = ch*0.5;
+  // 地平/竖直参考
+  const axisLen = Math.max(1.25, maxR*1.15);
+  const zTopP = prevProject([0,0,axisLen], prevAz, prevEl, scale, cx, cy);
+  const zBotP = prevProject([0,0,-axisLen], prevAz, prevEl, scale, cx, cy);
+  ctx.strokeStyle = 'rgba(120,160,190,.35)'; ctx.setLineDash([3,4]); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(zBotP[0], zBotP[1]); ctx.lineTo(zTopP[0], zTopP[1]); ctx.stroke();
+  ctx.setLineDash([]);
+  // 面：按深度排序（远→近），lambert 上色
+  const light = [0.42, -0.55, 0.72];
+  const ll = Math.hypot(...light); light[0]/=ll; light[1]/=ll; light[2]/=ll;
+  const proj = verts.map(p=>prevProject(p, prevAz, prevEl, scale, cx, cy));
+  const order = mesh.faces.map((f,i)=>({i, d: f.reduce((a,vi)=>a+proj[vi][2],0)/f.length}))
+                           .sort((a,b)=>a.d-b.d);
+  for(const {i} of order){
+    const f = mesh.faces[i];
+    const p0 = verts[f[0]], p1 = verts[f[1]], p2 = verts[f[2]];
+    const ux = p1[0]-p0[0], uy = p1[1]-p0[1], uz = p1[2]-p0[2];
+    const vx = p2[0]-p0[0], vy = p2[1]-p0[1], vz = p2[2]-p0[2];
+    let nx = uy*vz - uz*vy, ny = uz*vx - ux*vz, nz = ux*vy - uy*vx;
+    const nl = Math.hypot(nx,ny,nz)||1; nx/=nl; ny/=nl; nz/=nl;
+    const dt = Math.max(0, nx*light[0] + ny*light[1] + nz*light[2]);
+    const k = 0.42 + 0.58*dt;
+    ctx.beginPath();
+    ctx.moveTo(proj[f[0]][0], proj[f[0]][1]);
+    for(let j=1;j<f.length;j++) ctx.lineTo(proj[f[j]][0], proj[f[j]][1]);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(' + (60*k|0) + ',' + (140*k|0) + ',' + (170*k|0) + ',0.55)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(150,220,235,.55)'; ctx.lineWidth = 1; ctx.stroke();
+  }
+  // c 轴
+  const cAxis = prevProject([0,0,axisLen*0.95], prevAz, prevEl, scale, cx, cy);
+  ctx.strokeStyle = 'rgba(79,209,197,.85)'; ctx.lineWidth = 1.4;
+  const oP = prevProject([0,0,0], prevAz, prevEl, scale, cx, cy);
+  ctx.beginPath(); ctx.moveTo(oP[0], oP[1]); ctx.lineTo(cAxis[0], cAxis[1]); ctx.stroke();
+  // 文案
+  const rings = crystalRings(c).length;
+  ctx.fillStyle = 'rgba(150,175,195,.9)'; ctx.font = '10px ui-monospace,monospace';
+  ctx.fillText((c.type===1?'锥面':'棱柱') + ' · ' + rings + ' 层 · 高/宽 ' + (+c.height).toFixed(2), 8, ch-8);
+  ctx.fillText('天顶 ' + (c.zenMode===0 ? '均匀' : (+(c.zenMean||0)).toFixed(0)+'°'), cw-70, ch-8);
+}
+function bindPrevDrag(){
+  if(!prevCv) return;
+  prevCv.addEventListener('pointerdown', e=>{
+    prevDrag = { id:e.pointerId, x:e.clientX, y:e.clientY };
+    prevCv.classList.add('dragging');
+    try{ prevCv.setPointerCapture(e.pointerId); }catch(_){}
+    e.preventDefault();
+  });
+  prevCv.addEventListener('pointermove', e=>{
+    if(!prevDrag || e.pointerId !== prevDrag.id) return;
+    prevAz += (e.clientX - prevDrag.x)*0.012;
+    prevEl = Math.max(-1.2, Math.min(1.2, prevEl + (e.clientY - prevDrag.y)*0.012));
+    prevDrag.x = e.clientX; prevDrag.y = e.clientY;
+    drawCrystalPreview();
+  });
+  const end = ()=>{ prevDrag = null; prevCv.classList.remove('dragging'); };
+  prevCv.addEventListener('pointerup', end);
+  prevCv.addEventListener('pointercancel', end);
+}
+bindPrevDrag();
+window.addEventListener('resize', ()=>{ try{ drawCrystalPreview(); }catch(_){} });
+
 // ---------------- 多冰晶（与 divergent_halo 对齐） ----------------
 function buildShapeFor(c){
   const h2=c.height, pyr=c.type===1;
@@ -1195,6 +1334,7 @@ function buildCrystal(){
     state.zenMode=c.zenMode; state.zen=c.zenMean; state.std=c.zenStd;
   }
   buildShape();
+  try{ drawCrystalPreview(); }catch(e){}
 }
 function crystalAt(i){ return crystalSets[i] || buildShapeFor(state.crystals[i]); }
 
