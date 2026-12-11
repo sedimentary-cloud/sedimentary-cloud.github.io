@@ -327,7 +327,7 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN) {
   let zen, az, roll;
   if (zenMode === 0) { zen = Math.acos(2 * rnd() - 1); az = TAU * rnd(); roll = sampleRollW(); }
   else if (zenMode === 1) { zen = zenMean; az = TAU * rnd(); roll = sampleRollW(); }
-  else {
+  else if (zenMode === 2) {
     // 高斯天顶：折叠高斯提议 + sinθ 接受（解析，无 LUT 分辨率限制）
     const L = Math.PI/2 - zenMean;
     const sg = Math.max(zenStd, 1e-6);
@@ -337,6 +337,25 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN) {
     for (let i = 0; i < 128; i++) {
       const lat = L + sg*gaussW();
       let th = Math.PI/2 - lat;
+      th = th % (2*Math.PI); if (th < 0) th += 2*Math.PI; if (th > Math.PI) th = 2*Math.PI - th;
+      zen = th;
+      if (rnd()*sinMax <= Math.sin(th)) break;
+    }
+    az = TAU * rnd(); roll = sampleRollW();
+  }
+  else {
+    // 拉普拉斯天顶：双边指数提议 + sinθ 接受（b = 0.4636σ，与高斯的等效宽度对齐）
+    const L = Math.PI/2 - zenMean;
+    const b = Math.max(0.4636*zenStd, 1e-6);
+    const thMax = Math.min(Math.PI/2, zenMean + 8*b);
+    const sinMax = Math.max(1e-6, Math.sin(thMax));
+    zen = zenMean;
+    for (let i = 0; i < 64; i++) {
+      const u1 = rnd() - 0.5;
+      const sgn = u1 >= 0 ? 1 : -1;
+      const au = Math.min(Math.abs(u1)*2, 0.999999);
+      const x = -b*sgn*Math.log(1 - au);
+      let th = Math.PI/2 - (L + x);
       th = th % (2*Math.PI); if (th < 0) th += 2*Math.PI; if (th > Math.PI) th = 2*Math.PI - th;
       zen = th;
       if (rnd()*sinMax <= Math.sin(th)) break;
@@ -764,7 +783,7 @@ ExitSet traceCrystal(vec3 din, float nrefr, inout uint st){
     az = 6.283185307179586*rnd(st);
   } else if(uZenMode == 1){
     zen = radians(uZenMean); az = 6.283185307179586*rnd(st);
-  } else {
+  } else if(uZenMode == 2){
     // 高斯天顶：折叠高斯提议 + sinθ 接受（解析，无 LUT 分辨率限制）
     float zenRad = radians(uZenMean);
     float L = 1.5707963267948966 - zenRad;
@@ -779,6 +798,25 @@ ExitSet traceCrystal(vec3 din, float nrefr, inout uint st){
       float th=1.5707963267948966-lat;
       th=mod(th,6.283185307179586); if(th<0.0) th+=6.283185307179586; if(th>3.141592653589793) th=6.283185307179586-th;
       zen=th;
+      if(rnd(st)*sinMax <= sin(th)) break;
+    }
+    az = 6.283185307179586*rnd(st);
+  } else {
+    // 拉普拉斯天顶：双边指数提议 + sinθ 接受（b = 0.4636σ，使 σ 与高斯的等效宽度一致）
+    float zenRad = radians(uZenMean);
+    float L = 1.5707963267948966 - zenRad;
+    float b = max(0.4636*radians(uZenStd), 1e-6);
+    float thMax = min(1.5707963267948966, zenRad + 8.0*b);
+    float sinMax = max(1e-6, sin(thMax));
+    zen = zenRad;
+    for(int i=0;i<64;i++){
+      float u1 = rnd(st) - 0.5;
+      float sgn = (u1 >= 0.0) ? 1.0 : -1.0;
+      float au = min(abs(u1)*2.0, 0.999999);
+      float x = -b*sgn*log(1.0 - au);
+      float th = 1.5707963267948966 - (L + x);
+      th = mod(th, 6.283185307179586); if(th<0.0) th+=6.283185307179586; if(th>3.141592653589793) th=6.283185307179586-th;
+      zen = th;
       if(rnd(st)*sinMax <= sin(th)) break;
     }
     az = 6.283185307179586*rnd(st);
@@ -1430,6 +1468,17 @@ function card(parent, title){
   if(title){ const h=document.createElement('div'); h.className='cardT'; h.textContent=title; d.append(h); }
   parent.append(d); return d;
 }
+// 展宽常要跨两三个数量级（0.01°~40°），小值更需要精细档位：对数滑块
+function cryLogSlider(parent, label, key, min, max, obj, onChange, fmtFn){
+  const lo = Math.log10(min), hi = Math.log10(max);
+  const cur = +obj[key];
+  const proxy = { v: Math.log10(Math.max(min, Math.min(max, cur > 0 ? cur : min))) };
+  const snap = (v)=> v <= lo + 1e-9 ? 0 : Math.pow(10, v);
+  return crySlider(parent, label, 'v', lo, hi, 0.001, proxy, ()=>{
+    obj[key] = +(snap(proxy.v).toFixed(3));
+    if(onChange) onChange();
+  }, (v)=> fmtFn(snap(v)));
+}
 function crySlider(parent, label, key, min, max, step, obj, onChange, fmtFn){
   const row=document.createElement('div'); row.className='row';
   const l=document.createElement('label'); l.textContent=label;
@@ -1453,7 +1502,8 @@ function renderCrystalList(){
     w.addEventListener('change', ()=>{ c.weight=Math.max(0,parseFloat(w.value)||0); renderCrystalList(); });
     const nm=document.createElement('div'); nm.className='nm2'; nm.textContent=c.name;
     const pct=Math.round(100*Math.max(0,c.weight||0)/tot);
-    const tag=document.createElement('div'); tag.className='mono2'; tag.textContent=`${c.type?'锥面':'棱柱'} · ${pct}%`;
+    const zenKind = c.zenMode===0 ? '随机' : (c.zenMode===1 ? '固定' : (c.zenMode===3 ? '拉普拉斯' : '高斯'));
+  const tag=document.createElement('div'); tag.className='mono2'; tag.textContent=`${c.type?'锥面':'棱柱'} · ${zenKind}取向 · ${pct}%`;
     row.append(w,nm,tag);
     row.addEventListener('click', ()=>{ state.selCrystal=i; buildCrystal(); renderCrystalList(); renderCrystalEditor(); });
     box.appendChild(row);
@@ -1500,13 +1550,13 @@ function renderCrystalEditor(){
   const zr=document.createElement('div'); zr.className='row';
   const zl=document.createElement('label'); zl.textContent='天顶分布';
   const zs=document.createElement('select');
-  zs.innerHTML='<option value="0">球面均匀</option><option value="1">固定天顶</option><option value="2">高斯天顶</option>';
+  zs.innerHTML='<option value="0">球面均匀</option><option value="1">固定天顶</option><option value="2">高斯天顶</option><option value="3">拉普拉斯天顶</option>';
   zs.value=String(c.zenMode);
   zs.addEventListener('change', ()=>{ c.zenMode=parseInt(zs.value); buildCrystal(); renderCrystalEditor(); });
   zr.append(zl,zs); cOri.append(zr);
   if(c.zenMode!==0){
     crySlider(cOri,'天顶角均值','zenMean',0,180,1,c,buildCrystal, v=>v.toFixed(0)+'°');
-    if(c.zenMode===2) crySlider(cOri,'天顶角 σ','zenStd',0.5,60,0.5,c,buildCrystal, v=>v.toFixed(1)+'°');
+    if(c.zenMode>=2) cryLogSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,40,c,buildCrystal, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
   }
   const rr=document.createElement('div'); rr.className='row';
   const rl=document.createElement('label'); rl.textContent='滚转分布';
@@ -1517,7 +1567,7 @@ function renderCrystalEditor(){
   rr.append(rl,rs); cOri.append(rr);
   if(c.rollMode===1){
     crySlider(cOri,'滚转均值','rollMean',0,360,1,c,()=>{}, v=>v.toFixed(0)+'°');
-    crySlider(cOri,'滚转 σ','rollStd',0.5,90,0.5,c,()=>{}, v=>v.toFixed(1)+'°');
+    cryLogSlider(cOri,'滚转 σ（对数）','rollStd',0.01,90,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
   }
   const btns=document.createElement('div'); btns.className='btns';
   const add=document.createElement('button'); add.textContent='+ 添加冰晶';
@@ -1706,24 +1756,31 @@ function renderBatch(n, skipTone){
 }
 
 let lastT = 0, fps = 0, rafId = 0, frameCount = 0;
+// 曝光锚点 = 每光线均值 × EV_ANCHOR。
+// 均值对光线数严格线性，所以 EV 与预算无关；旧的 99.5 分位会随稀疏程度漂移
+// （同一个场景不同预算能差好几档，表现为「渲染越久越暗」）。
+const EXP_TARGET = 0.85, EV_ANCHOR = 3.32;  // 标定到旧观感（默认场景 EV≈18.2）
+// 每像素累加值 ∝ 1/res²，所以先把均值归一到 512 参考分辨率，EV 才与分辨率无关
+function evFromMean(meanPerRay, res){
+  const m = meanPerRay * Math.pow((res||512)/512, 2);
+  return Math.log2(EXP_TARGET/Math.max(m*EV_ANCHOR, 1e-30));
+}
 function autoExpose(){
   if(!state.samples) return;
-  const RW = Math.min(W, 520), RH = Math.min(H, 520);
+  const RW = Math.max(32, Math.round(W*0.6)), RH = Math.max(32, Math.round(H*0.6));
   const x0 = ((W-RW)/2)|0, y0 = ((H-RH)/2)|0;
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   const px = new Float32Array(RW*RH*4);
   gl.readPixels(x0, y0, RW, RH, gl.RGBA, gl.FLOAT, px);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   const sc = 1/Math.max(state.samples,1);
-  const vals = [];
-  for(let y=0;y<RH;y+=3) for(let x=0;x<RW;x+=3){
-    const i=(y*RW+x)*4;
-    vals.push((px[i]+px[i+1]+px[i+2])*sc);
+  let sum = 0, cnt = 0;
+  for(let i=0;i<RW*RH;i+=2){
+    const o=i*4; sum += (px[o]+px[o+1]+px[o+2])*sc; cnt++;
   }
-  vals.sort((a,b)=>a-b);
-  const p = vals[Math.min(vals.length-1, Math.floor(vals.length*0.995))] || 1e-12;
-  const ev = Math.log2(1.5/Math.max(p,1e-12));
-  state.autoEV = Math.max(-12, Math.min(40, ev));
+  const ev = Math.max(-12, Math.min(40, evFromMean(sum/Math.max(cnt,1), W)));
+  // 轻度时间平滑：稀疏阶段（刚清零）均值噪声大，直接套用会闪
+  state.autoEV = state.autoEV + (ev - state.autoEV)*0.35;
 }
 function applyResolution(size){
   size = Math.max(256, Math.min(2048, size|0));
@@ -1976,11 +2033,16 @@ function cpuTone(){
   const now = performance.now();
   if(state.autoExp && now - cpuState.lastEv > 600){
     cpuState.lastEv = now;
-    const vals = [];
-    for(let i=0;i<acc.length;i+=48) vals.push(acc[i]+acc[i+1]+acc[i+2]);
-    vals.sort((a,b)=>a-b);
-    const p = vals[Math.min(vals.length-1, (vals.length*0.995)|0)] || 1e-12;
-    cpuState.ev = Math.max(-12, Math.min(40, Math.log2(1.5/Math.max(p,1e-12))));
+    // 与 GPU 对齐：只取中心 400×400 区域，否则 CPU 的 EV 会因边缘暗区而偏高
+    const RW = Math.max(32, Math.round(W*0.6)), RH = Math.max(32, Math.round(H*0.6));
+    const x0 = ((W-RW)/2)|0, y0 = ((H-RH)/2)|0;
+    let sum = 0, cnt = 0;
+    for(let y=0;y<RH;y+=2) for(let x=0;x<RW;x+=2){
+      const i = ((y0+y)*W + (x0+x))*3;
+      sum += acc[i]+acc[i+1]+acc[i+2]; cnt++;
+    }
+    const ev = Math.max(-12, Math.min(40, evFromMean(sum/Math.max(cnt,1), W)));
+    cpuState.ev = cpuState.ev + (ev - cpuState.ev)*0.5;
   }
   const scale = Math.pow(2, cpuState.ev + state.exp);
   const LUT = cpuGammaLUT();
