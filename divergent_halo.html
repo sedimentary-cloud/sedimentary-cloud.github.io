@@ -272,6 +272,29 @@ func kSampleZen(@f zenMean, @f zenStd){
   return th;
 }
 
+// 拉普拉斯天顶分布：形状与 kSampleZen 完全同构，只把高斯变量换成拉普拉斯变量。
+// 尺度 b = 0.4636σ，使等效展宽与高斯支一致（高斯支因 sinθ 加权退化成 Rayleigh，有效 std ≈ 0.655σ；
+// 拉普拉斯经同样加权后 std = b√2，取 b√2 = 0.655σ 即 b = 0.4636σ）。
+func kSampleZenL(@f zenMean, @f zenStd){
+  @fv L = 1.5707963267948966 - zenMean;
+  @fv b = max(0.4636*zenStd, 1e-6);
+  @fv thMax = min(1.5707963267948966, zenMean + 8.0*b);
+  @fv sinMax = max(1e-6, sin(thMax));
+  @fv th = zenMean;
+  for(@iv i=0;i<64;i++){
+    @fv u1 = rnd() - 0.5;
+    @fv sgn = (u1 >= 0.0) ? 1.0 : -1.0;
+    @fv au = min(abs(u1)*2.0, 0.999999);
+    @fv x = -b*sgn*log(1.0 - au);
+    th = 1.5707963267948966 - (L + x);
+    th = th - 6.283185307179586*floor(th/6.283185307179586);
+    if(th < 0.0) th = th + 6.283185307179586;
+    if(th > 3.141592653589793) th = 6.283185307179586 - th;
+    if(rnd()*sinMax <= sin(th)) break;
+  }
+  return th;
+}
+
 // ── 梯形面（金字塔侧面，退化时即底面棱）上面积均匀取点；结果写入 shim 寄存器 trapX/Y/Z ──
 proc kSampleTrap(@f a0x, @f a0y, @f a0z, @f a1x, @f a1y, @f a1z,
                  @f b0x, @f b0y, @f b0z, @f b1x, @f b1y, @f b1z, @f r1, @f r2){
@@ -304,7 +327,7 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
   } else if(zenMode == 1){
     az = 6.283185307179586*rnd();
   } else {
-    zen = kSampleZen(zenMean, zenStd);
+    zen = (zenMode == 3) ? kSampleZenL(zenMean, zenStd) : kSampleZen(zenMean, zenStd);
     az = 6.283185307179586*rnd();
   }
   zen = min(max(zen, 0.0), 3.141592653589793);
