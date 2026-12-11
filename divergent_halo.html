@@ -1362,8 +1362,11 @@ function sceneCity(){
     sel: 0,
     // 一层 plate（天顶角展宽 0.1°）+ 权重 0.5 的随机取向
     crystals: [
-      Object.assign({id:2, name:'片状 plate', weight:1}, ORIENT_PRESETS.plate,
-        { zenMean:0, zenStd:0.2, zenMode:2, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null }),
+      // 两片水平片状：窄的一片（0.4）负责锐利的柱/晕，宽的一片（1.0）把边缘抹开
+      Object.assign({id:2, name:'片状 plate σ0.1°', weight:0.4}, ORIENT_PRESETS.plate,
+        { zenMean:0, zenStd:0.1, zenMode:2, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null }),
+      Object.assign({id:4, name:'片状 plate σ0.3°', weight:1}, ORIENT_PRESETS.plate,
+        { zenMean:0, zenStd:0.3, zenMode:2, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null }),
       Object.assign({id:3, name:'随机取向', weight:0.5}, ORIENT_PRESETS.random),
     ],
     selCrystal: 0,
