@@ -93,6 +93,10 @@ button.ghost{background:transparent}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .btns.srcBtns{grid-template-columns:repeat(3,1fr);gap:5px;margin-top:7px}
 .btns.srcBtns button{font-size:11px;padding:5px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#srcFindWrap{margin:3px 0 6px}
+#srcBulk{display:flex;gap:6px;align-items:center;margin:6px 0 0}
+#srcBulk button{font-size:11px;padding:4px 10px;white-space:nowrap}
+#srcBulk .hint{margin-left:auto}
 .noteRow{font-size:11px;color:var(--dim);opacity:.75;padding:3px 2px;cursor:default;line-height:1.35}
 .card{border:1px solid var(--line);border-radius:8px;padding:3px 8px 6px;margin:6px 0;background:#0b1117}
 .credits{font-size:10.5px;color:#6e8296;margin:-6px 0 10px;line-height:1.5}
@@ -2285,15 +2289,46 @@ function selectRow(parent, label, options, value, onChange){
   return rowWith(parent, label, sel);
 }
 
+// 检索词当前匹配多少个光源（不受列表「最多显示 24 / 400 行」的限制）
+function srcMatchCount(q){
+  const S=state.sources;
+  if(!q) return S.length;
+  let c=0; for(let i=0;i<S.length;i++) if(S[i].name.indexOf(q)>=0) c++;
+  return c;
+}
+// 批量启用/停用「所有匹配当前检索词」的光源；检索词为空时作用于全部（数量大就先确认）
+function bulkSetOn(val){
+  const q=(($('srcFilter')||{}).value||'').trim();
+  const S=state.sources, hit=[];
+  for(let i=0;i<S.length;i++) if(!q || S[i].name.indexOf(q)>=0) hit.push(S[i]);
+  if(!hit.length) return;
+  const changed=hit.filter(s=>(s.on!==false)!==val);
+  if(!changed.length){ renderSourceList(); return; }
+  if(!q && changed.length>200 && !confirm('没有检索词：将对全部 '+hit.length+' 个光源'+(val?'启用':'停用')+'，继续？')) return;
+  beginEdit();
+  for(const s of changed) s.on=val;
+  endEdit(val?'全选光源':'全不选光源');
+  renderAll();
+}
 function renderSourceList(){
   const list=$('srcList'); list.innerHTML='';
   let flt=$('srcFilter');
   if(!flt){
+    const wrap=document.createElement('div'); wrap.id='srcFindWrap';
     flt=document.createElement('input'); flt.id='srcFilter';
     flt.placeholder='搜索光源名称（如 射灯 / 外滩 / 路灯）';
-    flt.style.cssText='width:100%;margin:3px 0 6px;padding:4px 6px;font:12px ui-monospace,monospace;background:#0b1218;color:#cfe3ee;border:1px solid #223546;border-radius:6px';
-    list.parentNode.insertBefore(flt, list);
+    flt.style.cssText='width:100%;box-sizing:border-box;padding:4px 6px;font:12px ui-monospace,monospace;background:#0b1218;color:#cfe3ee;border:1px solid #223546;border-radius:6px';
     flt.addEventListener('input', ()=>renderSourceList());
+    // 检索后批量开关：作用于「所有匹配项」，不只是列表里显示的那几十行
+    const bar=document.createElement('div'); bar.id='srcBulk';
+    const bAll=document.createElement('button'); bAll.textContent='全选'; bAll.title='启用所有匹配的光源';
+    const bNone=document.createElement('button'); bNone.textContent='全不选'; bNone.title='停用所有匹配的光源';
+    const hint=document.createElement('span'); hint.id='srcMatch'; hint.className='hint';
+    bAll.addEventListener('click', ()=>bulkSetOn(true));
+    bNone.addEventListener('click', ()=>bulkSetOn(false));
+    bar.append(bAll, bNone, hint);
+    wrap.append(flt, bar);
+    list.parentNode.insertBefore(wrap, list);
   }
   const q=(flt.value||'').trim();
   // 城市级预设会有几千个光源，DOM 行数必须封顶，否则光建列表就要几秒
@@ -2344,6 +2379,13 @@ function renderSourceList(){
   }
   $('srcCount').textContent = `(${state.sources.length})`;
   { const c=$('srcListCount'); if(c) c.textContent = `(${state.sources.length})`; }
+  { const m=$('srcMatch'), q2=(flt.value||'').trim();
+    if(m){
+      const n=q2 ? srcMatchCount(q2) : state.sources.length;
+      const on=q2 ? state.sources.filter(s=>s.name.indexOf(q2)>=0 && s.on!==false).length
+                  : state.sources.filter(s=>s.on!==false).length;
+      m.textContent=(q2?'匹配 '+n+' 个':'全部 '+n+' 个')+' · 已启用 '+on;
+    } }
 }
 
 function uniqueCrystalName(base, except){
