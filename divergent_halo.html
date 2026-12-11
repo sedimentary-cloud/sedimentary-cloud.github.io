@@ -2458,7 +2458,7 @@ function renderCrystalList(){
     const pct=Math.round(100*Math.max(0,c.weight||0)/tot);
     const tag=document.createElement('div'); tag.className='mono2';
     tag.textContent=`${c.type?'锥面':'棱柱'} · ${pct}%`;
-    tag.title=`${c.type?'锥面':'棱柱'} · ${c.zenMode===0?'随机':(c.zenMode===1?'固定':'高斯')}取向 · 光线占比 ${pct}%`;
+    tag.title=`${c.type?'锥面':'棱柱'} · ${c.zenMode===0?'随机':(c.zenMode===1?'固定':(c.zenMode===3?'拉普拉斯':'高斯'))}取向 · 光线占比 ${pct}%`;
     row.append(w,nm,tag);
     if(i===state.selCrystal) row.style.borderColor='var(--acc)';
     row.addEventListener('click',()=>{ state.selCrystal=i; renderCrystalList(); renderCrystalEditor(); buildCrystal(); buildPreview(); });
@@ -2525,13 +2525,13 @@ function renderCrystalEditor(){
   const zr=document.createElement('div'); zr.className='row';
   const zl=document.createElement('label'); zl.textContent='天顶分布';
   const zs=document.createElement('select');
-  zs.innerHTML='<option value="0">球面均匀</option><option value="1">固定天顶</option><option value="2">高斯天顶</option>';
+  zs.innerHTML='<option value="0">球面均匀</option><option value="1">固定天顶</option><option value="2">高斯天顶</option><option value="3">拉普拉斯天顶</option>';
   zs.value=String(c.zenMode);
   zs.addEventListener('change', ()=>{ c.zenMode=parseInt(zs.value); renderCrystalEditor(); buildPreview(); });
   zr.append(zl,zs); cOri.append(zr);
   if(c.zenMode!==0){
     slider(cOri,'天顶角均值','zenMean',0,180,1,c,()=>{ buildPreview(); }, v=>fmt(v,0)+'°');
-    if(c.zenMode===2) logSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,40,c,()=>{});
+    if(c.zenMode>=2) logSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,40,c,()=>{});
   }
   const rr=document.createElement('div'); rr.className='row';
   const rl=document.createElement('label'); rl.textContent='滚转分布';
@@ -2987,8 +2987,10 @@ function ensureWorker(){
   };
 }
 const _zenLutCache = new Map();
-function buildZenLut(meanDeg, stdDeg){
-  const key = meanDeg.toFixed(4) + '|' + stdDeg.toFixed(4);
+function buildZenLut(meanDeg, stdDeg, mode){
+  // mode: 2=高斯, 3=拉普拉斯（b = σ/√2，让同一个 σ 表示同一个标准差，两种分布可比）
+  mode = (mode|0)===3 ? 3 : 2;
+  const key = meanDeg.toFixed(4) + '|' + stdDeg.toFixed(4) + '|' + mode;
   const hit = _zenLutCache.get(key);
   if(hit) return hit;
   const N=256, KN=N+1, PI=Math.PI;
@@ -3000,7 +3002,7 @@ function buildZenLut(meanDeg, stdDeg){
     const mass=new Float64Array(N);
     for(let i=0;i<NQ;i++){
       const lat=lo+(i+0.5)*dL, d=lat-L;
-      const w=Math.exp(-d*d/(2*sg*sg));
+      const w = (mode===3) ? Math.exp(-Math.abs(d)/(sg*0.4636)) : Math.exp(-d*d/(2*sg*sg));
       let th=PI/2-lat; th=th%(2*PI); if(th<0) th+=2*PI; if(th>PI) th=2*PI-th;
       const ww=w*Math.sin(th); if(ww<=0) continue;
       let fi=(N/PI)*Math.acos(Math.max(-1,Math.min(1,1-2*th/PI)));
@@ -3182,7 +3184,7 @@ function configCrystals(){
   buildCrystal();
   return state.crystals.map((c,i)=>{
     const dd=crystalSets[i] || buildCrystalData(c);
-    const zen=buildZenLut(c.zenMean, c.zenStd);
+    const zen=buildZenLut(c.zenMean, c.zenStd, c.zenMode);
     return { planes:Array.from(dd.planes), areas:Array.from(dd.areas), faceCount:dd.faceCount,
       A:dd.A, h2:dd.h2, zTop:dd.zTop, zBot:dd.zBot, aTop:dd.aTop, aBot:dd.aBot, S:dd.S,
       zenMode:c.zenMode, zenMean:c.zenMean*DEG, zenStd:c.zenStd*DEG,
