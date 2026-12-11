@@ -91,6 +91,9 @@ button.primary{background:#1d4b45;border-color:#2f8a7f;color:#d9fff9}
 button.danger{background:#2a1618;border-color:#5a2a30;color:#ffb3ba}
 button.ghost{background:transparent}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.btns.srcBtns{grid-template-columns:repeat(3,1fr);gap:5px;margin-top:7px}
+.btns.srcBtns button{font-size:11px;padding:5px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.noteRow{font-size:11px;color:var(--dim);opacity:.75;padding:3px 2px;cursor:default;line-height:1.35}
 .card{border:1px solid var(--line);border-radius:8px;padding:3px 8px 6px;margin:6px 0;background:#0b1117}
 .credits{font-size:10.5px;color:#6e8296;margin:-6px 0 10px;line-height:1.5}
     .credits a{color:#8fb3c4;text-decoration:none;border-bottom:1px dotted #3a5568}
@@ -170,13 +173,15 @@ button.ghost{background:transparent}
       <div class="secBody">
         <details class="sub" id="srcListWrap" open>
           <summary>灯列表 <span class="hint" id="srcListCount"></span></summary>
-          <div class="subBody"><div id="srcList"></div></div>
+          <div class="subBody">
+            <div id="srcList"></div>
+            <div class="btns srcBtns">
+              <button id="btnAddSrc" class="primary">+ 添加</button>
+              <button id="btnDelSrc" class="danger">删除选中</button>
+              <button id="btnClearSrc" class="danger" title="删除全部光源（可用 Ctrl+Z 撤销）">清空</button>
+            </div>
+          </div>
         </details>
-        <div class="btns">
-          <button id="btnAddSrc" class="primary">+ 添加光源</button>
-          <button id="btnDelSrc" class="danger">删除选中</button>
-          <button id="btnClearSrc" class="danger" title="删除全部光源（可用 Ctrl+Z 撤销）">清空</button>
-        </div>
         <div id="srcEditor"></div>
       </div>
     </details>
@@ -2274,15 +2279,13 @@ function renderSourceList(){
     list.append(row);
   }
   if(q && !idx.length){
-    const none=document.createElement('div'); none.className='srcRow';
-    none.style.cssText='opacity:.55;font-size:11px;cursor:default;padding:4px 6px';
+    const none=document.createElement('div'); none.className='noteRow';
     none.textContent='没有匹配「'+q+'」的光源';
     list.append(none);
   }
   if(!q && n>MAX){
-    const more=document.createElement('div'); more.className='srcRow';
-    more.style.cssText='opacity:.55;font-size:11px;cursor:default;padding:4px 6px';
-    more.textContent=`…… 共 ${n} 个光源，列表只显示前 ${MAX} 个（选中项已附在末尾）`;
+    const more=document.createElement('div'); more.className='noteRow';
+    more.textContent=`…… 共 ${n} 个光源，随机显示 ${MAX} 个（选中项已附在末尾）`;
     list.append(more);
   }
   $('srcCount').textContent = `(${state.sources.length})`;
