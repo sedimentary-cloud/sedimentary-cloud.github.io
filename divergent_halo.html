@@ -3293,6 +3293,7 @@ function coneMissesLayer(src, bmin, bmax){
 // 采样在这个球冠内均匀进行（Ω = 2π(1-cc)），权重乘 Ω/4π 保持无偏。
 // 轴需要反向旋转 az：内核里世界方向 = R(az)·s，s 是采样空间（灯的局部系）。
 const NOCAP = /[?&]nocap=1/.test(location.search);   // 调试：强制全天球采样（球冠 A/B 对照）
+let srcTexTest = 0;                                  // 调试：把 trace 读到的 cap 轴画到屏幕中心
 function capForSource(src, bmin, bmax){
   if(NOCAP) return {ax:[0,0,1], cc:-1, scale:1};
   const d=src.lamp_d, h=src.lamp_h, az=src.az;
@@ -3836,8 +3837,8 @@ precision highp float;
 precision highp int;
 uniform uint uSeed;
 uniform uint uRayBase;
-uniform vec3 uCapAx;
-uniform float uCapCos, uCapScale;
+uniform sampler2D uSrcTex;           // 光源参数纹理（每个光源 7 行，布局见 encodeSrcTex）
+uniform int uSrcIdx, uSrcTexTest;
 uniform float uGndOn, uGndProb;      // 地面反射接管（与 splat 同一 hash 判定）
 uniform vec4 uPlane[20];
 uniform float uArea[20];
@@ -3848,12 +3849,13 @@ uniform float uZenMean, uZenStd;
 uniform int uRollMode;
 uniform float uRollMean, uRollStd;
 uniform float uBandN[9];
-uniform float uCdf[9];
 uniform int uNB;
 out vec4 v0; out vec4 v1; out vec4 v2; out vec4 v3; out vec4 v4; out vec4 v5;
 out vec4 v6; out vec4 v7; out vec4 v8; out vec4 v9; out vec4 v10;
 uint hash32(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
 uint pcgNext(inout uint s){ s=s*747796405u+2891336453u; uint w=((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
+// 光源参数纹素：行布局与 JS 侧 encodeSrcTex 严格一一对应，k 为一维纹素序号
+vec4 srcT(int r){ int k = uSrcIdx*7 + r; return texelFetch(uSrcTex, ivec2(k % 4096, k / 4096), 0); }
 float rnd(inout uint s){ return float(pcgNext(s)>>8)*(1.0/16777216.0); }
 vec3 sampleTrap(vec3 A0,vec3 A1,vec3 B0,vec3 B1,float r1,float r2){
   float w0=length(A1-A0), w1=length(B1-B0), dw=w1-w0, ss;
@@ -3890,15 +3892,26 @@ void emit(int s, float x, float y, float z, float w){
 void main(){
   uint ray=uint(gl_VertexID)+uRayBase;
   uint st=hash32(uSeed+ray*0x9e3779b9u);
+  // 本单元的光源参数全部来自纹理：批处理时每个单元只有 uSrcIdx 会变
+  vec4 t2=srcT(2), t3=srcT(3), t4=srcT(4), t5=srcT(5), t6=srcT(6);
+  vec3 capAx=t2.yzw;
+  float capCos=t2.x, capScale=t3.x;
+  float cdf[9]=float[9](t4.y,t4.z,t4.w,t5.x,t5.y,t5.z,t5.w,t6.x,t6.y);
+  if(uSrcTexTest > 0){
+    // 旁路：把读到的 cap 轴（和 capCos）原样送出，splat 会把它画在屏幕正中
+    v0=vec4(capAx*0.5+0.5, 0.75*(0.5*capCos+0.5)+0.25);
+    v1=vec4(0.0); v2=vec4(0.0); v3=vec4(0.0); v4=vec4(0.0); v5=vec4(0.0);
+    v6=vec4(0.0); v7=vec4(0.0); v8=vec4(0.0); v9=vec4(0.0); v10=vec4(0.0);
+    return;
+  }
   float uuB=float(hash32(ray ^ 0x85ebca6bu)>>8)*(1.0/16777216.0);
-  int band=0; for(int i=0;i<9;i++){ if(uuB<=uCdf[i]){ band=i; break; } }
+  int band=0; for(int i=0;i<9;i++){ if(uuB<=cdf[i]){ band=i; break; } }
   float nrefr=uBandN[band];
-  float capCos = uCapCos, capScale = uCapScale;
   if(uGndOn > 0.5){
     uint hgT = hash32(uSeed ^ (uint(ray)*0x51ed270bu) ^ 0x27d4eb2du);
     if(float(hgT>>8)*(1.0/16777216.0) < uGndProb){ capCos = -1.0; capScale = 1.0; }
   }
-  vec3 s0 = sampleS0(uSeed, ray, uCapAx, capCos);
+  vec3 s0 = sampleS0(uSeed, ray, capAx, capCos);
   kSt = hash32(uSeed + ray*0x9e3779b9u);
   int nOut = int(kTraceCrystal(s0.x, s0.y, s0.z, nrefr,
     uS, uA, uH2, uZTop, uZBot, uATop, uABot, uFaceCount, uHits, uK, uWMin,
@@ -3921,23 +3934,17 @@ precision highp float;
 precision highp int;
 uniform uint uSeed;
 uniform uint uRayBase;
-uniform int uRoot, uK, uLens, uConeOn, uSlotMin, uHist, uProbe;
-uniform float uSrcScale;   // 每条光线的权重反比于该光源分到的预算（不等分但无偏）
-uniform float uLampD, uLampH, uAz, uExt, uLampR;
+uniform int uRoot, uK, uLens, uSlotMin, uHist, uProbe, uSrcTexTest, uSrcIdx;
+uniform float uExt;
 uniform float uJeps;
 uniform float uLensBlur;
-uniform int uLampK, uLampPt;
-uniform float uConeCos;
-uniform vec3 uCapAx;
-uniform float uCapCos;
-uniform vec3 uConeAx;
+uniform int uLampPt;
 uniform vec3 uBoxMin, uBoxMax;
 uniform float uCamAlt, uCamAz, uFov;
 uniform float uCosMax, uOneMinusCosMax, uTanMax;
 uniform vec3 uBandColor[9];
-uniform float uCdf[9];
-uniform float uIntensity;
 uniform vec3 uTint;
+uniform sampler2D uSrcTex;      // 光源参数纹理：与 trace 同一张、同一行布局
 // 雪面漫散反射（GPU）：CDF 纹理逐格二分 + 每格面积均匀取点
 uniform float uGndOn, uGndProb, uGndI, uGndNC, uGndEx, uGndEy, uGndEz;
 uniform int uGndW;                       // 地面表纹理宽度（2D 打包，NR 可到 65536+）
@@ -3952,6 +3959,8 @@ out float vF, vW;  // 诊断：几何权重 f 与 trace 出口权重 w
 out float vJabs, vClamp, vWf, vRow, vRoot, vCol, vSlot, vEl;   // 诊断用
 out float vAnz, vDzN, vWfac;                                  // 诊断：面光源采样区间
 uint hash32(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
+// 光源参数纹素：与 JS 侧 encodeSrcTex 严格一一对应
+vec4 srcT(int r){ int k = uSrcIdx*7 + r; return texelFetch(uSrcTex, ivec2(k % 4096, k / 4096), 0); }
 vec3 sampleS0(uint seed, uint ray, vec3 ax, float cc){
   uint h1 = hash32(seed ^ (ray*0x9e3779b9u));
   uint h2 = hash32(h1 ^ 0x85ebca6bu);
@@ -3990,15 +3999,26 @@ void main(){
   float bandG=0.0;
   vF=0.0; vW=0.0; vJabs=0.0; vClamp=0.0; vWf=0.0;
   if(e.w<=0.0){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
+  if(uSrcTexTest>0){
+    // 测试旁路：只有 (顶点0, 根0, 灯点0) 在屏幕中心画一个点，颜色 = trace 从纹理读到的 cap 轴
+    vColor=e.xyz; vIsG=e.w;
+    if(gl_VertexID==0 && uRoot==0 && uLampPt==0){ gl_Position=vec4(0.0,0.0,0.0,1.0); gl_PointSize=4.0; }
+    else { gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; }
+    return;
+  }
+  // 本单元的光源参数全部来自纹理
+  vec4 b0=srcT(0), b1=srcT(1), b2=srcT(2), b3=srcT(3), b4=srcT(4), b5=srcT(5), b6=srcT(6);
+  float cdf[9]=float[9](b4.y,b4.z,b4.w,b5.x,b5.y,b5.z,b5.w,b6.x,b6.y);
   // 地面接管判定必须在采样之前：地面样本保持全天球采样（不优化地面反射）
   uint hgG=hash32(uSeed ^ (uint(ray)*0x51ed270bu) ^ 0x27d4eb2du);
   bool isGnd = (uGndOn>0.5) && (float(hgG>>8)*(1.0/16777216.0) < uGndProb);
-  vec3 s=sampleS0(uSeed, uint(ray), uCapAx, isGnd ? -1.0 : uCapCos);
+  vec3 s=sampleS0(uSeed, uint(ray), b2.yzw, isGnd ? -1.0 : b2.x);
   vec3 t=e.xyz;
   float w=e.w;
   // ---- 光源参数（地面样本会逐光线覆盖） ----
-  float lampD=uLampD, lampH=uLampH, lampR=uLampR, azS=uAz, coneCos=uConeCos, inten=uIntensity, cosw=1.0;
-  vec3 coneAx=uConeAx;
+  float lampD=b0.x, lampH=b0.y, lampR=b3.z, azS=b0.z, coneCos=b1.x, inten=b3.y, cosw=1.0;
+  int coneOn=int(b0.w+0.5), lampK=int(b3.w+0.5);
+  vec3 coneAx=b1.yzw;
   if(isGnd){
     uint hg=hgG;
     {
@@ -4036,7 +4056,7 @@ void main(){
     }
   }
   // ---- 放置求解器（C++ divergent_core PlaceOne） ----
-  if(int(kPreparePlace(s.x, s.y, s.z, t.x, t.y, t.z, lampR, lampD, lampH, uLampK)) == 0){
+  if(int(kPreparePlace(s.x, s.y, s.z, t.x, t.y, t.z, lampR, lampD, lampH, lampK)) == 0){
     gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return;
   }
   if(uLampPt >= kEvK){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
@@ -4054,10 +4074,10 @@ void main(){
     }
     Dx = kLampDx; Dy = kLampDy; Dz = kLampDz; wfac = kLampWfac;
   }
-  float srcScale = (uSrcScale > 0.0 ? uSrcScale : 1.0);
+  float srcScale = (b4.x > 0.0 ? b4.x : 1.0);
   int okRoot = int(kPlaceOne(s.x, s.y, s.z, t.x, t.y, t.z, nx, ny,
     Dx, Dy, Dz, wfac, scale*srcScale, uRoot, azS,
-    uConeOn, coneCos, coneAx.x, coneAx.y, coneAx.z,
+    coneOn, coneCos, coneAx.x, coneAx.y, coneAx.z,
     uBoxMin.x, uBoxMin.y, uBoxMin.z, uBoxMax.x, uBoxMax.y, uBoxMax.z,
     uExt, uJeps));
   if(okRoot == 0){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
@@ -4108,7 +4128,7 @@ void main(){
   gl_Position=vec4(ndc,0.0,1.0);
   gl_PointSize=1.0;
   int band=0; float uu=float(hash32(uint(ray) ^ 0x85ebca6bu)>>8)*(1.0/16777216.0);
-  for(int i=0;i<9;i++){ if(uu<=uCdf[i]){ band=i; break; } }
+  for(int i=0;i<9;i++){ if(uu<=cdf[i]){ band=i; break; } }
   vec3 tint=uTint;
   if(vIsG>0.5){ band=int(bandG); tint=vec3(1.0); }   // 地面：混合光谱，不乘当前灯的色调
   vF=f; vW=w;
@@ -4120,7 +4140,7 @@ void main(){
   vCol=ndc.x;
   vEl=asin(clamp(outd.z,-1.0,1.0));
   vAnz=kAnz;
-  vDzN=abs(Dz+uLampH);                  // 采样灯高度相对真实高度的偏差（理论 ≤ 灯半径）
+  vDzN=abs(Dz+lampH);                   // 采样灯高度相对真实高度的偏差（理论 ≤ 灯半径）
   vWfac=wfac;
   vSlot=float(gl_VertexID % max(uK,1));
   if(int(vSlot) < uSlotMin){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
@@ -4148,8 +4168,10 @@ in float vClamp;
 in float vWf;
 in float vAnz, vDzN, vWfac;
 uniform int uProbe;      // 1 = 计数+总量, 2 = 拆分 f 与 w, 3 = |J| / clamp / wfac
+uniform int uSrcTexTest;
 out vec4 o;
 void main(){
+  if(uSrcTexTest>0){ o=vec4(vColor, vIsG); return; }
   if(uProbe==9 || uProbe==10){
     // 9 = 低仰角带（el ∈ [-74.2°,-60°]）；10 = 主瓣对照带（[-80°,-76°]）
     float band = (uProbe==9) ? ((vEl > -1.2941 && vEl < -1.0472) ? 1.0 : 0.0)
@@ -4245,8 +4267,10 @@ function gpuResetTrace(kmax){
   if(gpuR.traceProg) gl.deleteProgram(gpuR.traceProg);
   const p=gpuCompile(gl, GPU_TRACE_VS, GPU_TRACE_FS, traceVaryings(kmax));
   const tl={};
-  for(const n of ['uCapAx','uCapCos','uCapScale','uGndOn','uGndProb']) tl[n]=gl.getUniformLocation(p,n);
-  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(p,n);
+  // 注意：这里的 uniform 名单必须与 initGPU 里的 trace 名单保持一致，否则换 bounces
+  // 重建程序后，名单里没有的 uniform（例如批处理用的 uSrcIdx/uSrcTex）会变成 undefined。
+  for(const n of ['uGndOn','uGndProb']) tl[n]=gl.getUniformLocation(p,n);
+  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uNB','uSrcTex','uSrcIdx','uSrcTexTest']) tl[n]=gl.getUniformLocation(p,n);
   gpuR.traceProg=p; gpuR.tl=tl; gpuR.K=kmax;
   gl.bindBuffer(gl.ARRAY_BUFFER, gpuR.tfBuf);
   gl.bufferData(gl.ARRAY_BUFFER, 262144*kmax*16, gl.DYNAMIC_COPY);
@@ -4310,10 +4334,9 @@ function initGPU(){
     gl.bindTexture(gl.TEXTURE_2D,null);
   }
   const tl={}, sl={}, ol={};
-  for(const n of ['uCapAx','uCapCos','uCapScale','uGndOn','uGndProb']) tl[n]=gl.getUniformLocation(traceProg,n);
-  for(const n of ['uCapAx','uCapCos']) sl[n]=gl.getUniformLocation(splatProg,n);
-  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(traceProg,n);
-  for(const n of ['uSeed','uRayBase','uRoot','uK','uLens','uConeOn','uSlotMin','uHist','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uLampR','uLampK','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe','uSrcScale','uGndW']) sl[n]=gl.getUniformLocation(splatProg,n);
+  for(const n of ['uGndOn','uGndProb']) tl[n]=gl.getUniformLocation(traceProg,n);
+  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uNB','uSrcTex','uSrcIdx','uSrcTexTest']) tl[n]=gl.getUniformLocation(traceProg,n);
+  for(const n of ['uSeed','uRayBase','uRoot','uK','uLens','uSlotMin','uHist','uExt','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uTint','uJeps','uLensBlur','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe','uGndW','uSrcTexTest','uSrcTex','uSrcIdx']) sl[n]=gl.getUniformLocation(splatProg,n);
   for(const n of ['uAccum','uScale','uExposure']) ol[n]=gl.getUniformLocation(toneProg,n);
   const medProg=gpuCompile(gl, GPU_TONE_VS, GPU_MED_FS, null);
   const ml={}; for(const n of ['uSrc','uK']) ml[n]=gl.getUniformLocation(medProg,n);
@@ -4391,6 +4414,97 @@ function initGroundTex(gl){
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
 }
+
+// ---- 光源参数纹理（批处理用）------------------------------------------------
+// 每个光源占 7 个 RGBA 纹素，按 texel 序号 i*7+r 一维排布，宽度 SRC_TEX_W 换行。
+// 行 0 (lamp_d,  lamp_h,    az,        cone_on)
+// 行 1 (cone_cos, cone_ax.x, cone_ax.y, cone_ax.z)
+// 行 2 (cap_cos,  cap_ax.x,  cap_ax.y,  cap_ax.z)
+// 行 3 (cap_scale, intensity, lamp_r,   lamp_k)
+// 行 4 (srcScale, cdf0, cdf1, cdf2)
+// 行 5 (cdf3, cdf4, cdf5, cdf6)
+// 行 6 (cdf7, cdf8, 0, 0)
+// 着色器侧用同一个常量换行：k = uSrcIdx*7 + r; texelFetch(uSrcTex, ivec2(k % 4096, k / 4096), 0)
+const SRC_TEX_W = 4096, SRC_TEX_ROWS = 7;
+let srcTex = null, srcTexFbo = null, srcTexLast = null;
+function initSrcTex(gl){
+  if(srcTex) return;
+  srcTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, srcTex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+}
+// 纯 JS：把一个 sources 数组编码成 Float32Array（不做 GL 调用），供上传与比对共用
+function encodeSrcTex(sources, scales){
+  const n = sources.length;
+  const rows = Math.max(1, Math.ceil(n * SRC_TEX_ROWS / SRC_TEX_W));
+  const d = new Float32Array(SRC_TEX_W * rows * 4);
+  for(let i=0;i<n;i++){
+    const s = sources[i], c = s.wcum, sc = scales ? scales[i] : 1;
+    const o = i * SRC_TEX_ROWS;
+    const P = (r,a,b,cc,dd) => { const k=(o+r)*4; d[k]=a; d[k+1]=b; d[k+2]=cc; d[k+3]=dd; };
+    P(0, s.lamp_d, s.lamp_h, s.az, s.cone_on ? 1 : 0);
+    P(1, s.cone_cos, s.cone_ax[0], s.cone_ax[1], s.cone_ax[2]);
+    P(2, s.capCos, s.capAx[0], s.capAx[1], s.capAx[2]);
+    P(3, s.capScale, s.intensity||1, s.lamp_r||0, s.lamp_k||1);
+    P(4, sc, c[0], c[1], c[2]);
+    P(5, c[3], c[4], c[5], c[6]);
+    P(6, c[7], c[8], 0, 0);
+  }
+  return {data:d, rows, n};
+}
+function uploadSrcTex(sources, scales){
+  const gl = gpuR.gl;
+  initSrcTex(gl);
+  const e = encodeSrcTex(sources, scales);
+  gl.activeTexture(gl.TEXTURE5);
+  gl.bindTexture(gl.TEXTURE_2D, srcTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, SRC_TEX_W, e.rows, 0, gl.RGBA, gl.FLOAT, e.data);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  srcTexLast = {sources, scales, rows:e.rows};
+  return e;
+}
+// 回读校验：readPixels 把纹理读回来，逐字段与 cfg.sources 对比（不只是和刚上传的数组比，
+// 这样字段顺序/行号/翻转有任何一处不对都会暴露）
+function srcTexVerify(){
+  if(!gpuR || !srcTex || !srcTexLast) return {ok:false, err:'no texture uploaded'};
+  const gl = gpuR.gl;
+  const {sources, scales, rows} = srcTexLast;
+  if(!srcTexFbo){
+    srcTexFbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, srcTexFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, srcTex, 0);
+    const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if(st !== gl.FRAMEBUFFER_COMPLETE) return {ok:false, err:'fbo status '+st};
+  }
+  const px = new Float32Array(SRC_TEX_W * rows * 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, srcTexFbo);
+  gl.readPixels(0, 0, SRC_TEX_W, rows, gl.RGBA, gl.FLOAT, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const bad = [], eq = (a,b) => Math.abs(a-b) <= 1e-6*Math.max(1, Math.abs(a), Math.abs(b));
+  for(let i=0;i<sources.length;i++){
+    const s = sources[i], c = s.wcum, sc = scales ? scales[i] : 1;
+    const exp = [[s.lamp_d, s.lamp_h, s.az, s.cone_on ? 1 : 0],
+                 [s.cone_cos, s.cone_ax[0], s.cone_ax[1], s.cone_ax[2]],
+                 [s.capCos, s.capAx[0], s.capAx[1], s.capAx[2]],
+                 [s.capScale, s.intensity||1, s.lamp_r||0, s.lamp_k||1],
+                 [sc, c[0], c[1], c[2]],
+                 [c[3], c[4], c[5], c[6]],
+                 [c[7], c[8], 0, 0]];
+    for(let r=0;r<SRC_TEX_ROWS;r++) for(let k=0;k<4;k++){
+      const o = (i*SRC_TEX_ROWS + r)*4 + k;
+      if(!eq(px[o], exp[r][k])) bad.push({i, r, k, got:px[o], want:exp[r][k]});
+    }
+  }
+  return {ok: bad.length===0, n:sources.length, rows, width:SRC_TEX_W,
+          checked: sources.length*SRC_TEX_ROWS*4, nbad: bad.length, bad: bad.slice(0,10)};
+}
+window.__srcTexVerify = srcTexVerify;
+
 // 每帧只上传一次：CDF 表（NR*NA+1 个 float）+ 半径分格 + 归一化参数
 function setGroundGPU(g){
   const gl=gpuR.gl, sl=gpuR.sl;
@@ -4478,6 +4592,10 @@ function renderGPU(){
           _lastCi:-1,
           cam:{alt:cfg.camAlt,az:cfg.camAz,fov:cfg.fov,lens:cfg.lens,
                cosMax:Math.cos(_thmax),oneMinus:1-Math.cos(_thmax),tanMax:Math.max(Math.tan(_thmax),1e-6)}};
+  // 光源参数一次性写进纹理：批处理时每个单元只需换一个 uSrcIdx，不再重传 ~12 个 uniform
+  uploadSrcTex(gpuJob.cfg.sources, gpuJob.budget.map(b=>((total/nSrc)/Math.max(1, b||gpuJob.perSrc))));
+  gl.useProgram(gpuR.traceProg); gl.uniform1i(tl.uSrcTex, 5);
+  gl.useProgram(gpuR.splatProg); gl.uniform1i(sl.uSrcTex, 5);
   applySplatGlobal(gpuJob);
   renderedSig=null; staleShown=false;
   gpuTiming.trace=0; gpuTiming.splat=0; gpuTiming.pending=[];
@@ -4510,16 +4628,13 @@ function startUnitJob(){
   gl.uniform1f(tl.uRollMean, cr.rollMean||0);
   gl.uniform1f(tl.uRollStd, cr.rollStd||0);
   }
-  const cdf=new Float32Array(src.wcum);
-  gl.uniform1fv(tl.uCdf, cdf);
-  j.cdf=cdf;
+  // 光源参数都在纹理里了：trace / splat 都只剩一个索引要切
+  gl.uniform1i(tl.uSrcIdx, j.si|0);
+  gl.uniform1i(tl.uSrcTexTest, srcTexTest?1:0);
   gl.uniform1f(tl.uGndOn, j.cfg.ground?1:0);
   gl.uniform1f(tl.uGndProb, j.cfg.ground?j.cfg.ground.prob:0);
-  gl.uniform3f(tl.uCapAx, src.capAx[0], src.capAx[1], src.capAx[2]);
-  gl.uniform1f(tl.uCapCos, src.capCos);
-  gl.uniform1f(tl.uCapScale, src.capScale);
   j.nPt=(src.lamp_r>0)?Math.max(1,Math.min(16,src.lamp_k||1)):1;
-  applySplatUnit(j, src);
+  applySplatUnit(j);
 }
 
 // 整个渲染都不变的 splat uniform：每个渲染只设一次（以前每个单元要重复上传 ~15 个）
@@ -4540,26 +4655,18 @@ function applySplatGlobal(j){
   gl.uniform3fv(sl.uBandColor, bandCol);
   gl.uniform1f(sl.uJeps, cfg.jeps===undefined?1e-4:cfg.jeps);
   gl.uniform1f(sl.uLensBlur, cfg.lensBlur||0);
+  gl.uniform1f(sl.uExt, cfg.ext||0);          // 消光系数是整幅渲染级别的，不随光源变
   gl.uniform3f(sl.uTint, 1, 1, 1);            // 颜色已并入光谱
+  gl.uniform1i(sl.uSrcTexTest, srcTexTest?1:0);   // 调试旁路：只在 ?srcTexTest=1 时开
   gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, cfg.ground?gndTex:null);
   gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, cfg.ground?gndSpecTex:null);
 }
-// 每个「光源 × 冰晶」单元内会变的 splat uniform
-function applySplatUnit(j, src){
-  const gl=j.gl, sl=j.sl, cfg=j.cfg;
+// 每个「光源 × 冰晶」单元内会变的 splat uniform：现在只剩一个索引
+// （其余 ~15 个逐光源 uniform 都搬进了 uSrcTex，这正是批处理的前提）
+function applySplatUnit(j){
+  const gl=j.gl;
   gl.useProgram(gpuR.splatProg);
-  gl.uniform1f(sl.uSrcScale, j.srcScale>0?j.srcScale:1);
-  gl.uniform1i(sl.uConeOn, src.cone_on?1:0);
-  gl.uniform1f(sl.uLampD, src.lamp_d); gl.uniform1f(sl.uLampH, src.lamp_h);
-  gl.uniform1f(sl.uAz, src.az); gl.uniform1f(sl.uExt, cfg.ext||0);
-  gl.uniform1f(sl.uConeCos, src.cone_cos);
-  gl.uniform3f(sl.uConeAx, src.cone_ax[0], src.cone_ax[1], src.cone_ax[2]);
-  gl.uniform1fv(sl.uCdf, j.cdf);
-  gl.uniform1f(sl.uIntensity, src.intensity||1);
-  gl.uniform3f(sl.uCapAx, src.capAx[0], src.capAx[1], src.capAx[2]);
-  gl.uniform1f(sl.uCapCos, src.capCos);
-  gl.uniform1f(sl.uLampR, src.lamp_r||0);
-  gl.uniform1i(sl.uLampK, src.lamp_k||1);
+  gl.uniform1i(j.sl.uSrcIdx, j.si|0);
 }
 
 function gpuStep(){
@@ -4579,6 +4686,9 @@ function gpuBatch(){
   gl.bindFramebuffer(gl.FRAMEBUFFER, gpuR.getFbo());
   gl.viewport(0,0,j.res,j.res);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
+  // 光源参数纹理：trace 与 splat 都用单元 5（每批次绑一次，不是每单元）
+  gl.activeTexture(gl.TEXTURE5);
+  gl.bindTexture(gl.TEXTURE_2D, srcTex);
   // trace
   gpuTimerStart('t');
   gl.useProgram(gpuR.traceProg);
@@ -5249,6 +5359,8 @@ if(qs.get('wfcount')==='1') state.wfcount=true;
 if(qs.get('phihist')==='1') state.phihist=true;
 if(qs.get('sampledump')==='1') state.sampledump=true;
 if(qs.get('elevhist')==='1') state.elevHist=true;
+if(qs.get('srcTexTest')==='1') srcTexTest=1;
+window.__setSrcTexTest=(v)=>{ srcTexTest=v?1:0; };
 if(qs.get('gpuinfo')==='1'){
   try{
     const gl2=$('viewgpu').getContext('webgl2');
