@@ -169,6 +169,7 @@ button.ghost{background:transparent}
         <div class="btns">
           <button id="btnAddSrc" class="primary">+ 添加光源</button>
           <button id="btnDelSrc" class="danger">删除选中</button>
+          <button id="btnClearSrc" class="danger" title="删除全部光源（可用 Ctrl+Z 撤销）">清空</button>
         </div>
         <div id="srcEditor"></div>
       </div>
@@ -3249,6 +3250,7 @@ function configGround(){
   if(!(state.ground && state.ground.on)) return null;
   const gsig=groundSig(state.ground);
   const g=(_gc.table && _gc.builtSig===gsig) ? _gc.table : buildGround(state.ground);
+  if(!g || !(g.NR>0)) return null;            // 没有光源时地面表为空，别上传 0 宽纹理
   return {prob:g.prob, I:g.I, NR:g.NR, ex:g.ex||0, ey:g.ey||0, ez:g.ez||0,
           cdf:g.cdf, spec:g.spec, lx:g.lx, ly:g.ly, lhx:g.lhx, lhy:g.lhy,
           flux:g.flux, ratio:g.ratio, alb:g.alb, R:g.R};
@@ -5327,8 +5329,20 @@ $('btnAddSrc').addEventListener('click', ()=>{
 });
 $('btnDelSrc').addEventListener('click', ()=>{
   if(state.sources.length<=1) return;
+  beginEdit();
   state.sources.splice(state.sel,1);
   state.sel=Math.max(0, state.sel-1);
+  endEdit('删除光源');
+  renderAll();
+});
+$('btnClearSrc').addEventListener('click', ()=>{
+  const n=state.sources.length;
+  if(!n) return;
+  if(!confirm('要删除全部 '+n+' 个光源吗？\n（可以用 Ctrl+Z 撤销）')) return;
+  beginEdit();
+  state.sources.length=0;
+  state.sel=-1;
+  endEdit('清空光源');
   renderAll();
 });
 
