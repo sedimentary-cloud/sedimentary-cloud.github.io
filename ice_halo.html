@@ -385,6 +385,7 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN) {
     }
     az = TAU * rnd(); roll = sampleRollW();
   }
+  roll += Math.PI/6;   // roll 约定：0° = 一个侧面水平（与 GPU/预览同一约定）
   if (zen < 0) zen = 0; else if (zen > Math.PI) zen = Math.PI;
   const sax = Math.sin(zen) * Math.cos(az), say = Math.sin(zen) * Math.sin(az), saz = Math.cos(zen);
   let ux, uy, uz;
@@ -801,6 +802,8 @@ ExitSet traceCrystal(vec3 din, float nrefr, inout uint st){
   } else {
     roll = 6.283185307179586*rnd(st);
   }
+  // roll 约定：0° = 一个侧面水平（六边形面法向在 k·60°，+30° 后 90° 方向才有面）
+  roll += 0.5235987755982988;
   if(uZenMode == 0){
     zen = acos(clamp(2.0*rnd(st)-1.0,-1.0,1.0));
     az = 6.283185307179586*rnd(st);
@@ -1704,10 +1707,21 @@ function rebuildPreviewGeometry(){
   prev.begin();
   const d=crystalAt(state.selCrystal)||crystalAt(0);
   const {verts, faces}=polyFromPlanes(d.planes, d.faceCount);
-  // 与追迹一致的取向基（az=0）：R = Rz(-π)·Ry(-θ)·Rz(ψ)
+  // 与 traceCrystal 完全同一套取向基（az 取 0）：
+  //   axis = (sinθcosφ, sinθsinφ, cosθ)；cx = normalize(up × axis)；cy = axis × cx；
+  //   bx = cx·cos(roll) + cy·sin(roll)；by = cy·cos(roll) − cx·sin(roll)
+  // roll 约定：+30°，使 roll=0 时有一个侧面水平（与 trace 一致，不再各用一套公式）
   const {zen, roll}=previewOrientation();
-  const ct=Math.cos(zen), st=Math.sin(zen), cr=Math.cos(roll), sr=Math.sin(roll);
-  const bx=[-ct*cr, -sr, st*cr], by=[ct*sr, -cr, -st*sr], azv=[st, 0, ct];
+  const roll2 = roll + Math.PI/6;
+  const azv=[Math.sin(zen)*Math.cos(0), Math.sin(zen)*Math.sin(0), Math.cos(zen)];
+  let upx=0, upy=0, upz=1;
+  if(Math.abs(azv[2]) >= 0.9){ upx=1; upy=0; upz=0; }
+  let cxx=upy*azv[2]-upz*azv[1], cxy=upz*azv[0]-upx*azv[2], cxz=upx*azv[1]-upy*azv[0];
+  const cl=Math.hypot(cxx,cxy,cxz)||1; cxx/=cl; cxy/=cl; cxz/=cl;
+  const cyx=azv[1]*cxz-azv[2]*cxy, cyy=azv[2]*cxx-azv[0]*cxz, cyz=azv[0]*cxy-azv[1]*cxx;
+  const cr=Math.cos(roll2), sr=Math.sin(roll2);
+  const bx=[cxx*cr+cyx*sr, cxy*cr+cyy*sr, cxz*cr+cyz*sr];
+  const by=[cyx*cr-cxx*sr, cyy*cr-cxy*sr, cyz*cr-cxz*sr];
   const rot=(p)=>[bx[0]*p[0]+by[0]*p[1]+azv[0]*p[2],
                   bx[1]*p[0]+by[1]*p[1]+azv[1]*p[2],
                   bx[2]*p[0]+by[2]*p[1]+azv[2]*p[2]];
