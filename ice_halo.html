@@ -385,7 +385,6 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN) {
     }
     az = TAU * rnd(); roll = sampleRollW();
   }
-  roll += Math.PI/6;   // 与 GPU/预览同一约定：roll=0 时一条棱水平
   if (zen < 0) zen = 0; else if (zen > Math.PI) zen = Math.PI;
   const sax = Math.sin(zen) * Math.cos(az), say = Math.sin(zen) * Math.sin(az), saz = Math.cos(zen);
   let ux, uy, uz;
@@ -802,9 +801,6 @@ ExitSet traceCrystal(vec3 din, float nrefr, inout uint st){
   } else {
     roll = 6.283185307179586*rnd(st);
   }
-  // roll 约定：0° = 一个侧面（横截面里的一条棱）水平；六边形面法向在 k·60°，
-  // 整体加 30° 才让 90° 方向有一个面（否则那条棱是竖直的）
-  roll += 0.5235987755982988;
   if(uZenMode == 0){
     zen = acos(clamp(2.0*rnd(st)-1.0,-1.0,1.0));
     az = 6.283185307179586*rnd(st);
@@ -1710,8 +1706,7 @@ function rebuildPreviewGeometry(){
   const {verts, faces}=polyFromPlanes(d.planes, d.faceCount);
   // 与追迹一致的取向基（az=0）：R = Rz(-π)·Ry(-θ)·Rz(ψ)
   const {zen, roll}=previewOrientation();
-  const roll2=roll+Math.PI/6;   // 与追迹同一约定：roll=0 时一条棱水平
-  const ct=Math.cos(zen), st=Math.sin(zen), cr=Math.cos(roll2), sr=Math.sin(roll2);
+  const ct=Math.cos(zen), st=Math.sin(zen), cr=Math.cos(roll), sr=Math.sin(roll);
   const bx=[-ct*cr, -sr, st*cr], by=[ct*sr, -cr, -st*sr], azv=[st, 0, ct];
   const rot=(p)=>[bx[0]*p[0]+by[0]*p[1]+azv[0]*p[2],
                   bx[1]*p[0]+by[1]*p[1]+azv[1]*p[2],
@@ -1937,6 +1932,29 @@ function renderCrystalEditor(){
     crySlider(cShape,'下锥高比例','lower',0,1,0.01,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(2));
     crySlider(cShape,'锥面楔角','wedge',10,60,0.5,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(1)+'°');
   }
+  const cOri=card(box,'取向');
+  const zr=document.createElement('div'); zr.className='row';
+  const zl=document.createElement('label'); zl.textContent='天顶分布';
+  const zs=document.createElement('select');
+  zs.innerHTML='<option value="0">球面均匀</option><option value="1">固定天顶</option><option value="2">高斯天顶</option><option value="3">拉普拉斯天顶</option>';
+  zs.value=String(c.zenMode);
+  zs.addEventListener('change', ()=>{ c.zenMode=parseInt(zs.value); buildCrystal(); renderCrystalEditor(); });
+  zr.append(zl,zs); cOri.append(zr);
+  if(c.zenMode!==0){
+    crySlider(cOri,'天顶角均值','zenMean',0,180,1,c,()=>buildPreview(), v=>v.toFixed(0)+'°');
+    if(c.zenMode>=2) cryLogSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,40,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
+  }
+  const rr=document.createElement('div'); rr.className='row';
+  const rl=document.createElement('label'); rl.textContent='滚转分布';
+  const rs=document.createElement('select');
+  rs.innerHTML='<option value="0">均匀 roll</option><option value="1">高斯 roll</option>';
+  rs.value=String(c.rollMode||0);
+  rs.addEventListener('change', ()=>{ c.rollMode=parseInt(rs.value); if(c.rollMode && !(c.rollStd>0)) c.rollStd=1; buildCrystal(); renderCrystalEditor(); });
+  rr.append(rl,rs); cOri.append(rr);
+  if(c.rollMode===1){
+    crySlider(cOri,'滚转均值','rollMean',0,360,1,c,()=>buildPreview(), v=>v.toFixed(0)+'°');
+    cryLogSlider(cOri,'滚转 σ（对数）','rollStd',0.01,90,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
+  }
   // 每个面到晶体中心的距离（Lumice 的 face distance）：改完从平面重新求面积与总表面积
   {
     const cF=card(box,'面距离（到晶体中心）');
@@ -1975,29 +1993,6 @@ function renderCrystalEditor(){
       rst.addEventListener('click', ()=>{ c.faceD=null; buildCrystal(); renderCrystalEditor(); });
       cF.append(rst);
     }
-  }
-  const cOri=card(box,'取向');
-  const zr=document.createElement('div'); zr.className='row';
-  const zl=document.createElement('label'); zl.textContent='天顶分布';
-  const zs=document.createElement('select');
-  zs.innerHTML='<option value="0">球面均匀</option><option value="1">固定天顶</option><option value="2">高斯天顶</option><option value="3">拉普拉斯天顶</option>';
-  zs.value=String(c.zenMode);
-  zs.addEventListener('change', ()=>{ c.zenMode=parseInt(zs.value); buildCrystal(); renderCrystalEditor(); });
-  zr.append(zl,zs); cOri.append(zr);
-  if(c.zenMode!==0){
-    crySlider(cOri,'天顶角均值','zenMean',0,180,1,c,()=>buildPreview(), v=>v.toFixed(0)+'°');
-    if(c.zenMode>=2) cryLogSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,40,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
-  }
-  const rr=document.createElement('div'); rr.className='row';
-  const rl=document.createElement('label'); rl.textContent='滚转分布';
-  const rs=document.createElement('select');
-  rs.innerHTML='<option value="0">均匀 roll</option><option value="1">高斯 roll</option>';
-  rs.value=String(c.rollMode||0);
-  rs.addEventListener('change', ()=>{ c.rollMode=parseInt(rs.value); if(c.rollMode && !(c.rollStd>0)) c.rollStd=1; buildCrystal(); renderCrystalEditor(); });
-  rr.append(rl,rs); cOri.append(rr);
-  if(c.rollMode===1){
-    crySlider(cOri,'滚转均值','rollMean',0,360,1,c,()=>buildPreview(), v=>v.toFixed(0)+'°');
-    cryLogSlider(cOri,'滚转 σ（对数）','rollStd',0.01,90,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
   }
   const btns=document.createElement('div'); btns.className='btns';
   const add=document.createElement('button'); add.textContent='+ 添加冰晶';
