@@ -47,6 +47,7 @@
   h1{margin:0 0 2px;font-size:15px;letter-spacing:.3px}
   .sub{color:var(--dim);font-size:11.5px;margin-bottom:14px}
   h2{margin:16px 0 8px;font-size:11px;color:#8ea3b8;letter-spacing:.08em;text-transform:uppercase}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0}
   .row{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;margin:7px 0}
   .row label{color:#b9c8d6;font-size:12px}
   .row .val{font:11px/1.2 ui-monospace,monospace;color:var(--accent);min-width:64px;text-align:right}
@@ -1148,11 +1149,11 @@ if(GL_OK){
 
 // ================= §4 状态与几何 =================
 const ORIENT_PRESETS = {
-  column: { label:'柱状 column',  short:'柱状',   type:0, height:1.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:90, zenStd:1.5, rollMode:0, rollMean:0, rollStd:0 },
-  plate:  { label:'片状 plate',   short:'片状',   type:0, height:0.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:0,  zenStd:1.5, rollMode:0, rollMean:0, rollStd:0 },
-  parry:  { label:'Parry',        short:'Parry',  type:0, height:1.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:90, zenStd:1.5, rollMode:1, rollMean:0, rollStd:1 },
-  lowitz: { label:'Lowitz',       short:'Lowitz', type:0, height:0.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:0,  zenStd:40,  rollMode:1, rollMean:0, rollStd:1 },
-  random: { label:'随机取向',      short:'随机',   type:0, height:1.2, upper:0.3, lower:0.3, wedge:28, zenMode:0, zenMean:0,  zenStd:0,   rollMode:0, rollMean:0, rollStd:0 },
+  column: { label:'柱状 column',  short:'柱状',   type:0, height:1.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:90, zenStd:1.5, rollMode:0, rollMean:0, rollStd:0, faceD:null },
+  plate:  { label:'片状 plate',   short:'片状',   type:0, height:0.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:0,  zenStd:1.5, rollMode:0, rollMean:0, rollStd:0, faceD:null },
+  parry:  { label:'Parry',        short:'Parry',  type:0, height:1.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:90, zenStd:1.5, rollMode:1, rollMean:0, rollStd:1, faceD:null },
+  lowitz: { label:'Lowitz',       short:'Lowitz', type:0, height:0.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:0,  zenStd:40,  rollMode:1, rollMean:0, rollStd:1, faceD:null },
+  random: { label:'随机取向',      short:'随机',   type:0, height:1.2, upper:0.3, lower:0.3, wedge:28, zenMode:0, zenMean:0,  zenStd:0,   rollMode:0, rollMean:0, rollStd:0, faceD:null },
 };
 const state = {
   alt: 20, dia: 0.5, zenMode: 0, zen: 0, std: 8, h: 1.2, hits: 6,
@@ -1256,139 +1257,473 @@ function buildShape(){
 }
 
 
-// ================= §4 状态与几何 · 冰晶三维预览（2D canvas 手绘） =================
-// 画的是当前选中冰晶的几何 + 它的取向（天顶角倾斜、竖直参考线）。
-const prevCv = $('crystalPrev');
-let prevAz = 28*DEG, prevEl = 18*DEG, prevDrag = null;
-function crystalRings(c){
-  const pyr = c.type === 1;
-  const h2 = c.height, h1 = pyr ? c.upper : 0, h3 = pyr ? c.lower : 0;
-  const tw = Math.tan((c.wedge || 28)*DEG);
-  const zTop = h2*0.5 + (h1 > 0 ? h1*A/tw : 0);
-  const zBot = -h2*0.5 - (h3 > 0 ? h3*A/tw : 0);
-  const aTop = A - (zTop - h2*0.5)*tw, aBot = A - ((-h2*0.5) - zBot)*tw;
-  let rings = [];
-  if(pyr && h3 > 0) rings.push({z:zBot, ap:aBot});
-  rings.push({z:-h2*0.5, ap:A});
-  rings.push({z:h2*0.5, ap:A});
-  if(pyr && h1 > 0) rings.push({z:zTop, ap:aTop});
-  // 去掉重合环（棱柱的 zTop/zBot 与 ±h2/2 重合）
-  const out = [];
-  for(const r of rings){ const last = out[out.length-1]; if(last && Math.abs(last.z - r.z) < 1e-9) continue; out.push(r); }
-  return out;
-}
-function crystalMesh(c){
-  const rings = crystalRings(c);
-  const R = ap => ap/Math.cos(30*DEG);
-  const vs = [], ringIdx = [];
-  for(const r of rings){
-    const rr = R(r.ap), idx = [];
-    for(let k=0;k<6;k++){
-      const a = (k*60 + 30)*DEG;
-      idx.push(vs.length); vs.push([rr*Math.cos(a), rr*Math.sin(a), r.z]);
-    }
-    ringIdx.push(idx);
+
+// ================= §4 状态与几何 · 三维预览（移植自 divergent_halo 的 Scene3D）=================
+function mat4(){ return new Float32Array(16); }
+function mat4Mul(a,b,o){
+  for(let i=0;i<4;i++)for(let j=0;j<4;j++){
+    let s=0; for(let k=0;k<4;k++) s += a[k*4+j]*b[i*4+k];
+    o[i*4+j]=s;
   }
-  const faces = [];
-  for(let i=0;i+1<ringIdx.length;i++){
-    const lo = ringIdx[i], hi = ringIdx[i+1];
-    for(let k=0;k<6;k++){
-      const k2 = (k+1)%6;
-      faces.push([lo[k], lo[k2], hi[k2], hi[k]]);
+  return o;
+}
+function perspective(fovy, aspect, near, far){
+  const f=1/Math.tan(fovy/2), o=new Float32Array(16);
+  o[0]=f/aspect; o[5]=f; o[10]=(far+near)/(near-far); o[11]=-1; o[14]=2*far*near/(near-far);
+  return o;
+}
+function lookAt(eye, center, up){
+  let zx=eye[0]-center[0], zy=eye[1]-center[1], zz=eye[2]-center[2];
+  let zl=Math.hypot(zx,zy,zz)||1; zx/=zl; zy/=zl; zz/=zl;
+  let xx=up[1]*zz-up[2]*zy, xy=up[2]*zx-up[0]*zz, xz=up[0]*zy-up[1]*zx;
+  let xl=Math.hypot(xx,xy,xz)||1; xx/=xl; xy/=xl; xz/=xl;
+  const yx=zy*xz-zz*xy, yy=zz*xx-zx*xz, yz=zx*xy-zy*xx;
+  const o=new Float32Array(16);
+  o[0]=xx; o[4]=xy; o[8]=xz; o[12]=-(xx*eye[0]+xy*eye[1]+xz*eye[2]);
+  o[1]=yx; o[5]=yy; o[9]=yz; o[13]=-(yx*eye[0]+yy*eye[1]+yz*eye[2]);
+  o[2]=zx; o[6]=zy; o[10]=zz; o[14]=-(zx*eye[0]+zy*eye[1]+zz*eye[2]);
+  o[15]=1;
+  return o;
+}
+
+const PREV_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec4 aCol;
+uniform mat4 uMVP;
+uniform float uPointSize;
+out vec4 vCol;
+void main(){ gl_Position = uMVP*vec4(aPos,1.0); gl_PointSize=uPointSize; vCol=aCol; }`;
+const PREV_FS = `#version 300 es
+precision highp float;
+in vec4 vCol;
+out vec4 o;
+uniform int uCircle;
+void main(){
+  if(uCircle==1){ vec2 d=gl_PointCoord-vec2(0.5); if(dot(d,d)>0.25) discard; }
+  o=vCol;
+}`;
+
+function makePreviewProgram(gl, vs, fs){
+  const p=gl.createProgram();
+  for(const [t,s] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
+    const sh=gl.createShader(t); gl.shaderSource(sh,s); gl.compileShader(sh);
+    if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(sh));
+    gl.attachShader(p,sh);
+  }
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+class Scene3D {
+  constructor(canvas){
+    this.canvas = canvas;
+    this.gl = canvas.getContext('webgl2', {antialias:true, alpha:false});
+    this.prog = makePreviewProgram(this.gl, PREV_VS, PREV_FS);
+    this.loc = {
+      mvp: this.gl.getUniformLocation(this.prog,'uMVP'),
+      ps: this.gl.getUniformLocation(this.prog,'uPointSize'),
+      circle: this.gl.getUniformLocation(this.prog,'uCircle'),
+    };
+    this.mesh = null;        // 三类图元各一个 VBO/VAO，几何不变时不必重传
+    this._dirty = true;
+    this.lines=[]; this.tris=[]; this.points=[];
+    this.orbit = {az: 35*DEG, el: 22*DEG, dist: 52, target: [0,0,2]};
+    this.fitR = 0; this.minDist = 0.5; this.maxDist = 5000;
+    this.near = 0.1; this.far = 500;
+    this.bindMouse();
+    this._needMeasure = true;
+    this.resize();
+    window.addEventListener('resize', ()=>{ this._needMeasure = true; });
+  }
+  // 画布 CSS 尺寸只有在窗口/布局变化时才需要重新测量（避免每帧强制回流）
+  measure(){
+    this._cw = this.canvas.clientWidth|0;
+    this._ch = this.canvas.clientHeight|0;
+    this._needMeasure = false;
+  }
+  resize(){
+    if(this._needMeasure || this._cw === undefined) this.measure();
+    const dpr = Math.min(devicePixelRatio||1, 2);
+    const w = this._cw, h = this._ch;
+    if(this.canvas.width !== w*dpr || this.canvas.height !== h*dpr){
+      this.canvas.width = w*dpr; this.canvas.height = h*dpr;
+    }
+    this.aspect = (w||1)/(h||1);
+  }
+  bindMouse(){
+    const c = this.canvas;
+    c.style.touchAction = 'none';     // 触摸手势交给下面的指针事件处理
+    const pts = new Map();            // pointerId -> {x,y}
+    let mode = null;                  // 'orbit' | 'pan' | 'pinch'
+    let lx=0, ly=0, pinch0=0, dist0=0, mx0=0, my0=0;
+    let tapStart=null, lastTap=null, multi=false;   // 双击复位的手势判定状态
+    const first2 = ()=>{ const a=[...pts.values()]; return [a[0], a[1]]; };
+    const pan = (dx,dy)=>{            // 水平面平移：dx 沿相机右向，dy 沿视线在水平面的投影
+      const s = this.orbit.dist*0.0015;
+      const ca=Math.cos(this.orbit.az), sa=Math.sin(this.orbit.az);
+      this.orbit.target[0] -= (ca*dy - sa*dx)*s;
+      this.orbit.target[1] -= (sa*dy + ca*dx)*s;
+    };
+    const startPinch = ()=>{
+      const [p,q]=first2();
+      pinch0 = Math.hypot(p.x-q.x, p.y-q.y) || 1;
+      dist0 = this.orbit.dist;
+      mx0 = (p.x+q.x)*0.5; my0 = (p.y+q.y)*0.5;
+      mode = 'pinch';
+    };
+    c.addEventListener('pointerdown', e=>{
+      try{ c.setPointerCapture(e.pointerId); }catch(_){}
+      pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+      if(pts.size===1){ multi=false; tapStart={t:Date.now(), x:e.clientX, y:e.clientY, moved:false}; }
+      else multi=true;                 // 一旦出现第二根手指，本次就不算点击
+      if(pts.size===2){ startPinch(); return; }
+      if(pts.size>2) return;
+      mode = (e.pointerType==='mouse' && e.button===1) ? 'pan' : 'orbit';
+      lx=e.clientX; ly=e.clientY;
+      if(mode==='pan') e.preventDefault();
+    });
+    const endPt = e=>{
+      pts.delete(e.pointerId);
+      if(pts.size===1){ const p=[...pts.values()][0]; lx=p.x; ly=p.y; mode='orbit'; }
+      else if(pts.size===0){ mode=null; }
+    };
+    c.addEventListener('pointerup', endPt);
+    c.addEventListener('pointercancel', endPt);
+    c.addEventListener('contextmenu', e=>e.preventDefault());
+    c.addEventListener('auxclick', e=>{ if(e.button===1) e.preventDefault(); });
+    c.addEventListener('pointermove', e=>{
+      const p=pts.get(e.pointerId); if(!p) return;
+      p.x=e.clientX; p.y=e.clientY;
+      if(tapStart && !multi && Math.hypot(e.clientX-tapStart.x, e.clientY-tapStart.y)>10) tapStart.moved=true;
+      if(mode==='pinch'){
+        if(pts.size<2) return;
+        const [a,b]=first2();
+        // 双指距离 -> 缩放
+        const d = Math.hypot(a.x-b.x, a.y-b.y) || 1;
+        this.orbit.dist = Math.max(this.minDist, Math.min(this.maxDist, dist0*(pinch0/d)));
+        // 双指中点移动 -> 平移
+        const mx=(a.x+b.x)*0.5, my=(a.y+b.y)*0.5;
+        pan(mx-mx0, my-my0);
+        mx0=mx; my0=my;
+        return;
+      }
+      if(!mode) return;
+      const dx=e.clientX-lx, dy=e.clientY-ly; lx=e.clientX; ly=e.clientY;
+      if(mode==='orbit'){
+        this.orbit.az -= dx*0.006;
+        this.orbit.el = Math.max(-1.45, Math.min(1.45, this.orbit.el + dy*0.006));
+      } else {
+        pan(dx,dy);
+      }
+    });
+    c.addEventListener('wheel', e=>{
+      e.preventDefault();
+      this.orbit.dist = Math.max(this.minDist, Math.min(this.maxDist, this.orbit.dist * Math.exp(e.deltaY*0.001)));
+    }, {passive:false});
+    // 双击复位到默认视角（移动端没有滚轮，给一个回到全景的手势）
+    // 注意：只有「单指、几乎没移动」的抬起才算一次点击，否则双指缩放的两次抬起会被误判成双击
+    c.addEventListener('pointerup', e=>{
+      if(e.pointerType==='mouse') return;
+      if(pts.size!==0 || multi || !tapStart || tapStart.moved){ if(pts.size===0){ tapStart=null; } return; }
+      const t=Date.now();
+      if(lastTap && t-lastTap.t<300 && Math.hypot(tapStart.x-lastTap.x, tapStart.y-lastTap.y)<40){
+        this.orbit.el = 22*Math.PI/180;
+        this.orbit.dist = this.fitR*3.2;
+        if(this.fitTarget) this.orbit.target = this.fitTarget.slice();
+        lastTap=null;
+      } else {
+        lastTap={t, x:tapStart.x, y:tapStart.y};
+      }
+      tapStart=null;
+    });
+  }
+  fit(center, R){
+    R = Math.max(0.5, R);
+    if(this.fitR > 0 && Math.abs(Math.log(R/this.fitR)) < 0.35) return;
+    this.fitR = R;
+    this.fitTarget = [center[0], center[1], center[2]];
+    this.orbit.target = [center[0], center[1], center[2]];
+    this.orbit.dist = 3.2*R;
+    this.minDist = 0.02*R;
+    this.maxDist = 40*R;
+    this.near = Math.max(0.02, R*0.002);
+    this.far = Math.max(500, R*60);
+  }
+  dashed(a,b,col,dash){
+    const dx=b[0]-a[0], dy=b[1]-a[1], dz=b[2]-a[2];
+    const len=Math.hypot(dx,dy,dz);
+    if(!(len>1e-9)) return;
+    const n=Math.max(1, Math.floor(len/Math.max(dash,1e-6)));
+    for(let i=0;i<n;i++){
+      const t0=i/n, t1=(i+0.5)/n;
+      this.line([a[0]+dx*t0,a[1]+dy*t0,a[2]+dz*t0],
+                [a[0]+dx*t1,a[1]+dy*t1,a[2]+dz*t1], col);
     }
   }
-  faces.push(ringIdx[0].slice().reverse());                    // 底面
-  faces.push(ringIdx[ringIdx.length-1].slice());               // 顶面
-  return {vs, faces};
+  sphere(c, r, col){
+    const M=8, N=12;
+    const L=[0.42,-0.62,0.66];
+    const pt=(i,j)=>{ const th=Math.PI*i/M, ph=2*Math.PI*j/N;
+      return [Math.sin(th)*Math.cos(ph), Math.sin(th)*Math.sin(ph), Math.cos(th)]; };
+    const colAt=(n)=>{ const d=Math.max(0, n[0]*L[0]+n[1]*L[1]+n[2]*L[2]);
+      const k=0.55+0.45*d;
+      return [Math.min(1,col[0]*k), Math.min(1,col[1]*k), Math.min(1,col[2]*k), 1]; };
+    for(let i=0;i<M;i++) for(let j=0;j<N;j++){
+      const n00=pt(i,j), n01=pt(i,j+1), n10=pt(i+1,j), n11=pt(i+1,j+1);
+      const P=(n)=>[c[0]+r*n[0], c[1]+r*n[1], c[2]+r*n[2]];
+      this.tri(P(n00),P(n11),P(n10), colAt(n00));
+      this.tri(P(n00),P(n01),P(n11), colAt(n00));
+    }
+  }
+  begin(){ this.lines=[]; this.tris=[]; this.points=[]; this._dirty=true; }
+  _meshSlot(){
+    if(this.mesh) return this.mesh;
+    const gl=this.gl;
+    const mk=()=>{
+      const vbo=gl.createBuffer(), vao=gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,4,gl.FLOAT,false,28,12);
+      gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER,null);
+      return {vbo,vao,buf:new Float32Array(0),n:0};
+    };
+    this.mesh={line:mk(),point:mk(),tri:mk()};
+    return this.mesh;
+  }
+  _upload(){
+    const gl=this.gl, m=this._meshSlot();
+    const put=(slot,arr)=>{
+      let n=0; for(const v of arr) n+=v.length;      // 每条 3 位置 + 4 颜色
+      if(slot.buf.length<n) slot.buf=new Float32Array(Math.max(1024, n*2));
+      const buf=slot.buf; let o=0;
+      for(const v of arr){ buf.set(v,o); o+=v.length; }
+      gl.bindBuffer(gl.ARRAY_BUFFER,slot.vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, buf.subarray(0,n), gl.DYNAMIC_DRAW);
+      slot.n=n/7;
+    };
+    put(m.line,this.lines); put(m.point,this.points); put(m.tri,this.tris);
+    gl.bindBuffer(gl.ARRAY_BUFFER,null);
+    this._dirty=false;
+  }
+  line(a,b,col){ this.lines.push([a[0],a[1],a[2],col[0],col[1],col[2],col[3]??1, b[0],b[1],b[2],col[0],col[1],col[2],col[3]??1]); }
+  tri(a,b,c,col){ this.tris.push([a[0],a[1],a[2],...col, b[0],b[1],b[2],...col, c[0],c[1],c[2],...col]); }
+  point(p,col,size){ this.points.push([p[0],p[1],p[2],col[0],col[1],col[2],col[3]??1]); }
+  box(min,max,col,alpha){
+    const c=[col[0],col[1],col[2],alpha??0.12];
+    const v=[[min[0],min[1],min[2]],[max[0],min[1],min[2]],[max[0],max[1],min[2]],[min[0],max[1],min[2]],
+             [min[0],min[1],max[2]],[max[0],min[1],max[2]],[max[0],max[1],max[2]],[min[0],max[1],max[2]]];
+    const e=[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+    const lc=[col[0],col[1],col[2],0.85];
+    for(const [i,j] of e) this.line(v[i],v[j],lc);
+    // 半透明面
+    const fc=[col[0],col[1],col[2],alpha??0.10];
+    for(const [a,b,cc,d] of [[0,1,2,3],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]]){
+      this.tri(v[a],v[b],v[cc],fc); this.tri(v[a],v[cc],v[d],fc);
+    }
+  }
+  cone(apex, ax, half, R, col){
+    // 半角 >= 179° 视为整个球面
+    if(half >= 179*Math.PI/180){
+      let u=[0,0,1]; if(Math.abs(ax[2])>0.9) u=[1,0,0];
+      let e1=[ax[1]*u[2]-ax[2]*u[1], ax[2]*u[0]-ax[0]*u[2], ax[0]*u[1]-ax[1]*u[0]];
+      const l1=Math.hypot(e1[0],e1[1],e1[2])||1; e1=e1.map(x=>x/l1);
+      const e2=[ax[1]*e1[2]-ax[2]*e1[1], ax[2]*e1[0]-ax[0]*e1[2], ax[0]*e1[1]-ax[1]*e1[0]];
+      const C=[[e1,e2],[ax,e1]];
+      for(const [a,b] of C){
+        const N=40, pts=[];
+        for(let i=0;i<=N;i++){ const th=i/N*Math.PI*2;
+          pts.push([apex[0]+(a[0]*Math.cos(th)+b[0]*Math.sin(th))*R,
+                    apex[1]+(a[1]*Math.cos(th)+b[1]*Math.sin(th))*R,
+                    apex[2]+(a[2]*Math.cos(th)+b[2]*Math.sin(th))*R]); }
+        for(let i=0;i<N;i++) this.line(pts[i],pts[i+1],[col[0],col[1],col[2],0.22]);
+      }
+      return;
+    }
+    // 球冠可视化：适用于任意半角（含 >90°），rim 在半径 R 的球面上
+    const cosH=Math.cos(half), sinH=Math.sin(half);
+    const end=[apex[0]+ax[0]*R*cosH, apex[1]+ax[1]*R*cosH, apex[2]+ax[2]*R*cosH];
+    const rad=Math.abs(R*sinH);
+    this.line(apex,[apex[0]+ax[0]*R,apex[1]+ax[1]*R,apex[2]+ax[2]*R],[col[0],col[1],col[2],0.9]);
+    let u=[0,0,1];
+    if(Math.abs(ax[2])>0.9) u=[1,0,0];
+    let e1=[ax[1]*u[2]-ax[2]*u[1], ax[2]*u[0]-ax[0]*u[2], ax[0]*u[1]-ax[1]*u[0]];
+    const l1=Math.hypot(e1[0],e1[1],e1[2])||1; e1=e1.map(x=>x/l1);
+    const e2=[ax[1]*e1[2]-ax[2]*e1[1], ax[2]*e1[0]-ax[0]*e1[2], ax[0]*e1[1]-ax[1]*e1[0]];
+    const N=48, pts=[];
+    for(let i=0;i<=N;i++){
+      const th=i/N*Math.PI*2;
+      pts.push([end[0]+(e1[0]*Math.cos(th)+e2[0]*Math.sin(th))*rad,
+                end[1]+(e1[1]*Math.cos(th)+e2[1]*Math.sin(th))*rad,
+                end[2]+(e1[2]*Math.cos(th)+e2[2]*Math.sin(th))*rad]);
+    }
+    for(let i=0;i<N;i++) this.line(pts[i],pts[i+1],[col[0],col[1],col[2],0.85]);
+    const spokes = half<=Math.PI/2 ? 8 : 12;
+    for(let i=0;i<spokes;i++) this.line(apex, pts[(i*Math.floor(N/spokes))%N], [col[0],col[1],col[2],0.30]);
+  }
+  project(pt){
+    const m=this.lastMVP; if(!m) return null;
+    const x=m[0]*pt[0]+m[4]*pt[1]+m[8]*pt[2]+m[12];
+    const y=m[1]*pt[0]+m[5]*pt[1]+m[9]*pt[2]+m[13];
+    const w=m[3]*pt[0]+m[7]*pt[1]+m[11]*pt[2]+m[15];
+    if(!(w>1e-6)) return null;
+    return [ (x/w*0.5+0.5)*this._cw, (-y/w*0.5+0.5)*this._ch, w ];
+  }
+  draw(){
+    const gl=this.gl;
+    this.resize();
+    gl.viewport(0,0,this.canvas.width,this.canvas.height);
+    gl.clearColor(0.043,0.063,0.086,1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    const o=this.orbit;
+    const ce=Math.cos(o.el);
+    const eye=[o.target[0]+o.dist*ce*Math.cos(o.az), o.target[1]+o.dist*ce*Math.sin(o.az), o.target[2]+o.dist*Math.sin(o.el)];
+    const view=lookAt(eye,o.target,[0,0,1]);
+    const proj=perspective(45*DEG, this.aspect, this.near, this.far);
+    const mvp=mat4Mul(proj,view,mat4());
+    this.lastMVP=mvp;
+    gl.useProgram(this.prog);
+    gl.uniformMatrix4fv(this.loc.mvp,false,mvp);
+    if(this._dirty) this._upload();
+    const m=this.mesh;
+    if(m.line.n){
+      gl.bindVertexArray(m.line.vao);
+      gl.uniform1f(this.loc.ps,1);
+      gl.uniform1i(this.loc.circle,0);
+      gl.drawArrays(gl.LINES,0,m.line.n);
+    }
+    if(m.point.n){
+      gl.bindVertexArray(m.point.vao);
+      gl.uniform1f(this.loc.ps,4.5*(window.devicePixelRatio||1));
+      gl.uniform1i(this.loc.circle,1);
+      gl.drawArrays(gl.POINTS,0,m.point.n);
+    }
+    // 半透明面最后画且不写深度：不会遮挡球体/辅助线
+    if(m.tri.n){
+      gl.depthMask(false);
+      gl.bindVertexArray(m.tri.vao);
+      gl.uniform1f(this.loc.ps,1);
+      gl.uniform1i(this.loc.circle,0);
+      gl.drawArrays(gl.TRIANGLES,0,m.tri.n);
+      gl.depthMask(true);
+    }
+    gl.bindVertexArray(null);
+  }
 }
-function prevProject(p, az, el, scale, cx, cy){
-  const ca = Math.cos(az), sa = Math.sin(az);
-  const x1 =  p[0]*ca + p[1]*sa;
-  const y1 = -p[0]*sa + p[1]*ca;
-  const ce = Math.cos(el), se = Math.sin(el);
-  const y2 =  y1*ce - p[2]*se;
-  const z2 =  y1*se + p[2]*ce;
-  return [cx + x1*scale, cy - y2*scale, z2];
+
+function polyFaceArea(pts, n){
+  let ax=0, ay=0, az=0;
+  for(let i=0;i<pts.length;i++){
+    const p=pts[i], q=pts[(i+1)%pts.length];
+    ax+=p[1]*q[2]-p[2]*q[1];
+    ay+=p[2]*q[0]-p[0]*q[2];
+    az+=p[0]*q[1]-p[1]*q[0];
+  }
+  return 0.5*Math.abs(ax*n[0]+ay*n[1]+az*n[2]);
 }
-function drawCrystalPreview(){
+function polyFromPlanes(planes, n){
+  const eps=1e-6;
+  const P=i=>[planes[i*4],planes[i*4+1],planes[i*4+2],planes[i*4+3]];
+  const verts=[];
+  const add=(p)=>{ for(const q of verts) if(Math.abs(q[0]-p[0])<1e-5 && Math.abs(q[1]-p[1])<1e-5 && Math.abs(q[2]-p[2])<1e-5) return; verts.push(p); };
+  for(let i=0;i<n;i++) for(let j=i+1;j<n;j++) for(let k=j+1;k<n;k++){
+    const A=P(i), B=P(j), C=P(k);
+    const det = A[0]*(B[1]*C[2]-B[2]*C[1]) - A[1]*(B[0]*C[2]-B[2]*C[0]) + A[2]*(B[0]*C[1]-B[1]*C[0]);
+    if(Math.abs(det)<1e-9) continue;
+    const x = (A[3]*(B[1]*C[2]-B[2]*C[1]) - A[1]*(B[3]*C[2]-B[2]*C[3]) + A[2]*(B[3]*C[1]-B[1]*C[3]))/det;
+    const y = (A[0]*(B[3]*C[2]-B[2]*C[3]) - A[3]*(B[0]*C[2]-B[2]*C[0]) + A[2]*(B[0]*C[3]-B[3]*C[0]))/det;
+    const z = (A[0]*(B[1]*C[3]-B[3]*C[1]) - A[1]*(B[0]*C[3]-B[3]*C[0]) + A[3]*(B[0]*C[1]-B[1]*C[0]))/det;
+    let inside=true;
+    for(let m=0;m<n;m++){
+      const Q=P(m);
+      if(Q[0]*x+Q[1]*y+Q[2]*z - Q[3] > 1e-4){ inside=false; break; }
+    }
+    if(inside) add([x,y,z]);
+  }
+  const faces=[];
+  for(let i=0;i<n;i++){
+    const A=P(i);
+    const on=[];
+    for(const v of verts) if(Math.abs(A[0]*v[0]+A[1]*v[1]+A[2]*v[2]-A[3])<1e-4) on.push(v);
+    if(on.length<3) continue;
+    const c=[0,0,0];
+    for(const v of on){ c[0]+=v[0]; c[1]+=v[1]; c[2]+=v[2]; }
+    c[0]/=on.length; c[1]/=on.length; c[2]/=on.length;
+    let u=[0,0,1];
+    if(Math.abs(A[2])>0.9) u=[1,0,0];
+    const e1=[A[1]*u[2]-A[2]*u[1], A[2]*u[0]-A[0]*u[2], A[0]*u[1]-A[1]*u[0]];
+    const L=Math.hypot(e1[0],e1[1],e1[2])||1; e1[0]/=L; e1[1]/=L; e1[2]/=L;
+    const e2=[A[1]*e1[2]-A[2]*e1[1], A[2]*e1[0]-A[0]*e1[2], A[0]*e1[1]-A[1]*e1[0]];
+    on.sort((p,q)=>{
+      const ap=Math.atan2((p[0]-c[0])*e2[0]+(p[1]-c[1])*e2[1]+(p[2]-c[2])*e2[2],
+                          (p[0]-c[0])*e1[0]+(p[1]-c[1])*e1[1]+(p[2]-c[2])*e1[2]);
+      const aq=Math.atan2((q[0]-c[0])*e2[0]+(q[1]-c[1])*e2[1]+(q[2]-c[2])*e2[2],
+                          (q[0]-c[0])*e1[0]+(q[1]-c[1])*e1[1]+(q[2]-c[2])*e1[2]);
+      return ap-aq;
+    });
+    faces.push({n:[A[0],A[1],A[2]], pts:on, c, idx:i});
+  }
+  return {verts, faces};
+}
+// 预览用的取向：高斯/固定天顶取均值角，均匀分布则按 0 摆放；roll 同理
+function previewOrientation(){
+  const c=curCrystal()||{};
+  const zen=((c.zenMode|0)===0 ? 0 : (c.zenMean||0))*DEG;
+  const roll=((c.rollMode|0)===1 ? (c.rollMean||0) : 0)*DEG;
+  return {zen, roll};
+}
+function rebuildPreviewGeometry(){
+  prev.begin();
+  const d=crystalAt(state.selCrystal)||crystalAt(0);
+  const {verts, faces}=polyFromPlanes(d.planes, d.faceCount);
+  // 与追迹一致的取向基（az=0）：R = Rz(-π)·Ry(-θ)·Rz(ψ)
+  const {zen, roll}=previewOrientation();
+  const ct=Math.cos(zen), st=Math.sin(zen), cr=Math.cos(roll), sr=Math.sin(roll);
+  const bx=[-ct*cr, -sr, st*cr], by=[ct*sr, -cr, -st*sr], azv=[st, 0, ct];
+  const rot=(p)=>[bx[0]*p[0]+by[0]*p[1]+azv[0]*p[2],
+                  bx[1]*p[0]+by[1]*p[1]+azv[1]*p[2],
+                  bx[2]*p[0]+by[2]*p[1]+azv[2]*p[2]];
+  // 参照系：水平面网格 + 竖直轴，方便看出天顶角/横滚
+  const G=1.05, gc=[0.30,0.40,0.52,0.30], vc=[0.36,0.50,0.64,0.55];
+  for(let i=-2;i<=2;i++){
+    const t=i*G*0.5;
+    prev.line([-G,t,0],[G,t,0],gc);
+    prev.line([t,-G,0],[t,G,0],gc);
+  }
+  prev.line([0,0,-G],[0,0,G],vc);
+  prev.point([0,0,0],[0.45,0.6,0.75,0.6]);
+  const col=[0.55,0.8,0.95,0.9];
+  const fc=[0.25,0.55,0.7,0.26];
+  const light=[0.45,-0.6,0.66];
+  for(const f of faces){
+    const dt=Math.max(0, f.n[0]*light[0]+f.n[1]*light[1]+f.n[2]*light[2]);
+    const k=0.55+0.45*dt;
+    const c=[0.25*k,0.52*k,0.72*k,0.30];
+    const p=f.pts.map(rot);
+    for(let i=1;i<p.length-1;i++) prev.tri(p[0],p[i],p[i+1],c);
+    for(let i=0;i<p.length;i++) prev.line(p[i],p[(i+1)%p.length],col);
+  }
+}
+let prev = null;
+function initPreview(){
+  if(prev) return;
   const cv = $('crystalPrev'); if(!cv) return;
-  const dpr = Math.min(devicePixelRatio || 1, 2);
-  const cw = cv.clientWidth || 280, ch = cv.clientHeight || 170;
-  if(cv.width !== (cw*dpr|0) || cv.height !== (ch*dpr|0)){ cv.width = cw*dpr|0; cv.height = ch*dpr|0; }
-  const ctx = cv.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, cw, ch);
-  const c = curCrystal(); if(!c) return;
-  const mesh = crystalMesh(c);
-  // 取向：绕 y 轴倾斜 zenMean（天顶角），滚转只影响绕 c 轴的转角，对轮廓影响小，这里不画
-  const zt = (c.zenMode === 0 ? 0 : (c.zenMean||0))*DEG;
-  const cz = Math.cos(zt), sz = Math.sin(zt);
-  const verts = mesh.vs.map(p=>[p[0]*cz + p[2]*sz, p[1], -p[0]*sz + p[2]*cz]);
-  const maxR = Math.max(0.35, ...verts.map(v=>Math.hypot(v[0], v[1], v[2])));
-  const scale = Math.min(cw, ch)*0.34/maxR;
-  const cx = cw*0.5, cy = ch*0.5;
-  // 地平/竖直参考
-  const axisLen = Math.max(1.25, maxR*1.15);
-  const zTopP = prevProject([0,0,axisLen], prevAz, prevEl, scale, cx, cy);
-  const zBotP = prevProject([0,0,-axisLen], prevAz, prevEl, scale, cx, cy);
-  ctx.strokeStyle = 'rgba(120,160,190,.35)'; ctx.setLineDash([3,4]); ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(zBotP[0], zBotP[1]); ctx.lineTo(zTopP[0], zTopP[1]); ctx.stroke();
-  ctx.setLineDash([]);
-  // 面：按深度排序（远→近），lambert 上色
-  const light = [0.42, -0.55, 0.72];
-  const ll = Math.hypot(...light); light[0]/=ll; light[1]/=ll; light[2]/=ll;
-  const proj = verts.map(p=>prevProject(p, prevAz, prevEl, scale, cx, cy));
-  const order = mesh.faces.map((f,i)=>({i, d: f.reduce((a,vi)=>a+proj[vi][2],0)/f.length}))
-                           .sort((a,b)=>a.d-b.d);
-  for(const {i} of order){
-    const f = mesh.faces[i];
-    const p0 = verts[f[0]], p1 = verts[f[1]], p2 = verts[f[2]];
-    const ux = p1[0]-p0[0], uy = p1[1]-p0[1], uz = p1[2]-p0[2];
-    const vx = p2[0]-p0[0], vy = p2[1]-p0[1], vz = p2[2]-p0[2];
-    let nx = uy*vz - uz*vy, ny = uz*vx - ux*vz, nz = ux*vy - uy*vx;
-    const nl = Math.hypot(nx,ny,nz)||1; nx/=nl; ny/=nl; nz/=nl;
-    const dt = Math.max(0, nx*light[0] + ny*light[1] + nz*light[2]);
-    const k = 0.42 + 0.58*dt;
-    ctx.beginPath();
-    ctx.moveTo(proj[f[0]][0], proj[f[0]][1]);
-    for(let j=1;j<f.length;j++) ctx.lineTo(proj[f[j]][0], proj[f[j]][1]);
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(' + (60*k|0) + ',' + (140*k|0) + ',' + (170*k|0) + ',0.55)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(150,220,235,.55)'; ctx.lineWidth = 1; ctx.stroke();
-  }
-  // c 轴
-  const cAxis = prevProject([0,0,axisLen*0.95], prevAz, prevEl, scale, cx, cy);
-  ctx.strokeStyle = 'rgba(79,209,197,.85)'; ctx.lineWidth = 1.4;
-  const oP = prevProject([0,0,0], prevAz, prevEl, scale, cx, cy);
-  ctx.beginPath(); ctx.moveTo(oP[0], oP[1]); ctx.lineTo(cAxis[0], cAxis[1]); ctx.stroke();
-  // 文案
-  const rings = crystalRings(c).length;
-  ctx.fillStyle = 'rgba(150,175,195,.9)'; ctx.font = '10px ui-monospace,monospace';
-  ctx.fillText((c.type===1?'锥面':'棱柱') + ' · ' + rings + ' 层 · 高/宽 ' + (+c.height).toFixed(2), 8, ch-8);
-  ctx.fillText('天顶 ' + (c.zenMode===0 ? '均匀' : (+(c.zenMean||0)).toFixed(0)+'°'), cw-70, ch-8);
+  try{
+    prev = new Scene3D(cv);
+    prev.orbit = { az: 28*Math.PI/180, el: 16*Math.PI/180, dist: 3.2*0.9, target: [0,0,0] };
+    prev.fit([0,0,0], 0.9);
+  }catch(e){ console.warn('预览初始化失败', e); prev = null; }
 }
-function bindPrevDrag(){
-  if(!prevCv) return;
-  prevCv.addEventListener('pointerdown', e=>{
-    prevDrag = { id:e.pointerId, x:e.clientX, y:e.clientY };
-    prevCv.classList.add('dragging');
-    try{ prevCv.setPointerCapture(e.pointerId); }catch(_){}
-    e.preventDefault();
-  });
-  prevCv.addEventListener('pointermove', e=>{
-    if(!prevDrag || e.pointerId !== prevDrag.id) return;
-    prevAz += (e.clientX - prevDrag.x)*0.012;
-    prevEl = Math.max(-1.2, Math.min(1.2, prevEl + (e.clientY - prevDrag.y)*0.012));
-    prevDrag.x = e.clientX; prevDrag.y = e.clientY;
-    drawCrystalPreview();
-  });
-  const end = ()=>{ prevDrag = null; prevCv.classList.remove('dragging'); };
-  prevCv.addEventListener('pointerup', end);
-  prevCv.addEventListener('pointercancel', end);
+// 立即重建并绘制
+function buildPreview(){
+  initPreview();
+  if(!prev) return;
+  rebuildPreviewGeometry();
+  prev.draw();
 }
-bindPrevDrag();
-window.addEventListener('resize', ()=>{ try{ drawCrystalPreview(); }catch(_){} });
+window.addEventListener('resize', ()=>{ if(prev) prev.draw(); });
 
 // ================= §4 状态与几何 · 多冰晶 =================
 function buildShapeFor(c){
@@ -1399,7 +1734,7 @@ function buildShapeFor(c){
   const zBot=-h2*0.5 - (h3>0 ? h3*A/tw : 0);
   const aTop=A - (zTop-h2*0.5)*tw;
   const aBot=A - ((-h2*0.5)-zBot)*tw;
-  const planes=new Float32Array(80), areas=new Float32Array(20);
+  let planes=new Float32Array(80), areas=new Float32Array(20);
   for(let k=0;k<6;k++){
     const t=k*60*DEG, ct=Math.cos(t), st=Math.sin(t);
     planes[k*4+0]=ct; planes[k*4+1]=st; planes[k*4+2]=0; planes[k*4+3]=A;
@@ -1430,7 +1765,31 @@ function buildShapeFor(c){
     areas[18]=capT; areas[19]=capB;
     S=6*(latArea+upArea+loArea)+capT+capB;
   }
-  return {planes, areas, faceCount, A, h2, zTop, zBot, aTop, aBot, S, isPyr:pyr?1:0};
+  // 手动面距离：改完从平面重新求各面面积与总表面积（与 divergent_halo 同一做法）
+  let faceDApplied = false;
+  if(Array.isArray(c.faceD) && c.faceD.length === faceCount){
+    const pl = new Float32Array(planes);
+    let ok = true;
+    for(let i=0;i<faceCount;i++){
+      const v = +c.faceD[i];
+      if(!(isFinite(v) && v > 1e-3)){ ok = false; break; }
+      pl[i*4+3] = v;
+    }
+    if(ok){
+      const poly = polyFromPlanes(pl, faceCount);
+      if(poly.faces.length === faceCount){
+        const ar = new Float32Array(faceCount);
+        let sum = 0, all = true;
+        for(const f of poly.faces){
+          const ar2 = polyFaceArea(f.pts, f.n);
+          if(!(ar2 > 1e-7)){ all = false; break; }
+          ar[f.idx] = ar2; sum += ar2;
+        }
+        if(all && sum > 1e-6){ planes = pl; areas = ar; S = sum; faceDApplied = true; }
+      }
+    }
+  }
+  return {planes, areas, faceCount, A, h2, zTop, zBot, aTop, aBot, S, isPyr:pyr?1:0, faceDApplied};
 }
 
 let crystalSets=[];
@@ -1453,7 +1812,7 @@ function buildCrystal(){
     state.zenMode=c.zenMode; state.zen=c.zenMean; state.std=c.zenStd;
   }
   buildShape();
-  try{ drawCrystalPreview(); }catch(e){}
+  try{ buildPreview(); }catch(e){}
 }
 function crystalAt(i){ return crystalSets[i] || buildShapeFor(state.crystals[i]); }
 
@@ -1532,19 +1891,59 @@ function renderCrystalEditor(){
   });
   preRow.append(pl,ps); box.append(preRow);
 
+  const shapeChanged = ()=>{ c.faceD=null; buildCrystal(); renderCrystalEditor(); };   // 改形状即放弃手动面距
   const cShape=card(box,'形状');
   const tr=document.createElement('div'); tr.className='row';
   const tl=document.createElement('label'); tl.textContent='类型';
   const ts=document.createElement('select');
   ts.innerHTML='<option value="0">六角棱柱</option><option value="1">锥面（pyramid）</option>';
   ts.value=String(c.type);
-  ts.addEventListener('change', ()=>{ c.type=parseInt(ts.value); buildCrystal(); renderCrystalEditor(); });
+  ts.addEventListener('change', ()=>{ c.type=parseInt(ts.value); shapeChanged(); });
   tr.append(tl,ts); cShape.append(tr);
-  crySlider(cShape,'高/宽比','height',0.1,4,0.05,c,()=>buildCrystal(), v=>v.toFixed(2));
+  crySlider(cShape,'高/宽比','height',0.1,4,0.05,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(2));
   if(c.type===1){
-    crySlider(cShape,'上锥高比例','upper',0,1,0.01,c,()=>buildCrystal(), v=>v.toFixed(2));
-    crySlider(cShape,'下锥高比例','lower',0,1,0.01,c,()=>buildCrystal(), v=>v.toFixed(2));
-    crySlider(cShape,'锥面楔角','wedge',10,60,0.5,c,()=>buildCrystal(), v=>v.toFixed(1)+'°');
+    crySlider(cShape,'上锥高比例','upper',0,1,0.01,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(2));
+    crySlider(cShape,'下锥高比例','lower',0,1,0.01,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(2));
+    crySlider(cShape,'锥面楔角','wedge',10,60,0.5,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(1)+'°');
+  }
+  // 每个面到晶体中心的距离（Lumice 的 face distance）：改完从平面重新求面积与总表面积
+  {
+    const cF=card(box,'面距离（到晶体中心）');
+    const d=crystalAt(state.selCrystal)||crystalAt(0);
+    const n=d.faceCount;
+    const grid=document.createElement('div'); grid.className='grid3';
+    const faceName=(i)=>{
+      if(i<6) return '侧'+(i+1);
+      if(!d.isPyr) return i===6?'顶面':'底面';
+      if(i<12) return '上锥'+(i-5);
+      if(i<18) return '下锥'+(i-11);
+      return i===18?'顶面':'底面';
+    };
+    for(let i=0;i<n;i++){
+      const wrap=document.createElement('div');
+      const lb=document.createElement('div'); lb.className='mono2'; lb.textContent=faceName(i);
+      const inp=document.createElement('input'); inp.type='number'; inp.step='0.01';
+      inp.value=d.planes[i*4+3].toFixed(3); inp.style.width='100%';
+      inp.addEventListener('change', ()=>{
+        const cur=Array.from({length:n},(_,k)=>d.planes[k*4+3]);
+        cur[i]=parseFloat(inp.value)||0;
+        c.faceD=cur;
+        buildCrystal();
+        if(!(crystalAt(state.selCrystal)||{}).faceDApplied){ c.faceD=null; buildCrystal(); }
+        renderCrystalEditor();
+      });
+      wrap.append(lb,inp); grid.append(wrap);
+    }
+    cF.append(grid);
+    const note=document.createElement('div'); note.className='hint';
+    note.textContent='各面到晶体中心的距离（与晶体同单位）；改动会重算面面积与总表面积，非凸/退化的组合会被忽略。';
+    cF.append(note);
+    if(c.faceD){
+      const rst=document.createElement('button'); rst.textContent='恢复为该形状的默认面距';
+      rst.style.width='100%'; rst.style.marginTop='4px';
+      rst.addEventListener('click', ()=>{ c.faceD=null; buildCrystal(); renderCrystalEditor(); });
+      cF.append(rst);
+    }
   }
   const cOri=card(box,'取向');
   const zr=document.createElement('div'); zr.className='row';
