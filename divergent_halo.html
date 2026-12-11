@@ -165,6 +165,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
         <option value="town">小镇</option>
         <option value="lumice">Lumice 发散光</option>
         <option value="city">陆家嘴-外滩</option>
+        <option value="xiwu">西乌旗-20261211</option>
       </select>
     </div>
     <div class="btns" style="margin:6px 0 2px">
@@ -1194,6 +1195,70 @@ const CITY = {
 };
 // ===== CITY-DATA:END =====
 
+// ===== XIWU-DATA:BEGIN（由 tools/pack-xiwu.mjs 从导出的场景 JSON 生成，勿手改）=====
+// 西乌旗 2026-12-11 的实拍对照场景：广场 5 盏灯（半角 180° 面光源，4 点采样）+ 柱状/片状/随机
+// 三种冰晶取向。导出文件里只有 sources/crystals/layer/cam/render，没有 ground 与 bounces，
+// 所以这里沿用「小镇」那套小场景约定：地面表关闭、内反射 3 次。
+const XIWU = {
+  sources: [
+   { name:"灯 G · 广场蓝白", x:120, y:310, z:30.62401, half:180, tilt:0, az:0,
+     intensity:27.4, radius:0.1, points:4, ext:0, on:true,
+     spec:[1,0.908198,0.816988,0.661485,0.475485,0.388429,0.413305,0.439568,0.403363] },
+   { name:"灯 H · 广场蓝白", x:153, y:277, z:27.366332, half:180, tilt:0, az:0,
+     intensity:29.7, radius:0.1, points:4, ext:0, on:true,
+     spec:[1,0.903964,0.8096,0.630313,0.413812,0.330638,0.385552,0.434664,0.403119] },
+   { name:"灯 I · 广场白", x:130, y:300, z:27.620531, half:180, tilt:0, az:0,
+     intensity:15, radius:0.1, points:4, ext:0, on:true,
+     spec:[0.925391,0.990646,1,0.903196,0.700517,0.526006,0.586504,0.71787,0.698454] },
+   { name:"灯 J · 广场白", x:142, y:287, z:27.442384, half:180, tilt:0, az:0,
+     intensity:15.4, radius:0.1, points:4, ext:0, on:true,
+     spec:[0.923108,0.996897,1,0.913154,0.751133,0.613643,0.646271,0.726925,0.697027] },
+   { name:"灯 I · 广场白", x:311, y:356, z:27.620531, half:180, tilt:0, az:0,
+     intensity:3.019951720402016, radius:0.1, points:1, ext:0, on:true,
+     spec:[0.940495,0.989878,1,0.98101,0.94217,0.890997,0.833164,0.772726,0.712449] },
+  ],
+  crystals: [
+   { name:"柱状 column", weight:0, label:"柱状 column", short:"柱状",
+     type:0, height:1.2, upper:0.3, lower:0.3, wedge:28,
+     zenMode:2, zenMean:90, zenStd:1.5, rollMode:0, rollMean:0, rollStd:0,
+     preset:undefined, faceD:null },
+   { name:"片状 plate", weight:0.5, label:"片状 plate", short:"片状",
+     type:0, height:0.23, upper:0.3, lower:0.3, wedge:28,
+     zenMode:3, zenMean:0, zenStd:1.489, rollMode:0, rollMean:0, rollStd:0,
+     preset:undefined, faceD:null },
+   { name:"随机", weight:0.2, label:"随机取向", short:"随机",
+     type:0, height:1.05, upper:0.3, lower:0.3, wedge:28,
+     zenMode:0, zenMean:0, zenStd:0, rollMode:0, rollMean:0, rollStd:0,
+     preset:undefined, faceD:null },
+  ],
+  layer: { x0: -500, x1: 500, y0: -500, y1: 500, z0: 0, z1: 800, ext: 0.0011 },
+  cam: { alt: 34.899986, az: 49.400009, fov: 109, lens: 1, res: 1024, x: -320, y: -310, z: 0 },
+  render: { rays: 3630780548, seed: 12345, mode: 'gpu' },
+  sel: 3,
+  selCrystal: 1,
+};
+function sceneXiwu(){
+  const D = XIWU;
+  return {
+    sources: D.sources.map((s, i) => ({
+      id: i + 1, name: s.name, x: s.x, y: s.y, z: s.z, half: s.half, tilt: s.tilt, az: s.az,
+      spec: s.spec.slice(), intensity: Math.max(1e-4, s.intensity || 1),
+      radius: s.radius, points: s.points, ext: s.ext, on: s.on,
+    })),
+    sel: D.sel,
+    crystals: D.crystals.map(c => Object.assign({}, c)),
+    selCrystal: D.selCrystal,
+    layer: Object.assign({}, D.layer),
+    // 导出文件不含地面设置：按小场景约定关闭（需要时在「地面」里打开）
+    ground: { on: false, alb: 0.9, x0: -500, x1: 500, y0: -500, y1: 500,
+              prob: 0.15, depth: 4, show3d: true, relErr: false, cap: 4096 },
+    bounces: 3,
+    cam: Object.assign({}, D.cam),
+    render: Object.assign({ rays: 2e9, seed: 12345, mode: 'gpu', mwin: 0, frameRays: 131072 }, D.render),
+  };
+}
+// ===== XIWU-DATA:END =====
+
 // ================= §2 状态 =================
 // 与 Lumice 对齐：zenith 是 c 轴与竖直方向的夹角（plate=0°、column=90°）；
 // column/plate 的 roll 均匀，parry/lowitz 额外叠加 roll 的高斯（“锁定滚转”）。
@@ -1403,7 +1468,8 @@ function sceneCity(){
 }
 
 const SCENES = { town:{label:'小镇', build:sceneTown}, lumice:{label:'Lumice 发散光', build:sceneLumice},
-                 city:{label:'陆家嘴-外滩', build:sceneCity} };
+                 city:{label:'陆家嘴-外滩', build:sceneCity},
+                 xiwu:{label:'西乌旗-20261211', build:sceneXiwu} };
 let sceneKey = 'town';
 
 const state = sceneTown();
