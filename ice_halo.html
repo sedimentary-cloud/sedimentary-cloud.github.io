@@ -1160,7 +1160,7 @@ const state = {
   selCrystal: 0,
   type: 0, h1: 0.3, h3: 0.3, wedge: 28, prob: 0, layers: 2, k: 4, wmin: 1e-4,
   lens: 0, fov: 120, camAlt: 20, camAz: 0, exp: 0, batchLog2: 18, temp: 6500,
-  running: false, samples: 0, seed: (Math.random()*1e9)|0, scaleTotal: 0, autoExp: true, autoEV: 16, ground: true,
+  running: false, samples: 0, seed: (Math.random()*1e9)|0, scaleTotal: 0, autoExp: true, autoEV: 18, ground: true,   // 初始值≈标定值，启动时不必从 16 爬上来
 };
 const A = Math.sqrt(3)/4; // 面距（与 C++ 的 face_distance=1 同单位）
 const TAN30 = Math.tan(30*DEG);
@@ -1778,16 +1778,23 @@ function autoExpose(){
   for(let i=0;i<RW*RH;i+=2){
     const o=i*4; sum += (px[o]+px[o+1]+px[o+2])*sc; cnt++;
   }
-  const ev = Math.max(-12, Math.min(40, evFromMean(sum/Math.max(cnt,1), W)));
-  // 轻度时间平滑：稀疏阶段（刚清零）均值噪声大，直接套用会闪
-  state.autoEV = state.autoEV + (ev - state.autoEV)*0.35;
+  const mean = sum/Math.max(cnt,1);
+  // 空缓冲（刚清零/刚改分辨率）时均值≈0，EV 会被算到上限：此时不更新
+  if(mean > 0){
+    const ev = Math.max(-12, Math.min(40, evFromMean(mean, W)));
+    // 轻度时间平滑 + 单次最多变 1 EV：稀疏阶段的均值噪声不该让画面闪
+    const d = Math.max(-1, Math.min(1, ev - state.autoEV));
+    state.autoEV = state.autoEV + d*0.35;
+  }
 }
 function applyResolution(size){
   size = Math.max(256, Math.min(2048, size|0));
   if(size === W && size === H) return;
   W = size; H = size;
   canvas.width = W; canvas.height = H;
-  state.samples = 0; state.autoEV = 16; perf.t0 = 0;
+  // 曝光锚点与分辨率无关（均值已按 (res/512)² 归一），所以改分辨率时不要重置 EV：
+  // 重置会让 EMA 从头爬回来，表现为画面先暗一下再变亮
+  state.samples = 0; perf.t0 = 0;
   if(GL_OK){ initAccum(); clearAccum(); renderToneOnly(); }
   if(cpuMode){ cpuCanvas.width = W; cpuCanvas.height = H; cpuRestart(); }
 }
@@ -1996,7 +2003,7 @@ if(GL_OK && new URLSearchParams(location.search).get('probe') === '1'){
 
 // ================= §7 CPU 回退（多 Worker 分条带） =================
 let cpuMode = false, cpuSig = '';
-const cpuState = { acc: null, W: 0, H: 0, workers: [], ev: 16, lastEv: 0, lastTone: 0, rateT: 0, rateRays: 0, rateT0: 0 };
+const cpuState = { acc: null, W: 0, H: 0, workers: [], ev: 18, lastEv: 0, lastTone: 0, rateT: 0, rateRays: 0, rateT0: 0 };
 let _cpuLut = null;
 function cpuGammaLUT(){
   if(!_cpuLut){ _cpuLut = new Uint8ClampedArray(1024); for(let i=0;i<1024;i++) _cpuLut[i] = 255*Math.pow(i/1023, 1/2.2); }
@@ -2041,8 +2048,13 @@ function cpuTone(){
       const i = ((y0+y)*W + (x0+x))*3;
       sum += acc[i]+acc[i+1]+acc[i+2]; cnt++;
     }
-    const ev = Math.max(-12, Math.min(40, evFromMean(sum/Math.max(cnt,1), W)));
-    cpuState.ev = cpuState.ev + (ev - cpuState.ev)*0.5;
+    const mean = sum/Math.max(cnt,1);
+    // 空缓冲/极少样本时均值≈0，EV 会被算到上限：此时不更新
+    if(mean > 0){
+      const ev = Math.max(-12, Math.min(40, evFromMean(mean, W)));
+      const d = Math.max(-1, Math.min(1, ev - cpuState.ev));   // 单次最多变 1 EV，避免跳变
+      cpuState.ev = cpuState.ev + d*0.5;
+    }
   }
   const scale = Math.pow(2, cpuState.ev + state.exp);
   const LUT = cpuGammaLUT();
@@ -2102,7 +2114,7 @@ function cpuRestart(){
   cpuState.workers = [];
   cpuState.W = cpuCanvas.width; cpuState.H = cpuCanvas.height;
   cpuState.acc = new Float32Array(cpuState.W * cpuState.H * 3);
-  cpuState.ev = 16; cpuState.lastEv = 0; cpuState.lastTone = 0; cpuState.rate = 0; cpuState.perf = null;
+  cpuState.lastEv = 0; cpuState.lastTone = 0; cpuState.rate = 0; cpuState.perf = null;   // ev 保留：锚点与分辨率无关
   const n = Math.min(8, Math.max(1, (navigator.hardwareConcurrency || 4) - 1));
   for(let i=0;i<n;i++) cpuSpawn(i, n);
   cpuTone();
