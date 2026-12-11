@@ -1283,7 +1283,7 @@ function citySources(){
     out.push(o);
   };
   // 1) 路网路灯（合并后的灯组，一律朝下的圆锥；只进地面照度表，不参与直射）
-  for(const L of decodeCityLamps()) push('路灯', L.x, L.y, L.z, 70, 0, 0, L.temp, L.i, null, {groundOnly:true});
+  for(const L of decodeCityLamps()) push('路灯', L.x, L.y, L.z, 70, 0, 0, L.temp, L.i);   // 不参与直射由光锥几何自动判定
   // 2) 城市上射（5km 地面之外的地面反射近似）
   for(const U of CITY.up) push('城市上射', U[0], U[1], U[2], 90, 180, 0, U[3], U[4]);
   // 3) 地标：只保留陆家嘴三件套的天空射灯（半角 30°、白色 6500K）；强度 600 = 原 3000 的 1/5
@@ -2896,6 +2896,7 @@ function spectrumCum(temp){
 
 // 渲染配置：CPU Worker 与 GPU 管线共用同一份（两边必须看到完全相同的输入）
 let srcPrunedCount=0, srcTotalCount=0;   // 上次配置：被剔除的盲灯数 / 灯总数
+let lastNDirect=0;                        // 本次配置：真正参与直射的光源数（地面表按它归一）
 function workerConfig(){
   const ex=+state.cam.x||0, ey=+state.cam.y||0, ez=+state.cam.z||0;
   // 冰晶层盒子先算出来：光源筛选要用它
@@ -2904,6 +2905,7 @@ function workerConfig(){
   const _pruned=pruneBlindSources(configSources(ex,ey,ez), bmin, bmax);
   for(const _s of _pruned.list){ const cap=capForSource(_s, bmin, bmax); _s.capAx=cap.ax; _s.capCos=cap.cc; _s.capScale=cap.scale; }
   srcPrunedCount=_pruned.pruned; srcTotalCount=_pruned.list.length+_pruned.pruned;
+  lastNDirect=Math.max(1,_pruned.list.length);
   return {
     W:state.cam.res, H:state.cam.res,
     crystals: configCrystals(),
@@ -3049,9 +3051,9 @@ function pruneBlindSources(list, bmin, bmax){
 }
 
 function configSources(ex,ey,ez){
-  // groundOnly 的光源（截光型路灯：只向下照）对冰晶的直射贡献恒为 0（光锥挡住了向上的方向），
-  // 它们只参与地面照度表。若不剔除，每条光线预算里近一半会被浪费在「必然被锥体挡掉」的样本上。
-  const sources=state.sources.filter(s=>s.on!==false && !s.groundOnly).map(s=>({
+  // 截光型路灯（只向下照）对冰晶的直射贡献恒为 0，但这里不再用硬编码标记排除它们：
+  // workerConfig 里的 pruneBlindSources 会用光锥几何把它们自动剔除（光锥与冰晶层盒子无交集）。
+  const sources=state.sources.filter(s=>s.on!==false).map(s=>({
     name:s.name,
     lamp_d:Math.hypot(s.x-ex,s.y-ey), lamp_h:(s.z===undefined?15:s.z)-ez,
     az:Math.atan2(s.y-ey,s.x-ex),
@@ -4472,8 +4474,8 @@ function groundContext(g){
   }
   ctx.powEmit=powEmit; ctx.powDown=powDown;
   // 地面采样的归一化基准必须等于「直射光源单元数」（渲染循环按它分批），
-  // 否则地面与直射的相对权重会随 groundOnly 光源的增减而漂移。
-  ctx.nDirect=Math.max(1,ctx.srcList.filter(s=>!s.groundOnly).length);
+  // 否则地面与直射的相对权重会随参与直射的光源数漂移。
+  ctx.nDirect=Math.max(1, lastNDirect || ctx.srcList.length);
   ctx.Ev=groundIrradiance(ctx);
   ctx.rims=groundRims(ctx.srcList);
   // 误差归一化基准：按全场均值时用 16×16 网格估一次
