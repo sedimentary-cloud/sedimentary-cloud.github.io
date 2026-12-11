@@ -2142,10 +2142,10 @@ let lastT = 0, fps = 0, rafId = 0, frameCount = 0;
 // 均值对光线数严格线性，所以 EV 与预算无关；旧的 99.5 分位会随稀疏程度漂移
 // （同一个场景不同预算能差好几档，表现为「渲染越久越暗」）。
 const EXP_TARGET = 0.85, EV_ANCHOR = 3.32;  // 标定到旧观感（默认场景 EV≈18.2）
-// 每像素累加值 ∝ 1/res²，所以先把均值归一到 512 参考分辨率，EV 才与分辨率无关
-function evFromMean(meanPerRay, res){
-  const m = meanPerRay * Math.pow((res||512)/512, 2);
-  return Math.log2(EXP_TARGET/Math.max(m*EV_ANCHOR, 1e-30));
+// 每像素累加值 ∝ 1/res²（同一批光线摊到更多像素上），所以 EV 必须随 res² 反向补偿，
+// 否则大分辨率画面会按 res² 变暗。这里直接用逐像素均值，不做归一。
+function evFromMean(meanPerRay){
+  return Math.log2(EXP_TARGET/Math.max(meanPerRay*EV_ANCHOR, 1e-30));
 }
 function autoExpose(){
   if(!state.samples) return;
@@ -2163,7 +2163,7 @@ function autoExpose(){
   const mean = sum/Math.max(cnt,1);
   // 空缓冲（刚清零/刚改分辨率）时均值≈0，EV 会被算到上限：此时不更新
   if(mean > 0){
-    const ev = Math.max(-12, Math.min(40, evFromMean(mean, W)));
+    const ev = Math.max(-12, Math.min(40, evFromMean(mean)));
     // 轻度时间平滑 + 单次最多变 1 EV：稀疏阶段的均值噪声不该让画面闪
     const d = Math.max(-1, Math.min(1, ev - state.autoEV));
     state.autoEV = state.autoEV + d*0.35;
@@ -2172,9 +2172,14 @@ function autoExpose(){
 function applyResolution(size){
   size = Math.max(256, Math.min(2048, size|0));
   if(size === W && size === H) return;
+  // 每像素累加值 ∝ 1/res²，所以换分辨率时先按 res² 把 EV 平移到位，
+  // 画面亮度在切换瞬间就保持不变，不用等自动曝光慢慢收敛
+  const _evShift = 2*Math.log2(size/Math.max(W,1));
+  state.autoEV += _evShift;
+  if(typeof cpuState !== 'undefined') cpuState.ev += _evShift;
   W = size; H = size;
   canvas.width = W; canvas.height = H;
-  // 曝光锚点与分辨率无关（均值已按 (res/512)² 归一），所以改分辨率时不要重置 EV：
+  // 曝光锚点由「每光线逐像素均值」决定，改分辨率时 EV 会按 res² 自动补偿，所以不要重置 EV：
   // 重置会让 EMA 从头爬回来，表现为画面先暗一下再变亮
   state.samples = 0; perf.t0 = 0;
   if(GL_OK){ initAccum(); clearAccum(); renderToneOnly(); }
@@ -2431,7 +2436,7 @@ function cpuTone(){
     const mean = sum/Math.max(cnt,1);
     // 空缓冲/极少样本时均值≈0，EV 会被算到上限：此时不更新
     if(mean > 0){
-      const ev = Math.max(-12, Math.min(40, evFromMean(mean, W)));
+      const ev = Math.max(-12, Math.min(40, evFromMean(mean)));
       const d = Math.max(-1, Math.min(1, ev - cpuState.ev));   // 单次最多变 1 EV，避免跳变
       cpuState.ev = cpuState.ev + d*0.5;
     }
@@ -2494,7 +2499,7 @@ function cpuRestart(){
   cpuState.workers = [];
   cpuState.W = cpuCanvas.width; cpuState.H = cpuCanvas.height;
   cpuState.acc = new Float32Array(cpuState.W * cpuState.H * 3);
-  cpuState.lastEv = 0; cpuState.lastTone = 0; cpuState.rate = 0; cpuState.perf = null;   // ev 保留：锚点与分辨率无关
+  cpuState.lastEv = 0; cpuState.lastTone = 0; cpuState.rate = 0; cpuState.perf = null;   // ev 保留：锚点会按分辨率自动补偿
   const n = Math.min(8, Math.max(1, (navigator.hardwareConcurrency || 4) - 1));
   for(let i=0;i<n;i++) cpuSpawn(i, n);
   cpuTone();
