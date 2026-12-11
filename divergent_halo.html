@@ -3220,7 +3220,25 @@ const mapPanel = (()=>{
   const toSY=y=>H/2-(y-V.cy)*V.scale;
   const toWX=sx=>(sx-W/2)/V.scale+V.cx;
   const toWY=sy=>-(sy-H/2)/V.scale+V.cy;
-  const catOf=s=>(s.name==='路灯'?'lamp':(s.name==='城市上射'?'up':'lm'));
+  // 分类按光锥几何判定（不再依赖名字）：
+  //   全球面 或 轴朝下(≥0.8) → lamp（地面照明，小点）
+  //   轴朝上(≥0.8) 且 半角≥80° → up（向上半球的「城市上射」，最暗）
+  //   其余 → lm（有方向的射灯，大点 + 名字）
+  const catOf=s=>{
+    const tilt=(s.tilt||0)*Math.PI/180;
+    const az=-Math.cos(tilt);                       // 光锥轴的 z 分量（-1 朝下，+1 朝上）
+    const half=(s.half===undefined?180:s.half);
+    if(half>=170) return 'lamp';
+    if(az<=-0.8) return 'lamp';
+    if(az>=0.8 && half>=80) return 'up';
+    return 'lm';
+  };
+  // 颜色：有 tint 用 tint，否则按色温插值（2000K 橙 → 8000K 近白）
+  const colOf=s=>{
+    if(s.tint && (s.tint[0]!==1||s.tint[1]!==1||s.tint[2]!==1)) return s.tint;
+    const t=Math.max(0,Math.min(1,((s.temp||3000)-2000)/6000));
+    return [1, 0.62+t*0.33, 0.30+t*0.62];
+  };
 
   function resize(){
     const r=cv.getBoundingClientRect();
@@ -3240,16 +3258,14 @@ const mapPanel = (()=>{
       if(px<0||py<0||px>SPR||py>SPR) continue;
       const cat=catOf(s);
       if(cat==='lamp'){
-        const t=Math.max(0,Math.min(1,((s.temp||3000)-2200)/3000));
-        sg.fillStyle='rgba(255,'+Math.round(150+t*80)+','+Math.round(40+t*150)+',0.75)';
+        const c=colOf(s);
+        sg.fillStyle='rgba('+Math.round(255*c[0])+','+Math.round(255*c[1])+','+Math.round(255*c[2])+',0.75)';
         sg.fillRect(px-1.5,py-1.5,3,3);
       } else if(cat==='up'){
         sg.fillStyle='rgba(120,130,200,0.30)';
         sg.fillRect(px-1,py-1,2,2);
       } else {
-        let c=[1,1,1];
-        if(s.tint && (s.tint[0]!==1||s.tint[1]!==1||s.tint[2]!==1)) c=s.tint;
-        else { const t=Math.max(0,Math.min(1,((s.temp||6500)-2000)/8000)); c=[1,0.75+t*0.25,0.45+t*0.55]; }
+        const c=colOf(s);
         sg.fillStyle='rgb('+Math.round(255*c[0])+','+Math.round(255*c[1])+','+Math.round(255*c[2])+')';
         sg.beginPath(); sg.arc(px,py,4.5,0,6.2832); sg.fill();
         sg.strokeStyle='rgba(0,0,0,.55)'; sg.lineWidth=1; sg.stroke();
