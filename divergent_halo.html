@@ -2561,7 +2561,7 @@ function renderGroundEditor(){
   numberField(box,'地面 Y 最大（m）', ()=>(g.y1??500), v=>{ g.y1=v; }, 50);
   slider(box,'光线占比','prob',0.02,0.99,0.01,g,()=>{}, v=>Math.round(100*v)+'%');
   // 均匀网格没有层数概念；误差归一（relErr）只服务旧的四叉树，均已失效
-  slider(box,'采样块数','cap',512,16384,512,g,()=>{}, v=>Math.round(+v)+' 块');
+  slider(box,'采样块数','cap',512,65536,512,g,()=>{}, v=>Math.round(+v)+' 块');
   checkRow(box, '在 3D 视图显示格点', !!g.show3d, v=>{ g.show3d=v; invalidateScene(); });
   const info=document.createElement('div'); info.className='hint';
   let lmaxEl=null;
@@ -3343,7 +3343,7 @@ const mapPanel = (()=>{
   let drag=null, hover=-1, mapActive=false, sprGen=-1, drawTick=0;
   let lastClick={t:0,x:0,y:0};
   const V={cx:0, cy:-200, scale:0.07};           // 像素/米
-  const undoStack=[], redoStack=[];
+  // （undo/redo 已统一到全局事务层，这里不再维护私有栈）
 
   const toSX=x=>W/2+(x-V.cx)*V.scale;
   const toSY=y=>H/2-(y-V.cy)*V.scale;
@@ -3457,19 +3457,9 @@ const mapPanel = (()=>{
   function tick(){ if(!active){ raf=0; return; } if(needDraw){ needDraw=false; draw(); } raf=requestAnimationFrame(tick); }
   function invalidate(){ sprDirty=true; needDraw=true; }
   function afterEdit(){ invalidate(); renderSourceList(); renderSourceEditor(); buildScene(); }
-  function pushAction(a){ undoStack.push(a); if(undoStack.length>80) undoStack.shift(); redoStack.length=0; }
-  function doUndo(){
-    const a=undoStack.pop(); if(!a) return;
-    a.undo(); redoStack.push(a);
-    if(state.sel>=state.sources.length) state.sel=state.sources.length-1;
-    afterEdit();
-  }
-  function doRedo(){
-    const a=redoStack.pop(); if(!a) return;
-    a.redo(); undoStack.push(a);
-    if(state.sel>=state.sources.length) state.sel=state.sources.length-1;
-    afterEdit();
-  }
+  function pushAction(a){ /* no-op：全局事务层已经记录这次编辑 */ }
+  function doUndo(){ /* 由全局 doUndo 接管 */ }
+  function doRedo(){ /* 由全局 doRedo 接管 */ }
   function pick(mx,my){
     let best=-1, bestD=1e9;
     for(let i=0;i<state.sources.length;i++){
@@ -3641,7 +3631,7 @@ const mapPanel = (()=>{
   });
   window.__mapInv=invalidate;
   window.__mapRefit=()=>{ sprDirty=true; fit(); needDraw=true; };
-  window.__mapClearUndo=()=>{ undoStack.length=0; redoStack.length=0; };
+  window.__mapClearUndo=()=>{};
   return { activate(){ active=true; mapActive=true; resize(); fit(); needDraw=true; if(!raf) raf=requestAnimationFrame(tick); },
     deactivate(){ active=false; mapActive=false; },
     invalidate, fit, pick, createAt, delAt, doUndo, doRedo,
@@ -3782,6 +3772,9 @@ uniform float uIntensity;
 uniform vec3 uTint;
 // 雪面漫散反射（GPU）：CDF 纹理逐格二分 + 每格面积均匀取点
 uniform float uGndOn, uGndProb, uGndI, uGndNC, uGndEx, uGndEy, uGndEz;
+uniform int uGndW;                       // 地面表纹理宽度（2D 打包，NR 可到 65536+）
+// 第 i 个采样块的第 r 行（rows = 每块占的行数）
+ivec2 gndAt(int i, int rows, int r){ return ivec2(i % uGndW, (i / uGndW) * rows + r); }
 uniform sampler2D uGndTex;      // 每叶两行：row0=(cdf, cx, cy, hx)，row1=(hy,0,0,0)
 uniform sampler2D uGndSpec;     // 每叶 9 个光谱累计权重，存成 3 个 RGBA 纹素（N×3）
 layout(location=0) in vec4 aExit;
@@ -3844,13 +3837,13 @@ void main(){
       int nc=int(uGndNC);
       float uc=float(hash32(hg ^ 0x85ebca6bu)>>8)*(1.0/16777216.0);
       int lo=0, hi=nc;
-      for(int it=0;it<14;it++){
+      for(int it=0;it<18;it++){
         int mid=(lo+hi)>>1;
-        if(texelFetch(uGndTex, ivec2(mid,0), 0).x <= uc) lo=mid+1; else hi=mid;
+        if(texelFetch(uGndTex, gndAt(mid,2,0), 0).x <= uc) lo=mid+1; else hi=mid;
       }
       int c=min(lo, nc-1);
-      vec4 lf=texelFetch(uGndTex, ivec2(c,0), 0);
-      float hly=texelFetch(uGndTex, ivec2(c,1), 0).x;
+      vec4 lf=texelFetch(uGndTex, gndAt(c,2,0), 0);
+      float hly=texelFetch(uGndTex, gndAt(c,2,1), 0).x;
       uint h2=hash32(hg ^ 0x9e3779b9u), h3=hash32(h2);
       float u1=float(h2>>8)*(1.0/16777216.0), u2=float(h3>>8)*(1.0/16777216.0);
       float gx=lf.y+(u1*2.0-1.0)*lf.w, gy=lf.z+(u2*2.0-1.0)*hly;
@@ -3864,9 +3857,9 @@ void main(){
       cosw=s.z;
       vIsG=1.0; isGnd=true;
       // 地面格点的光谱 = 全部灯在该格照度的加权混合（预计算），与当前正在渲染的灯无关
-      vec4 q0=texelFetch(uGndSpec, ivec2(c,0), 0);
-      vec4 q1=texelFetch(uGndSpec, ivec2(c,1), 0);
-      vec4 q2=texelFetch(uGndSpec, ivec2(c,2), 0);
+      vec4 q0=texelFetch(uGndSpec, gndAt(c,3,0), 0);
+      vec4 q1=texelFetch(uGndSpec, gndAt(c,3,1), 0);
+      vec4 q2=texelFetch(uGndSpec, gndAt(c,3,2), 0);
       float sv[9]=float[9](q0.x,q0.y,q0.z,q0.w,q1.x,q1.y,q1.z,q1.w,q2.x);
       float ub=float(hash32(hg ^ 0xc2b2ae35u)>>8)*(1.0/16777216.0);
       int bgx=8;
@@ -4152,7 +4145,7 @@ function initGPU(){
   for(const n of ['uCapAx','uCapCos','uCapScale','uGndOn','uGndProb']) tl[n]=gl.getUniformLocation(traceProg,n);
   for(const n of ['uCapAx','uCapCos']) sl[n]=gl.getUniformLocation(splatProg,n);
   for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uZenLut','uZenTheta','uBandN','uCdf','uNB']) tl[n]=gl.getUniformLocation(traceProg,n);
-  for(const n of ['uSeed','uRayBase','uRoot','uK','uLens','uConeOn','uSlotMin','uHist','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uLampR','uLampK','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe','uSrcScale']) sl[n]=gl.getUniformLocation(splatProg,n);
+  for(const n of ['uSeed','uRayBase','uRoot','uK','uLens','uConeOn','uSlotMin','uHist','uLampD','uLampH','uAz','uExt','uConeCos','uConeAx','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uCdf','uIntensity','uTint','uJeps','uLensBlur','uLampR','uLampK','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe','uSrcScale','uGndW']) sl[n]=gl.getUniformLocation(splatProg,n);
   for(const n of ['uAccum','uScale','uExposure']) ol[n]=gl.getUniformLocation(toneProg,n);
   const medProg=gpuCompile(gl, GPU_TONE_VS, GPU_MED_FS, null);
   const ml={}; for(const n of ['uSrc','uK']) ml[n]=gl.getUniformLocation(medProg,n);
@@ -4237,23 +4230,35 @@ function setGroundGPU(g){
   gl.uniform1f(sl.uGndOn, 0);
   if(!g) return;
   initGroundTex(gl);
-  const N=g.NR, tex=new Float32Array(N*2*4);
+  const N=g.NR;
+  // 2D 打包：纹理宽 GW_TEX（受 GL_MAX_TEXTURE_SIZE 限制），每块占 rows 行
+  const GW_TEX=Math.max(1, Math.min(2048, N));
+  const rowsC=Math.ceil(N/GW_TEX), hC=rowsC*2;
+  const tex=new Float32Array(GW_TEX*hC*4);
   for(let i=0;i<N;i++){
-    tex[i*4]=g.cdf[i+1]; tex[i*4+1]=g.lx[i]; tex[i*4+2]=g.ly[i]; tex[i*4+3]=g.lhx[i];
-    tex[(N+i)*4]=g.lhy[i];
+    const col=i%GW_TEX, blk=(i/GW_TEX)|0;
+    const o0=((blk*2+0)*GW_TEX+col)*4, o1=((blk*2+1)*GW_TEX+col)*4;
+    tex[o0]=g.cdf[i+1]; tex[o0+1]=g.lx[i]; tex[o0+2]=g.ly[i]; tex[o0+3]=g.lhx[i];
+    tex[o1]=g.lhy[i];
   }
   gl.activeTexture(gl.TEXTURE3);
   gl.bindTexture(gl.TEXTURE_2D, gndTex);
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,N,2,0,gl.RGBA,gl.FLOAT,tex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,GW_TEX,hC,0,gl.RGBA,gl.FLOAT,tex);
   gl.uniform1i(sl.uGndTex, 3);
-  const nsp=g.spec.length, specTex=new Float32Array(N*3*4);
-  for(let k=0;k<3;k++) for(let i=0;i<N;i++) for(let j=0;j<4;j++){
-    const b=k*4+j; specTex[(k*N+i)*4+j] = b<nsp/N ? g.spec[i*9+b] : 1.0;
+  const nsp=g.spec.length, rowsS=rowsC, hS=rowsS*3;
+  const specTex=new Float32Array(GW_TEX*hS*4);
+  for(let i=0;i<N;i++){
+    const col=i%GW_TEX, blk=(i/GW_TEX)|0;
+    for(let k=0;k<3;k++){
+      const o=((blk*3+k)*GW_TEX+col)*4;
+      for(let j=0;j<4;j++){ const b=k*4+j; specTex[o+j] = b<nsp/N ? g.spec[i*9+b] : 1.0; }
+    }
   }
   gl.activeTexture(gl.TEXTURE4);
   gl.bindTexture(gl.TEXTURE_2D, gndSpecTex);
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,N,3,0,gl.RGBA,gl.FLOAT,specTex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,GW_TEX,hS,0,gl.RGBA,gl.FLOAT,specTex);
   gl.uniform1i(sl.uGndSpec, 4);
+  gl.uniform1i(sl.uGndW, GW_TEX);
   gl.uniform1f(sl.uGndOn, 1);
   gl.uniform1f(sl.uGndProb, g.prob);
   gl.uniform1f(sl.uGndI, g.I);
@@ -4760,9 +4765,9 @@ function groundLeaves(ctx){
   const NB=buckets?buckets.length:0;
   const E=new Float64Array(GW*GH);
   // 采样块：GPU 端 CDF 二分固定 14 次迭代 → 块数必须 ≤ 16384
-  let tgt=Math.max(256, Math.min(16384, cap||16384));
+  let tgt=Math.max(256, Math.min(65536, cap||16384));
   let BW=Math.max(1, Math.round(GW/Math.sqrt(tgt)));
-  while(Math.ceil(GW/BW)*Math.ceil(GH/BW) > 16384) BW++;
+  while(Math.ceil(GW/BW)*Math.ceil(GH/BW) > tgt) BW++;
   const NW=Math.ceil(GW/BW), NH=Math.ceil(GH/BW);
   const WB=new Float64Array(NW*NH*Math.max(1,NB));
   const accI=[], accK=[];
