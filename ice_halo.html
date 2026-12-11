@@ -50,6 +50,18 @@
   .row3 .mono2{font-size:9px;color:var(--dim);margin-bottom:2px}
   .row3 input{padding:3px 5px;font-size:12px}
   .stat{font:11px/1.6 ui-monospace,monospace;color:#8fa3b8;margin-top:6px}
+  /* 可折叠分区：按逻辑语义组织侧栏 */
+  details.sec{border:1px solid var(--line);border-radius:9px;background:#0c1218;margin:9px 0;overflow:hidden}
+  details.sec>summary{list-style:none;cursor:pointer;padding:7px 10px;font-size:12px;font-weight:600;
+    color:#cfdcea;display:flex;align-items:center;gap:6px;user-select:none}
+  details.sec>summary::-webkit-details-marker{display:none}
+  details.sec>summary::before{content:'▸';color:var(--accent);font-size:10px;transition:transform .12s}
+  details.sec[open]>summary::before{transform:rotate(90deg)}
+  details.sec>summary:hover{background:#111a23}
+  details.sec>summary .hint{margin-left:auto;font-weight:400}
+  .secBody{padding:2px 10px 10px;border-top:1px solid var(--line)}
+  #view{cursor:grab}
+  body.lookDrag #view{cursor:grabbing}
   .stat b{color:var(--text);font-weight:600}
 </style>
 </head>
@@ -62,90 +74,120 @@
     <div id="err"></div>
   </div>
   <aside>
-    <h1>Ice Halo</h1>
-    <div class="sub">六角冰晶 · 折射 / 全反射 / 菲涅尔 · GPU 蒙特卡洛</div>
+  <h1>Ice Halo</h1>
+  <div class="sub">六角冰晶 · 折射 / 全反射 / 菲涅尔 · GPU 蒙特卡洛</div>
 
-    <h2>光源</h2>
-    <div class="row"><label>太阳高度角</label><span class="val" id="vAlt">20°</span></div>
-    <input type="range" id="sAlt" min="-10" max="90" step="0.5" value="20">
-    <div class="row"><label>太阳角直径</label><span class="val" id="vDia">0.5°</span></div>
-    <input type="range" id="sDia" min="0" max="4" step="0.1" value="0.5">
+  <details class="sec" open>
+    <summary>光源 <span class="hint">太阳位置与角直径</span></summary>
+    <div class="secBody">
+      <div class="row"><label>太阳高度角</label><span class="val" id="vAlt">20°</span></div>
+      <input type="range" id="sAlt" min="-10" max="90" step="0.5" value="20">
+      <div class="row"><label>太阳角直径</label><span class="val" id="vDia">0.5°</span></div>
+      <input type="range" id="sDia" min="0" max="4" step="0.1" value="0.5">
+      <div id="specHost"></div>
+    </div>
+  </details>
 
-    <h2>冰晶 <span class="hint">按权重分配光线</span></h2>
-    <div id="crystalList"></div>
-    <div class="hint" style="margin:-2px 0 6px">权重决定光线分配比例（1:1 = 各 50%）</div>
-    <div id="crystalEditor"></div>
-    <div class="card">
-      <div class="cardT">追踪参数</div>
-      <div class="row"><label>最大内部反射次数</label><span class="val" id="vHits">6</span></div>
-      <input type="range" id="sHits" min="1" max="12" step="1" value="6">
-      <div class="row"><label>多次散射概率 p</label><span class="val" id="vProb">0.00</span></div>
-      <input type="range" id="sProb" min="0" max="0.9" step="0.01" value="0">
-      <div class="row"><label>最多散射层数</label><span class="val" id="vLayers">2</span></div>
-      <input type="range" id="sLayers" min="1" max="3" step="1" value="2">
-      <div class="row"><label>出射支数</label>
-        <select id="exitK" style="width:130px">
-          <option value="4">4 支（完整）</option>
-          <option value="2">2 支（快 ~25%）</option>
+  <details class="sec" open>
+    <summary>冰晶 <span class="hint">按权重分配光线</span></summary>
+    <div class="secBody">
+      <div id="crystalList"></div>
+      <div class="hint" style="margin:-2px 0 6px">权重决定光线分配比例（1:1 = 各 50%）</div>
+      <div id="crystalEditor"></div>
+    </div>
+  </details>
+
+  <details class="sec">
+    <summary>追踪参数 <span class="hint">内反射与多次散射</span></summary>
+    <div class="secBody">
+      <div class="card">
+        <div class="cardT">光线追迹</div>
+        <div class="row"><label>最大内部反射次数</label><span class="val" id="vHits">6</span></div>
+        <input type="range" id="sHits" min="1" max="12" step="1" value="6">
+        <div class="row"><label>多次散射概率 p</label><span class="val" id="vProb">0.00</span></div>
+        <input type="range" id="sProb" min="0" max="0.9" step="0.01" value="0">
+        <div class="row"><label>最多散射层数</label><span class="val" id="vLayers">2</span></div>
+        <input type="range" id="sLayers" min="1" max="3" step="1" value="2">
+        <div class="row"><label>出射支数</label>
+          <select id="exitK" style="width:130px">
+            <option value="4">4 支（完整）</option>
+            <option value="2">2 支（快 ~25%）</option>
+          </select>
+        </div>
+        <div class="row"><label>权重截断阈值</label>
+          <select id="wminSel" style="width:130px">
+            <option value="0">关闭</option>
+            <option value="0.00001">1e-5</option>
+            <option value="0.0001" selected>1e-4</option>
+            <option value="0.001">1e-3</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <details class="sec" open>
+    <summary>相机 <span class="hint">投影 · 视场 · 视角</span></summary>
+    <div class="secBody">
+      <div class="row"><label>分辨率</label>
+        <select id="resSel" style="width:150px">
+          <option value="512">512 × 512</option>
+          <option value="768">768 × 768</option>
+          <option value="1024" selected>1024 × 1024</option>
+          <option value="1280">1280 × 1280</option>
+          <option value="1536">1536 × 1536</option>
+          <option value="2048">2048 × 2048</option>
         </select>
       </div>
-      <div class="row"><label>权重截断阈值</label>
-        <select id="wminSel" style="width:130px">
-          <option value="0">关闭</option>
-          <option value="0.00001">1e-5</option>
-          <option value="0.0001" selected>1e-4</option>
-          <option value="0.001">1e-3</option>
+      <div class="row"><label>投影</label>
+        <select id="lens" style="width:150px">
+          <option value="0">等面积鱼眼</option>
+          <option value="1">等距鱼眼</option>
+          <option value="2">直线透视</option>
         </select>
       </div>
+      <div class="row"><label>视场角</label><span class="val" id="vFov">120°</span></div>
+      <input type="range" id="sFov" min="30" max="180" step="1" value="120">
+      <div class="row"><label>视角高度</label><span class="val" id="vCamAlt">20°</span></div>
+      <input type="range" id="sCamAlt" min="-20" max="90" step="0.5" value="20">
+      <div class="row"><label>视角方位</label><span class="val" id="vCamAz">0°</span></div>
+      <input type="range" id="sCamAz" min="-180" max="180" step="1" value="0">
+      <div class="row"><label>地平线遮挡</label><span class="val"><input type="checkbox" id="groundChk" checked style="width:auto"></span></div>
+      <div class="hint" style="margin-top:6px">提示：直接拖动画面可转动视角，会清屏重新累积。</div>
     </div>
+  </details>
 
-    <h2>相机</h2>
-    <div class="row"><label>分辨率</label>
-      <select id="resSel" style="width:150px">
-        <option value="512">512 × 512</option>
-        <option value="768">768 × 768</option>
-        <option value="1024" selected>1024 × 1024</option>
-        <option value="1280">1280 × 1280</option>
-        <option value="1536">1536 × 1536</option>
-        <option value="2048">2048 × 2048</option>
-      </select>
+  <details class="sec">
+    <summary>渲染 <span class="hint">曝光与每帧光线</span></summary>
+    <div class="secBody">
+      <div class="row"><label>自动曝光</label><span class="val"><input type="checkbox" id="autoExp" checked style="width:auto"></span></div>
+      <div class="row"><label>曝光补偿</label><span class="val" id="vExp">0.0 EV</span></div>
+      <input type="range" id="sExp" min="-8" max="8" step="0.5" value="0">
+      <div class="row"><label>每帧光线</label><span class="val" id="vBatch">262k</span></div>
+      <input type="range" id="sBatch" min="14" max="21" step="1" value="18">
     </div>
-    <div class="row"><label>投影</label>
-      <select id="lens" style="width:150px">
-        <option value="0">等面积鱼眼</option>
-        <option value="1">等距鱼眼</option>
-        <option value="2">直线透视</option>
-      </select>
-    </div>
-    <div class="row"><label>视场角</label><span class="val" id="vFov">120°</span></div>
-    <input type="range" id="sFov" min="30" max="180" step="1" value="120">
-    <div class="row"><label>视角高度</label><span class="val" id="vCamAlt">20°</span></div>
-    <input type="range" id="sCamAlt" min="-20" max="90" step="0.5" value="20">
-    <div class="row"><label>视角方位</label><span class="val" id="vCamAz">0°</span></div>
-    <input type="range" id="sCamAz" min="-180" max="180" step="1" value="0">
-    <div class="row"><label>地平线遮挡</label><span class="val"><input type="checkbox" id="groundChk" checked style="width:auto"></span></div>
+  </details>
 
-    <h2>渲染</h2>
-    <div class="row"><label>自动曝光</label><span class="val"><input type="checkbox" id="autoExp" checked style="width:auto"></span></div>
-    <div class="row"><label>曝光补偿</label><span class="val" id="vExp">0.0 EV</span></div>
-    <input type="range" id="sExp" min="-8" max="8" step="0.5" value="0">
-    <div class="row"><label>每帧光线</label><span class="val" id="vBatch">262k</span></div>
-    <input type="range" id="sBatch" min="14" max="21" step="1" value="18">
+  <details class="sec">
+    <summary>关于 <span class="hint">算法说明</span></summary>
+    <div class="secBody">
+      <div class="note">
+        入口按投影面积采样，每次界面按菲涅尔分成反射/折射两支，折射出射计入图像；
+        多次散射时出射光线按概率 p 继续进入下一个晶层（沿权重采样主支链，近似 C++ 的全树展开）。
+        光谱按 9 个波段逐光线采样（冰的色散用 Sellmeier 公式）。
+      </div>
+    </div>
+  </details>
 
-    <div class="btns">
-      <button id="btnRun" class="primary">▶ 开始</button>
-      <button id="btnClear">清空</button>
-      <button id="btnShot">保存 PNG</button>
-      <button id="btnExp">手动曝光</button>
-      <button id="btnBench">⚡ 基准测试</button>
-    </div>
-    <div class="stat" id="stat">就绪</div>
-    <div class="note">
-      入口按投影面积采样，每次界面按菲涅尔分成反射/折射两支，折射出射计入图像；
-      多次散射时出射光线按概率 p 继续进入下一个晶层（沿权重采样主支链，近似 C++ 的全树展开）。
-      光谱按 9 个波段逐光线采样（冰的色散用 Sellmeier 公式）。
-    </div>
-  </aside>
+  <div class="btns">
+    <button id="btnRun" class="primary">▶ 开始</button>
+    <button id="btnClear">清空</button>
+    <button id="btnShot">保存 PNG</button>
+    <button id="btnExp">手动曝光</button>
+    <button id="btnBench">⚡ 基准测试</button>
+  </div>
+  <div class="stat" id="stat">就绪</div>
+</aside>
 </div>
 
 <script id="cpuSrc" type="text/plain">
@@ -1594,24 +1636,7 @@ function renderToneOnly(){
   gl.bindVertexArray(null);
 }
 
-// 拖拽旋转视角
-(function(){
-  let drag=false, lx=0, ly=0;
-  for(const el of [canvas, cpuCanvas]){
-  el.addEventListener('pointerdown', e=>{ drag=true; lx=e.clientX; ly=e.clientY; el.setPointerCapture(e.pointerId); });
-  el.addEventListener('pointerup', ()=>{ drag=false; });
-  el.addEventListener('pointermove', e=>{
-    if(!drag) return;
-    const dx=e.clientX-lx, dy=e.clientY-ly; lx=e.clientX; ly=e.clientY;
-    state.camAz = Math.max(-180, Math.min(180, state.camAz - dx*0.25));
-    state.camAlt = Math.max(-20, Math.min(90, state.camAlt + dy*0.25));
-    const sa=$('sCamAlt'), sz=$('sCamAz');
-    sa.value = state.camAlt; sz.value = state.camAz;
-    $('vCamAlt').textContent = state.camAlt.toFixed(1)+'°';
-    $('vCamAz').textContent = state.camAz.toFixed(1)+'°';
-  });
-  }
-})();
+// 拖拽旋转视角改由下方 bindLookDrag 统一处理（会清屏重绘）
 
 buildShape();
 if(GL_OK && !WANT_CPU){
@@ -1826,6 +1851,68 @@ function enterCpuMode(msg){
 }
 
 setInterval(()=>{ if(cpuMode) cpuApply(false); }, 500);
+
+
+// ---------------- 交互：拖动转视角 / 参数变化清屏重绘 ----------------
+// 画面是逐帧累加的，任何参数变化都必须清零后重新累积，否则新旧样本会混在一起。
+let restartTimer = 0, restartDelay = 0;
+function restartRender(){
+  if(cpuMode){ cpuRestart(); return; }
+  if(!GL_OK) return;
+  clearAccum();
+  renderToneOnly();
+}
+function invalidate(delay){
+  restartDelay = delay === undefined ? 80 : delay;
+  if(restartTimer) return;
+  restartTimer = setTimeout(()=>{ restartTimer = 0; restartRender(); }, restartDelay);
+}
+// 侧栏里任何输入都会改变渲染条件 → 防抖后清零重绘（各控件自己的 handler 先更新 state）
+{
+  const asideEl = document.querySelector('aside');
+  const onEdit = ()=> invalidate(90);
+  asideEl.addEventListener('input', onEdit);
+  asideEl.addEventListener('change', onEdit);
+}
+// 拖动画布转视角（与 divergent_halo 一致的交互：拖动中限速重启，松手立刻重绘）
+const DRAG_DEG_PER_PX = 0.35;
+let drag=null, dragTimer=0;
+(function bindLookDrag(){
+ for(const cv of [canvas, cpuCanvas]){
+  cv.addEventListener('pointerdown', e=>{
+    if(e.pointerType==='mouse' && e.button!==0) return;
+    drag={ id:e.pointerId, x:e.clientX, y:e.clientY, moved:false };
+    try{ cv.setPointerCapture(e.pointerId); }catch(_){}
+    document.body.classList.add('lookDrag');
+    e.preventDefault();
+  });
+  cv.addEventListener('pointerup', e=>{
+    if(!drag || e.pointerId!==drag.id) return;
+    const moved=drag.moved; drag=null;
+    document.body.classList.remove('lookDrag');
+    if(dragTimer){ clearTimeout(dragTimer); dragTimer=0; }
+    if(moved) invalidate(0);
+  });
+  cv.addEventListener('pointercancel', ()=>{
+    drag=null; document.body.classList.remove('lookDrag');
+    if(dragTimer){ clearTimeout(dragTimer); dragTimer=0; }
+  });
+  cv.addEventListener('pointermove', e=>{
+    if(!drag || e.pointerId!==drag.id) return;
+    const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
+    drag.x=e.clientX; drag.y=e.clientY;
+    if(Math.abs(dx)+Math.abs(dy) > 0) drag.moved=true;
+    const alt = Math.max(-20, Math.min(90, state.camAlt + dy*DRAG_DEG_PER_PX));
+    const az  = ((state.camAz + dx*DRAG_DEG_PER_PX + 540) % 360) - 180;
+    state.camAlt = alt; state.camAz = az;
+    // 同步侧栏控件
+    const sa=$('sCamAlt'), va=$('vCamAlt'), sz=$('sCamAz'), vz=$('vCamAz');
+    if(sa){ sa.value=alt.toFixed(1); } if(va){ va.textContent=alt.toFixed(1)+'°'; }
+    if(sz){ sz.value=az.toFixed(0); }  if(vz){ vz.textContent=az.toFixed(0)+'°'; }
+    if(!dragTimer) dragTimer = setTimeout(()=>{ dragTimer=0; restartRender(); }, 110);
+  });
+ }
+})();
 
 // 调试/自动化：?auto=1 自动开始；?rays=N 累计到 N 条光线后停止
 const qs = new URLSearchParams(location.search);
