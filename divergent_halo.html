@@ -248,6 +248,20 @@ function fresnel2(@f ci, @f ct, @f rr){
   return 0.5*(Rs*Rs + Rp*Rp);
 }
 
+// ── 锥内强度剖面（柔边）──
+// t = 0 在锥轴、t = 1 在锥边；soft ∈ [0,1] 表示"边缘多宽的一段做平滑衰减"。
+// 边缘 soft 段内用 smoothstep 从 1 平滑降到 0，其余平台恒为 1。
+// 按锥内均值 (1 - soft/2) 归一：总光通量不变，只是把能量从边缘挪向中心。
+// soft = 0 时直接返回 1.0（逐位恒等，既有场景完全不受影响）。
+function kCapProfile(@f t, @f soft){
+  if(!(soft > 0.0)) return 1.0;
+  @fv inv = 1.0/(1.0 - 0.5*soft);
+  if(t <= 1.0 - soft) return inv;
+  @fv u = (1.0 - t)/soft;
+  u = min(max(u, 0.0), 1.0);
+  return inv*u*u*(3.0 - 2.0*u);
+}
+
 // ── 取向：滚转（锁定高斯 或 均匀）──
 func kSampleRoll(@i rollMode, @f rollMean, @f rollStd){
   if(rollMode == 1){
@@ -330,7 +344,7 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
                    @f S, @f A, @f h2, @f zTop, @f zBot, @f aTop, @f aBot,
                    @i faceCount, @i hits, @i K, @f wmin,
                    @i zenMode, @f zenMean, @f zenStd,
-                   @i rollMode, @f rollMean, @f rollStd, @f capScale){
+                   @i rollMode, @f rollMean, @f rollStd, @f capScale, @f capT, @f capSoft){
   // 取向采样：顺序必须是 roll → zen → az（与两侧旧实现一致）
   @fv roll = kSampleRoll(rollMode, rollMean, rollStd);
   @fv zen = zenMean;
@@ -414,7 +428,10 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
     py = Rr*sin(th0)*(1.0 - uu) + Rr*sin(th1)*(uu*(1.0 - vr));
     pz = zz;
   }
-  @fv w = ssum/(S*0.5)*capScale;
+  // capScale：球冠 vs 全天球的面积补偿（几何量）；capProf：锥内强度剖面（光度量）。
+  // 两者显式分开，调几何时不会误改强度。
+  @fv capProf = kCapProfile(capT, capSoft);
+  @fv w = ssum/(S*0.5)*capScale*capProf;
   // 入口折射 + 外反射
   @fv cos0 = fr(dcx*nfx + dcy*nfy + dcz*nfz);
   @fv rr0 = 1.0/nrefr;
@@ -822,7 +839,7 @@ function areaOf(i){ return areas[i]; }
 function projSet(i,v){ kProj[i]=v; }
 function projGet(i){ return kProj[i]; }
 function emit(slot,x,y,z,w){ exD[slot*3]=x; exD[slot*3+1]=y; exD[slot*3+2]=z; exW[slot]=w; }
-let curCapScale = 1;
+let curCapScale = 1, curCapT = 0, curCapSoft = 0;
 let pOutX = 0, pOutY = 0, pOutZ = 0, pOutF = 0;
 let kEvNx = 0, kEvNy = 0, kSinchi = 0, kNzr = 0, kAnz = 0, kEvK = 1;
 let kLampDx = 0, kLampDy = 0, kLampDz = 0, kLampWfac = 0;
@@ -845,7 +862,7 @@ function diagSample(phi, bv, J, wfac){
 function traceCrystal(dirx, diry, dirz, nrefr, outN){
   const n = kTraceCrystal(dirx, diry, dirz, nrefr,
     S, A, h2, zTop, zBot, aTop, aBot, faceCount, hits, K, wmin,
-    zenMode, zenMean, zenStd, rollMode, rollMean, rollStd, curCapScale);
+    zenMode, zenMean, zenStd, rollMode, rollMean, rollStd, curCapScale, curCapT, curCapSoft);
   if(F32){
     for(let k=0;k<n;k++){
       exD[k*3]=Math.fround(exD[k*3]); exD[k*3+1]=Math.fround(exD[k*3+1]); exD[k*3+2]=Math.fround(exD[k*3+2]);
@@ -1021,6 +1038,16 @@ function renderChunk(count){
       sz = ax[2]*ct + e1z*cph + e2z*sph;
     }
     curCapScale = capScale;
+    // 柔边：按这条光线的方向在锥内的位置给强度权重；soft=0 时 curCapT 恒为 0，剖面恒等
+    curCapSoft = S0.soft || 0;
+    curCapT = 0;
+    // 剖面按光源自己的锥（cone_cos）算，而不是被冰晶层裁剪后的 capCos
+    const coneCos = (S0.cone_cos===undefined ? -1 : S0.cone_cos);
+    if(curCapSoft > 0){
+      const ax0 = S0.capAx[0], ax1 = S0.capAx[1], ax2 = S0.capAx[2];
+      const t0 = (sx*ax0 + sy*ax1 + sz*ax2 - coneCos)/Math.max(1 - coneCos, 1e-6);
+      curCapT = Math.min(1, Math.max(0, t0));
+    }
     // 冰晶选择：独立 hash，不扰动主流（GPU 按单元固定冰晶，等价于按权重抽样）
     const uCry = (hash32((ray ^ 0x85ebca77) >>> 0)>>>8)/16777216;
     let u=cryTotal*uCry, ci=0;
@@ -2540,6 +2567,8 @@ function renderSourceEditor(){
   const cPos=card(box,'位置 · 球坐标'); cPos.append(posRow);
   const cCone=card(box,'光锥');
   slider(cCone,'半角', 'half', 5, 180, 1, s, buildScene, v=>fmt(v,0)+'°');
+  if(s.soft===undefined) s.soft=0;
+  slider(cCone,'柔边', 'soft', 0, 1, 0.01, s, buildScene, v=>fmt(v*100,0)+'%');
   slider(cCone,'倾角', 'tilt', 0, 180, 1, s, buildScene, v=>fmt(v,0)+'°');
   slider(cCone,'方位', 'az', -180, 180, 1, s, buildScene, v=>fmt(v,0)+'°');
   const cSpec=card(box,'光色');
@@ -3494,6 +3523,7 @@ function configSources(ex,ey,ez){
     cone_ax:sourceAxis(s),
     ext:0, n:1.31,
     lamp_r:s.radius||0, lamp_k:Math.max(1,Math.min(16,s.points|0||4)),
+    soft:Math.max(0, Math.min(1, +s.soft||0)),
     wcum:specCum(spdOf(s)),
     intensity:s.intensity||1,
     tint:[1,1,1],                    // 颜色已并入光谱；这里恒为 1，保持内核签名不变
@@ -4106,9 +4136,11 @@ void main(){
   uint ray=uint(gl_VertexID)+uRayBase;
   uint st=hash32(uSeed+ray*0x9e3779b9u);
   // 本单元的光源参数全部来自纹理：批处理时每个单元只有 uSrcIdx 会变
-  vec4 t2=srcT(2), t3=srcT(3), t4=srcT(4), t5=srcT(5), t6=srcT(6);
+  vec4 t1=srcT(1), t2=srcT(2), t3=srcT(3), t4=srcT(4), t5=srcT(5), t6=srcT(6);
   vec3 capAx=t2.yzw;
   float capCos=t2.x, capScale=t3.x;
+  float capSoft=t6.z;                     // 行 6 的 z：锥内强度柔边（0 = 硬边）
+  float coneCos=t1.x;                     // 行 1 的 x：光源自己的锥（未被冰晶层裁剪）
   float cdf[9]=float[9](t4.y,t4.z,t4.w,t5.x,t5.y,t5.z,t5.w,t6.x,t6.y);
   if(uSrcTexTest > 0){
     // 旁路：把读到的 cap 轴（和 capCos）原样送出，splat 会把它画在屏幕正中
@@ -4125,10 +4157,15 @@ void main(){
     if(float(hgT>>8)*(1.0/16777216.0) < uGndProb){ capCos = -1.0; capScale = 1.0; }
   }
   vec3 s0 = sampleS0(uSeed, ray, capAx, capCos);
+  // 柔边：方向在锥内的位置；soft=0 或全天球（地面/无锥）时 capT 恒为 0
+  float capT = 0.0;
+  if(capSoft > 0.0){
+    capT = clamp((dot(s0, capAx) - coneCos)/max(1.0 - coneCos, 1e-6), 0.0, 1.0);
+  }
   kSt = hash32(uSeed + ray*0x9e3779b9u);
   int nOut = int(kTraceCrystal(s0.x, s0.y, s0.z, nrefr,
     uS, uA, uH2, uZTop, uZBot, uATop, uABot, uFaceCount, uHits, uK, uWMin,
-    uZenMode, uZenMean, uZenStd, uRollMode, uRollMean, uRollStd, capScale));
+    uZenMode, uZenMean, uZenStd, uRollMode, uRollMean, uRollStd, capScale, capT, capSoft));
   if(nOut < 1) v0 = vec4(0.0);
   if(nOut < 2) v1 = vec4(0.0);
   if(nOut < 3) v2 = vec4(0.0);
@@ -4665,7 +4702,7 @@ function encodeSrcTex(sources, scales){
     P(3, s.capScale, s.intensity||1, s.lamp_r||0, s.lamp_k||1);
     P(4, sc, c[0], c[1], c[2]);
     P(5, c[3], c[4], c[5], c[6]);
-    P(6, c[7], c[8], 0, 0);
+    P(6, c[7], c[8], Math.max(0, Math.min(1, +s.soft||0)), 0);   // z：锥内强度柔边（0 = 硬边）
   }
   return {data:d, rows, n};
 }
