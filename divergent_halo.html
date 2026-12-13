@@ -441,19 +441,25 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
     for(@iv i2=0;i2<faceCount;i2++){
       @fv nx = planeX(i2), ny = planeY(i2), nz = planeZ(i2);
       @fv den = fdx*nx + fdy*ny + fdz*nz;
-      if(den <= 1e-7) continue;
+      if(den <= 1e-9) continue;
       @fv tt = (planeD(i2) - (px*nx + py*ny + pz*nz))/den;
-      if(tt > 1e-5 && tt < best){ best = tt; bi = i2; }
+      if(tt > 1e-7 && tt < best){ best = tt; bi = i2; }
     }
     if(bi < 0) break;
     px = px + fdx*best; py = py + fdy*best; pz = pz + fdz*best;
     @fv nbx = planeX(bi), nby = planeY(bi), nbz = planeZ(bi);
     @fv cb = fdx*nbx + fdy*nby + fdz*nbz;
     if(cb <= 0.0) break;
+    // 把交点重新投回刚离开的平面：fp32 下 p 相对平面的偏移会累积到 1e-7 量级，
+    // 下一次求交时 (d - p·n) 正是两个相近数相减，会把 t 判成 0 或负值而漏掉出射面
+    @fv rp = (px*nbx + py*nby + pz*nbz) - planeD(bi);
+    px = px - nbx*rp; py = py - nby*rp; pz = pz - nbz*rp;
     @fv rr1 = nrefr;
-    @fv ci1 = max(cb, 1e-7);
+    @fv ci1 = min(max(cb, 1e-7), 1.0);
     @fv ct2 = 1.0 - rr1*rr1*(1.0 - ci1*ci1);
-    if(ct2 <= 0.0){
+    // 全反射判据留 1e-6 余量：临界角附近 ct2 本就在 0 附近，fp32 会把它误判成全反射，
+    // 于是光线在薄片里反复内反射把 hits 耗尽，出射槽整段丢失（锥面小角度时尤其明显）
+    if(ct2 <= -1e-6){
       fdx = fdx - 2.0*cb*nbx; fdy = fdy - 2.0*cb*nby; fdz = fdz - 2.0*cb*nbz;
       @fv dl1 = sqrt(fdx*fdx + fdy*fdy + fdz*fdz);
       if(!(dl1 > 0.0)) dl1 = 1.0;
