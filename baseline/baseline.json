@@ -6,13 +6,13 @@
     "mode": "cpu",
     "setup": "",
     "metrics": {
-      "mean": 0.181,
-      "litPct": 0.073,
+      "mean": 1.035,
+      "litPct": 0.905,
       "prof": [
-        2.106,
-        4.207,
-        0,
-        0,
+        1.339,
+        14.816,
+        7.235,
+        0.344,
         0,
         0,
         0,
@@ -32,17 +32,17 @@
     "mode": "cpu",
     "setup": "(()=>{ const c=state.crystals[1]; c.type=0; c.height=0.23; c.upper=0.3; c.lower=0.3;\n      c.wedge=28; c.faceD=null; c.zenMode=3; c.zenMean=0; c.zenStd=1.489; c.rollMode=0; c.weight=0.5;\n      buildCrystal(); return true; })()",
     "metrics": {
-      "mean": 10.388,
-      "litPct": 18.666,
+      "mean": 12.067,
+      "litPct": 23.187,
       "prof": [
-        29.31,
-        29.57,
-        26.496,
-        22.042,
-        20.45,
-        11.505,
-        5.852,
-        1.684
+        34.03,
+        33.141,
+        29.611,
+        25.429,
+        23.303,
+        13.432,
+        7.426,
+        2.137
       ]
     },
     "tolerance": {
@@ -58,17 +58,17 @@
     "mode": "cpu",
     "setup": "(()=>{ const c=state.crystals[1]; c.type=1; c.height=0.23; c.upper=0.01; c.lower=0.01;\n      c.wedge=28; c.faceD=null; c.zenMode=3; c.zenMean=0; c.zenStd=1.489; c.rollMode=0; c.weight=0.5;\n      buildCrystal(); return true; })()",
     "metrics": {
-      "mean": 10.84,
-      "litPct": 19.438,
+      "mean": 12.036,
+      "litPct": 23.221,
       "prof": [
-        30.846,
-        30.334,
-        27.092,
-        22.808,
-        21.175,
-        11.996,
-        6.453,
-        1.837
+        34.307,
+        33.361,
+        29.763,
+        25.406,
+        23.225,
+        13.222,
+        7.35,
+        2.134
       ]
     },
     "tolerance": {
@@ -84,17 +84,17 @@
     "mode": "cpu",
     "setup": "(()=>{ const c=state.crystals[1]; c.type=1; c.height=0.23; c.upper=0.5; c.lower=0.5;\n      c.wedge=28; c.faceD=null; c.zenMode=3; c.zenMean=0; c.zenStd=1.489; c.rollMode=0; c.weight=0.5;\n      buildCrystal(); return true; })()",
     "metrics": {
-      "mean": 10.979,
-      "litPct": 19.421,
+      "mean": 12.073,
+      "litPct": 23.19,
       "prof": [
-        27.826,
-        26.658,
-        24.69,
-        25.806,
-        23.34,
-        11.8,
-        6.212,
-        1.902
+        31.222,
+        29.861,
+        27.503,
+        27.96,
+        25.034,
+        12.878,
+        7.05,
+        2.178
       ]
     },
     "tolerance": {
