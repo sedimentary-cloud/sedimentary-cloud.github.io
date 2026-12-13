@@ -357,7 +357,8 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
   @fv dcz = fr(sax*dirx + say*diry + saz*dirz);
   // 入射面：按 cos·面积 抽
   @fv ssum = 0.0;
-  for(@iv i=0;i<faceCount;i++){
+  for(@iv i=0;i<20;i++){
+    if(i >= faceCount){ projSet(i, 0.0); continue; }
     @fv nx = planeX(i), ny = planeY(i), nz = planeZ(i);
     @fv dp = -(dcx*nx + dcy*ny + dcz*nz);
     if(dp > 0.0){
@@ -371,7 +372,8 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
   if(ssum <= 1e-12) return 0.0;
   @fv pick = rnd()*ssum;
   @iv fi = faceCount - 1;
-  for(@iv i=0;i<faceCount;i++){
+  for(@iv i=0;i<20;i++){
+    if(i >= faceCount) continue;
     pick = pick - projGet(i);
     if(pick <= 0.0){ fi = i; break; }
   }
@@ -438,7 +440,8 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
     if(w < wmin) break;
     @fv best = 1e30;
     @iv bi = -1;
-    for(@iv i2=0;i2<faceCount;i2++){
+    for(@iv i2=0;i2<20;i2++){
+      if(i2 >= faceCount) continue;
       @fv nx = planeX(i2), ny = planeY(i2), nz = planeZ(i2);
       @fv den = fdx*nx + fdy*ny + fdz*nz;
       if(den <= 1e-9) continue;
