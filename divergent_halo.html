@@ -1059,7 +1059,7 @@ function renderChunk(count){
     const coneCos = (S0.cone_cos===undefined ? -1 : S0.cone_cos);
     if(curCapSoft > 0){
       const ax0 = S0.capAx[0], ax1 = S0.capAx[1], ax2 = S0.capAx[2];
-      const t0 = (sx*ax0 + sy*ax1 + sz*ax2 - coneCos)/Math.max(1 - coneCos, 1e-6);
+      const t0 = (1 - (sx*ax0 + sy*ax1 + sz*ax2))/Math.max(1 - coneCos, 1e-6);
       curCapT = Math.min(1, Math.max(0, t0));
     }
     // 冰晶选择：独立 hash，不扰动主流（GPU 按单元固定冰晶，等价于按权重抽样）
@@ -4201,7 +4201,7 @@ void main(){
   // 柔边：方向在锥内的位置；soft=0 或全天球（地面/无锥）时 capT 恒为 0
   float capT = 0.0;
   if(capSoft > 0.0){
-    capT = clamp((dot(s0, capAx) - coneCos)/max(1.0 - coneCos, 1e-6), 0.0, 1.0);
+    capT = clamp((1.0 - dot(s0, capAx))/max(1.0 - coneCos, 1e-6), 0.0, 1.0);
   }
   kSt = hash32(uSeed + ray*0x9e3779b9u);
   int nOut = int(kTraceCrystal(s0.x, s0.y, s0.z, nrefr,
