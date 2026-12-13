@@ -1,0 +1,106 @@
+{
+  "lumice-cpu": {
+    "url": "scene=lumice&res=256",
+    "rays": 1000000,
+    "seed": 12345,
+    "mode": "cpu",
+    "setup": "",
+    "metrics": {
+      "mean": 0.181,
+      "litPct": 0.073,
+      "prof": [
+        2.106,
+        4.207,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "tolerance": {
+      "mean": 0.03,
+      "lit": 0.05,
+      "prof": 0.05
+    }
+  },
+  "xiwu-prism-cpu": {
+    "url": "scene=xiwu&res=256",
+    "rays": 1000000,
+    "seed": 12345,
+    "mode": "cpu",
+    "setup": "(()=>{ const c=state.crystals[1]; c.type=0; c.height=0.23; c.upper=0.3; c.lower=0.3;\n      c.wedge=28; c.faceD=null; c.zenMode=3; c.zenMean=0; c.zenStd=1.489; c.rollMode=0; c.weight=0.5;\n      buildCrystal(); return true; })()",
+    "metrics": {
+      "mean": 10.388,
+      "litPct": 18.666,
+      "prof": [
+        29.31,
+        29.57,
+        26.496,
+        22.042,
+        20.45,
+        11.505,
+        5.852,
+        1.684
+      ]
+    },
+    "tolerance": {
+      "mean": 0.03,
+      "lit": 0.05,
+      "prof": 0.05
+    }
+  },
+  "xiwu-cone001-cpu": {
+    "url": "scene=xiwu&res=256",
+    "rays": 1000000,
+    "seed": 12345,
+    "mode": "cpu",
+    "setup": "(()=>{ const c=state.crystals[1]; c.type=1; c.height=0.23; c.upper=0.01; c.lower=0.01;\n      c.wedge=28; c.faceD=null; c.zenMode=3; c.zenMean=0; c.zenStd=1.489; c.rollMode=0; c.weight=0.5;\n      buildCrystal(); return true; })()",
+    "metrics": {
+      "mean": 10.84,
+      "litPct": 19.438,
+      "prof": [
+        30.846,
+        30.334,
+        27.092,
+        22.808,
+        21.175,
+        11.996,
+        6.453,
+        1.837
+      ]
+    },
+    "tolerance": {
+      "mean": 0.05,
+      "lit": 0.08,
+      "prof": 0.08
+    }
+  },
+  "xiwu-cone050-cpu": {
+    "url": "scene=xiwu&res=256",
+    "rays": 1000000,
+    "seed": 12345,
+    "mode": "cpu",
+    "setup": "(()=>{ const c=state.crystals[1]; c.type=1; c.height=0.23; c.upper=0.5; c.lower=0.5;\n      c.wedge=28; c.faceD=null; c.zenMode=3; c.zenMean=0; c.zenStd=1.489; c.rollMode=0; c.weight=0.5;\n      buildCrystal(); return true; })()",
+    "metrics": {
+      "mean": 10.979,
+      "litPct": 19.421,
+      "prof": [
+        27.826,
+        26.658,
+        24.69,
+        25.806,
+        23.34,
+        11.8,
+        6.212,
+        1.902
+      ]
+    },
+    "tolerance": {
+      "mean": 0.05,
+      "lit": 0.08,
+      "prof": 0.08
+    }
+  }
+}
