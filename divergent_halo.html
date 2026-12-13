@@ -3054,8 +3054,8 @@ function defaultState(){
 // 用文档级捕获把「一次交互」包成一个事务：pointerdown..pointerup、focusin..focusout。
 // 快照只存光源的标量字段（Float64Array，约 0.8 MB/万个光源）+ 数组引用 + 其它几个对象，
 // 因此一次快照 ~0.2 ms，不必改任何现有滑块回调。
-const SRC_F=['x','y','z','half','tilt','az','intensity'];   // 7 个标量
-const SRC_STRIDE=17;                                        // 7 + on + spec[9]
+const SRC_F=['x','y','z','half','tilt','az','intensity','soft'];   // 8 个标量（含强度柔边）
+const SRC_STRIDE=SRC_F.length+1+9;                          // 标量 + on + spec[9]
 const UNDO_MAX=24;
 const _undoStack=[], _redoStack=[];
 let _txn=null;
@@ -3065,9 +3065,9 @@ function snapScene(){
   for(let i=0;i<n;i++){
     const s2=S[i], o=i*SRC_STRIDE;
     for(let f=0;f<SRC_F.length;f++) arr[o+f]=+s2[SRC_F[f]]||0;
-    arr[o+7]=s2.on!==false?1:0;
+    arr[o+SRC_F.length]=s2.on!==false?1:0;
     const sp=spdOf(s2);
-    for(let b=0;b<9;b++) arr[o+8+b]=sp[b]||0;
+    for(let b=0;b<9;b++) arr[o+SRC_F.length+1+b]=sp[b]||0;
   }
   return { arr, list:S.slice(), sel:state.sel,
     layer:JSON.parse(JSON.stringify(state.layer)),
@@ -3084,9 +3084,9 @@ function restoreScene(sn){
   for(let i=0;i<n;i++){
     const s2=S[i], o=i*SRC_STRIDE;
     for(let f=0;f<SRC_F.length;f++) s2[SRC_F[f]]=sn.arr[o+f];
-    s2.on=sn.arr[o+7]!==0;
+    s2.on=sn.arr[o+SRC_F.length]!==0;
     const sp=new Array(9);
-    for(let b=0;b<9;b++) sp[b]=sn.arr[o+8+b];
+    for(let b=0;b<9;b++) sp[b]=sn.arr[o+SRC_F.length+1+b];
     s2.spec=sp;
     delete s2.temp; delete s2.tint;
   }
