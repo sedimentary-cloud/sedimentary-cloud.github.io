@@ -1484,6 +1484,9 @@ function sceneCity(){
   let si=0; for(const s of src) si+=s.intensity;
   const k=3e5/(si||1);
   for(const s of src) s.intensity=Math.max(1e-3, s.intensity*k);
+  // 「射灯」类光源给 20% 柔边：真实射灯出光口有反光罩/遮光板，边缘不是硬边界。
+  // 这些灯 tilt=180（朝上照冰晶层），不参与地面照度表，所以柔边只影响天上的光斑。
+  for(const s of src) if(/射灯/.test(s.name||'')) s.soft=0.2;
   return {
     sources: src,
     sel: 0,
