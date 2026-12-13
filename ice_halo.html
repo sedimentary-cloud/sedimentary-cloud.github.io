@@ -1662,6 +1662,12 @@ function rebuildPreviewGeometry(){
   //   axis = (sinθcosφ, sinθsinφ, cosθ)；cx = normalize(up × axis)；cy = axis × cx；
   //   bx = cx·cos(roll) + cy·sin(roll)；by = cy·cos(roll) − cx·sin(roll)
   // roll 约定：+30°，使 roll=0 时有一个侧面水平（与 trace 一致，不再各用一套公式）
+  // 楔角很小时锥面会把晶体拉成细长针（0.1° 时高度约 75 倍），让预览自动框住它
+  {
+    let R = 0.35;
+    for(const v of verts){ const r=Math.hypot(v[0],v[1],v[2]); if(r>R) R=r; }
+    prev.fit([0,0,0], R*1.15);
+  }
   const {zen, roll}=previewOrientation();
   const roll2 = roll + Math.PI/6;
   const azv=[Math.sin(zen)*Math.cos(0), Math.sin(zen)*Math.sin(0), Math.cos(zen)];
@@ -1895,7 +1901,7 @@ function renderCrystalEditor(){
   if(c.type===1){
     crySlider(cShape,'上锥高比例','upper',0,1,0.01,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(2));
     crySlider(cShape,'下锥高比例','lower',0,1,0.01,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(2));
-    crySlider(cShape,'锥面楔角','wedge',10,60,0.5,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(1)+'°');
+    crySlider(cShape,'锥面楔角','wedge',0.1,89.9,0.1,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(1)+'°');
   }
   const cOri=card(box,'取向');
   const zr=document.createElement('div'); zr.className='row';
