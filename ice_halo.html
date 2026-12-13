@@ -920,7 +920,8 @@ ExitSet traceCrystal(vec3 din, float nrefr, inout uint st){
   vec3 dir = normalize(rr0*dc - (rr0-sq0)*cos0*nf);
   w *= (1.0-R0);
   int slot = 1;
-  for(int b=0;b<uMaxHits && slot<KEXITS;b++){
+  for(int b=0;b<12;b++){
+    if(b >= uMaxHits || slot >= KEXITS) break;
     if(w < uWMin) break;
     float best = 1e30; int bi = -1;
     for(int i=0;i<uFaceCount;i++){
