@@ -388,14 +388,14 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
     @fv ct = cos(t), stt = sin(t);
     @fv e = (2.0*rnd() - 1.0)*(A*0.5773502691896258);
     px = ct*A - stt*e; py = stt*A + ct*e; pz = h2*(rnd() - 0.5);
-  } else if(faceCount > 8 && fi < 12){
+  } else if(fi < 12){
     @iv k = fi - 6;
     @fv t0 = float(k)*1.0471975511965976 - 0.5235987755982988;
     @fv t1 = t0 + 1.0471975511965976;
     kSampleTrap(Rv*cos(t0), Rv*sin(t0), 0.5*h2, Rv*cos(t1), Rv*sin(t1), 0.5*h2,
                 Rtop*cos(t0), Rtop*sin(t0), zTop, Rtop*cos(t1), Rtop*sin(t1), zTop, rnd(), rnd());
     px = trapX; py = trapY; pz = trapZ;
-  } else if(faceCount > 8 && fi < 18){
+  } else if(fi < 18){
     @iv k2 = fi - 12;
     @fv t0b = float(k2)*1.0471975511965976 - 0.5235987755982988;
     @fv t1b = t0b + 1.0471975511965976;

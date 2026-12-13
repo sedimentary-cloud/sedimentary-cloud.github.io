@@ -430,7 +430,7 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN) {
     px = ct * A - stt * e;
     py = stt * A + ct * e;
     pz = h2 * (rnd() - 0.5);
-  } else if (fc > 8 && fi < 12) {
+  } else if (fi < 12) {
     const k = fi - 6;
     const t0 = k * 1.0471975511965976 - 0.5235987755982988;
     const t1 = t0 + 1.0471975511965976;
@@ -443,7 +443,7 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN) {
     const E0x = A0x + (B0x - A0x) * s, E0y = A0y + (B0y - A0y) * s, E0z = 0.5 * h2 + (zTop - 0.5 * h2) * s;
     const E1x = A1x + (B1x - A1x) * s, E1y = A1y + (B1y - A1y) * s;
     px = E0x + (E1x - E0x) * r2; py = E0y + (E1y - E0y) * r2; pz = E0z;
-  } else if (fc > 8 && fi < 18) {
+  } else if (fi < 18) {
     const k = fi - 12;
     const t0 = k * 1.0471975511965976 - 0.5235987755982988;
     const t1 = t0 + 1.0471975511965976;
