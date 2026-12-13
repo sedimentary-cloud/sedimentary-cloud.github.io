@@ -436,7 +436,8 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
   w = w*(1.0 - R0);
   // 内部多次反射
   @iv slot = 1;
-  for(@iv b=0;b<hits && slot<K;b++){
+  for(@iv b=0;b<12;b++){
+    if(b >= hits || slot >= K) break;
     if(w < wmin) break;
     @fv best = 1e30;
     @iv bi = -1;
@@ -462,33 +463,29 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
     @fv rr1 = nrefr;
     @fv ci1 = min(max(cb, 1e-7), 1.0);
     @fv ct2 = 1.0 - rr1*rr1*(1.0 - ci1*ci1);
-    // 全反射判据留 1e-6 余量：临界角附近 ct2 本就在 0 附近，fp32 会把它误判成全反射，
-    // 于是光线在薄片里反复内反射把 hits 耗尽，出射槽整段丢失（锥面小角度时尤其明显）
-    if(ct2 <= -1e-6){
-      fdx = fdx - 2.0*cb*nbx; fdy = fdy - 2.0*cb*nby; fdz = fdz - 2.0*cb*nbz;
-      @fv dl1 = sqrt(fdx*fdx + fdy*fdy + fdz*fdz);
-      if(!(dl1 > 0.0)) dl1 = 1.0;
-      fdx = fdx/dl1; fdy = fdy/dl1; fdz = fdz/dl1;
-      continue;
+    // 全反射判据留 1e-6 余量：临界角附近 ct2 本就在 0 附近，fp32 会把它误判成全反射
+    // 注意：这里不能用 continue —— 某些驱动在"双条件 for + continue"下会直接跳出循环，
+    // 导致后续出射槽整段丢失（锥面小角度时表现为 GPU 只追一次交互）
+    if(ct2 > -1e-6){
+      @fv ct1 = sqrt(max(ct2, 0.0));
+      @fv sbn = ct1/ci1;
+      @fv R1 = fresnel2(ci1, ct1, rr1);
+      @fv ox = rr1*fdx - (rr1 - sbn)*cb*nbx;
+      @fv oy = rr1*fdy - (rr1 - sbn)*cb*nby;
+      @fv oz = rr1*fdz - (rr1 - sbn)*cb*nbz;
+      @fv ol = sqrt(ox*ox + oy*oy + oz*oz);
+      if(!(ol > 0.0)) ol = 1.0;
+      emit(slot, bxx*(ox/ol) + byx*(oy/ol) + sax*(oz/ol),
+                 bxy*(ox/ol) + byy*(oy/ol) + say*(oz/ol),
+                 bxz*(ox/ol) + byz*(oy/ol) + saz*(oz/ol),
+                 w*(1.0 - R1));
+      slot = slot + 1;
+      w = w*R1;
     }
-    @fv ct1 = sqrt(ct2);
-    @fv sbn = ct1/ci1;
-    @fv R1 = fresnel2(ci1, ct1, rr1);
-    @fv ox = rr1*fdx - (rr1 - sbn)*cb*nbx;
-    @fv oy = rr1*fdy - (rr1 - sbn)*cb*nby;
-    @fv oz = rr1*fdz - (rr1 - sbn)*cb*nbz;
-    @fv ol = sqrt(ox*ox + oy*oy + oz*oz);
-    if(!(ol > 0.0)) ol = 1.0;
-    emit(slot, bxx*(ox/ol) + byx*(oy/ol) + sax*(oz/ol),
-               bxy*(ox/ol) + byy*(oy/ol) + say*(oz/ol),
-               bxz*(ox/ol) + byz*(oy/ol) + saz*(oz/ol),
-               w*(1.0 - R1));
-    slot = slot + 1;
     fdx = fdx - 2.0*cb*nbx; fdy = fdy - 2.0*cb*nby; fdz = fdz - 2.0*cb*nbz;
     @fv dl2 = sqrt(fdx*fdx + fdy*fdy + fdz*fdz);
     if(!(dl2 > 0.0)) dl2 = 1.0;
     fdx = fdx/dl2; fdy = fdy/dl2; fdz = fdz/dl2;
-    w = w*R1;
   }
   return float(slot);
 }
@@ -1879,9 +1876,7 @@ function buildCrystalData(c){
   // 之间挑到不同的面，导致同样几何的锥面与棱柱渲染结果不一致
   let pyr = c.type===1;
   if(pyr && !(c.upper>1e-9) && !(c.lower>1e-9)) pyr = false;
-  // 锥高占比 < 2% 时按棱柱处理：锥高只有晶体高度的千分之几，几何上可忽略，
-  // 但退化斜面会让 fp32 的 GPU 光路在「掠射面 vs 相邻面」之间选出不同的面
-  if(pyr && !(c.upper >= 0.02) && !(c.lower >= 0.02)) pyr = false;
+
   const h1 = pyr?c.upper:0, h3 = pyr?c.lower:0;
   const w=c.wedge*DEG, sw=Math.sin(w), cw=Math.cos(w), tw=Math.tan(w);
   const zTop=h2*0.5 + (h1>0? h1*A/tw:0), zBot=-h2*0.5 - (h3>0? h3*A/tw:0);
