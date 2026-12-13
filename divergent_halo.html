@@ -2257,6 +2257,12 @@ function rebuildPreviewGeometry(){
   prev.begin();
   const d=crystalData;
   const {verts, faces}=polyFromPlanes(d.planes, d.faceCount);
+  // 楔角很小时锥面会把晶体拉成细长针（0.1° 时高度约 75 倍），让预览自动框住它
+  {
+    let R=0.35;
+    for(const v of verts){ const r=Math.hypot(v[0],v[1],v[2]); if(r>R) R=r; }
+    prev.fit([0,0,0], R*1.15);
+  }
   // 与追迹一致的取向基（az=0）：R = Rz(-π)·Ry(-θ)·Rz(ψ)
   const {zen, roll}=previewOrientation();
   const ct=Math.cos(zen), st=Math.sin(zen), cr=Math.cos(roll), sr=Math.sin(roll);
@@ -2657,7 +2663,7 @@ function renderCrystalEditor(){
   if(c.type===1){
     slider(cShape,'上锥高比例','upper',0,1,0.01,c,shapeChanged, v=>fmt(v,2));
     slider(cShape,'下锥高比例','lower',0,1,0.01,c,shapeChanged, v=>fmt(v,2));
-    slider(cShape,'锥面楔角','wedge',10,60,0.5,c,shapeChanged, v=>fmt(v,1)+'°');
+    slider(cShape,'锥面楔角','wedge',0.1,89.9,0.1,c,shapeChanged, v=>fmt(v,1)+'°');
   }
   const cOri=card(box,'取向');
   cOri.append(preRow);
