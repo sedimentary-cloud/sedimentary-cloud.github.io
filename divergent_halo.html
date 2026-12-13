@@ -397,31 +397,33 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
   @fv Rv = A/cos(0.5235987755982988);
   @fv Rtop = aTop/cos(0.5235987755982988);
   @fv Rbot = aBot/cos(0.5235987755982988);
-  if(fi < 6){
+  // 按"面类型"分支（与 Lumice 的槽位语义一致），不再按索引区间猜类型
+  @iv kind = kindOf(fi);
+  if(kind == 0){
     @fv t = float(fi)*1.0471975511965976;
     @fv ct = cos(t), stt = sin(t);
     @fv e = (2.0*rnd() - 1.0)*(A*0.5773502691896258);
     px = ct*A - stt*e; py = stt*A + ct*e; pz = h2*(rnd() - 0.5);
-  } else if(faceCount > 8 && fi < 12){
-    @iv k = fi - 6;
-    @fv t0 = float(k)*1.0471975511965976 - 0.5235987755982988;
-    @fv t1 = t0 + 1.0471975511965976;
-    kSampleTrap(Rv*cos(t0), Rv*sin(t0), 0.5*h2, Rv*cos(t1), Rv*sin(t1), 0.5*h2,
-                Rtop*cos(t0), Rtop*sin(t0), zTop, Rtop*cos(t1), Rtop*sin(t1), zTop, rnd(), rnd());
-    px = trapX; py = trapY; pz = trapZ;
-  } else if(faceCount > 8 && fi < 18){
-    @iv k2 = fi - 12;
+  } else if(kind >= 20){
+    @iv k2 = kind - 20;
     @fv t0b = float(k2)*1.0471975511965976 - 0.5235987755982988;
     @fv t1b = t0b + 1.0471975511965976;
     kSampleTrap(Rv*cos(t0b), Rv*sin(t0b), -0.5*h2, Rv*cos(t1b), Rv*sin(t1b), -0.5*h2,
                 Rbot*cos(t0b), Rbot*sin(t0b), zBot, Rbot*cos(t1b), Rbot*sin(t1b), zBot, rnd(), rnd());
+    px = trapX; py = trapY; pz = trapZ;
+  } else if(kind >= 10){
+    @iv k = kind - 10;
+    @fv t0 = float(k)*1.0471975511965976 - 0.5235987755982988;
+    @fv t1 = t0 + 1.0471975511965976;
+    kSampleTrap(Rv*cos(t0), Rv*sin(t0), 0.5*h2, Rv*cos(t1), Rv*sin(t1), 0.5*h2,
+                Rtop*cos(t0), Rtop*sin(t0), zTop, Rtop*cos(t1), Rtop*sin(t1), zTop, rnd(), rnd());
     px = trapX; py = trapY; pz = trapZ;
   } else {
     @fv kf = floor(rnd()*6.0);
     @fv th0 = (30.0 + 60.0*kf)*0.017453292519943295;
     @fv th1 = (30.0 + 60.0*(kf + 1.0))*0.017453292519943295;
     @fv aa = aBot, zz = zBot;
-    if(fi == 6 || fi == 18){ aa = aTop; zz = zTop; }
+    if(kind == 1){ aa = aTop; zz = zTop; }
     @fv Rr = aa/cos(0.5235987755982988);
     @fv uu = sqrt(rnd()), vr = rnd();
     px = Rr*cos(th0)*(1.0 - uu) + Rr*cos(th1)*(uu*(1.0 - vr));
@@ -739,7 +741,7 @@ function gauss(){ let u=0,v=0; while(u<=0) u=rnd(); v=rnd(); return Math.sqrt(-2
 function useCrystal(ci){
   const cr=crystals[ci]; if(!cr) return;
   curCry=ci;
-  planes=cr.planes; areas=cr.areas; faceCount=cr.faceCount;
+  planes=cr.planes; areas=cr.areas; faceCount=cr.faceCount; curKinds=cr.kinds;
   A=cr.A; h2=cr.h2; zTop=cr.zTop; zBot=cr.zBot; aTop=cr.aTop; aBot=cr.aBot; S=cr.S;
   zenMode=cr.zenMode; zenMean=cr.zenMean; zenStd=cr.zenStd;
   rollMode=cr.rollMode||0; rollMean=cr.rollMean||0; rollStd=cr.rollStd||0;
@@ -751,7 +753,7 @@ function setup(c){
   W = c.W; H = c.H;
   crystals = (c.crystals||[]).map(cr=>({
     planes:new Float32Array(cr.planes), areas:new Float32Array(cr.areas),
-    faceCount:cr.faceCount, A:cr.A, h2:cr.h2, zTop:cr.zTop, zBot:cr.zBot, aTop:cr.aTop, aBot:cr.aBot, S:cr.S,
+    faceCount:cr.faceCount, kinds:new Uint8Array(cr.kinds && cr.kinds.length ? cr.kinds : deriveKinds(cr.faceCount)), A:cr.A, h2:cr.h2, zTop:cr.zTop, zBot:cr.zBot, aTop:cr.aTop, aBot:cr.aBot, S:cr.S,
     zenMode:cr.zenMode, zenMean:cr.zenMean, zenStd:cr.zenStd,
     rollMode:cr.rollMode||0, rollMean:cr.rollMean||0, rollStd:cr.rollStd||0, weight:cr.weight||1
   }));
@@ -840,6 +842,18 @@ function projSet(i,v){ kProj[i]=v; }
 function projGet(i){ return kProj[i]; }
 function emit(slot,x,y,z,w){ exD[slot*3]=x; exD[slot*3+1]=y; exD[slot*3+2]=z; exW[slot]=w; }
 let curCapScale = 1, curCapT = 0, curCapSoft = 0;
+// 面类型表兜底：老配置里没有 kinds 时按面数推（与 buildCrystalData 同一规则）
+let curKinds = new Uint8Array(20);
+function deriveKinds(fc){
+  const k = new Uint8Array(20);
+  if((fc|0) > 8){
+    for(let i=6;i<12;i++) k[i]=10+(i-6);
+    for(let i=12;i<18;i++) k[i]=20+(i-12);
+    k[18]=1; k[19]=2;
+  } else { k[6]=1; k[7]=2; }
+  return k;
+}
+function kindOf(i){ return curKinds[i]|0; }
 let pOutX = 0, pOutY = 0, pOutZ = 0, pOutF = 0;
 let kEvNx = 0, kEvNy = 0, kSinchi = 0, kNzr = 0, kAnz = 0, kEvK = 1;
 let kLampDx = 0, kLampDy = 0, kLampDz = 0, kLampWfac = 0;
@@ -1968,11 +1982,32 @@ function buildCrystalData(c){
       }
     }
   }
+  // 面类型表：0=侧面（索引即侧号）1=顶盖 2=底盖 10+s=上锥第 s 块 20+s=下锥第 s 块。
+  // 入口采样按"类型"而不是"面索引区间"分支，避免棱柱的盖（6/7）落进锥面分支。
+  const kinds = new Uint8Array(20);
+  if(pyr){
+    for(let i=6;i<12;i++) kinds[i]=10+(i-6);
+    for(let i=12;i<18;i++) kinds[i]=20+(i-12);
+    kinds[18]=1; kinds[19]=2;
+  } else {
+    kinds[6]=1; kinds[7]=2;
+  }
+  d.kinds = kinds;
   return d;
 }
 function buildCrystal(){
   crystalSets = state.crystals.map(c=>buildCrystalData(c));
   crystalData = crystalSets[state.selCrystal] || crystalSets[0];
+}
+// 面类型表兜底（主线程侧，与 worker 里那份同规则）：老配置/手工构造的晶体没有 kinds 时按面数推
+function deriveKinds(fc){
+  const k = new Int32Array(20);
+  if((fc|0) > 8){
+    for(let i=6;i<12;i++) k[i]=10+(i-6);
+    for(let i=12;i<18;i++) k[i]=20+(i-12);
+    k[18]=1; k[19]=2;
+  } else { k[6]=1; k[7]=2; }
+  return k;
 }
 
 // 晶体网格（预览）
@@ -3415,6 +3450,7 @@ function configCrystals(){
   return state.crystals.map((c,i)=>{
     const dd=crystalSets[i] || buildCrystalData(c);
       return { planes:Array.from(dd.planes), areas:Array.from(dd.areas), faceCount:dd.faceCount,
+      kinds:Array.from(dd.kinds||[]),
       A:dd.A, h2:dd.h2, zTop:dd.zTop, zBot:dd.zBot, aTop:dd.aTop, aBot:dd.aBot, S:dd.S,
       zenMode:c.zenMode, zenMean:c.zenMean*DEG, zenStd:c.zenStd*DEG,
       rollMode:c.rollMode||0, rollMean:(c.rollMean||0)*DEG, rollStd:(c.rollStd||0)*DEG,
@@ -4089,6 +4125,7 @@ uniform float uGndOn, uGndProb;      // 地面反射接管（与 splat 同一 ha
 uniform vec4 uPlane[20];
 uniform float uArea[20];
 uniform int uFaceCount, uK, uHits;
+uniform int uFaceKind[20];          // 面类型表（0=侧面 1=顶盖 2=底盖 10+s=上锥 20+s=下锥）
 uniform float uS, uA, uH2, uZTop, uZBot, uATop, uABot, uWMin;
 uniform int uZenMode;
 uniform float uZenMean, uZenStd;
@@ -4121,6 +4158,7 @@ float planeY(int i){ return uPlane[i].y; }
 float planeZ(int i){ return uPlane[i].z; }
 float planeD(int i){ return uPlane[i].w; }
 float areaOf(int i){ return uArea[i]; }
+int kindOf(int i){ return uFaceKind[i]; }
 void projSet(int i, float v){ kProj[i] = v; }
 float projGet(int i){ return kProj[i]; }
 
@@ -4523,7 +4561,7 @@ function gpuResetTrace(kmax){
   // 注意：这里的 uniform 名单必须与 initGPU 里的 trace 名单保持一致，否则换 bounces
   // 重建程序后，名单里没有的 uniform（例如批处理用的 uSrcIdx/uSrcTex）会变成 undefined。
   for(const n of ['uGndOn','uGndProb']) tl[n]=gl.getUniformLocation(p,n);
-  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uNB','uSrcTex','uSrcIdx','uSrcTexTest']) tl[n]=gl.getUniformLocation(p,n);
+  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceKind','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uNB','uSrcTex','uSrcIdx','uSrcTexTest']) tl[n]=gl.getUniformLocation(p,n);
   gpuR.traceProg=p; gpuR.tl=tl; gpuR.K=kmax;
   gl.bindBuffer(gl.ARRAY_BUFFER, gpuR.tfBuf);
   gl.bufferData(gl.ARRAY_BUFFER, 262144*kmax*16, gl.DYNAMIC_COPY);
@@ -4588,7 +4626,7 @@ function initGPU(){
   }
   const tl={}, sl={}, ol={};
   for(const n of ['uGndOn','uGndProb']) tl[n]=gl.getUniformLocation(traceProg,n);
-  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uNB','uSrcTex','uSrcIdx','uSrcTexTest']) tl[n]=gl.getUniformLocation(traceProg,n);
+  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceKind','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uNB','uSrcTex','uSrcIdx','uSrcTexTest']) tl[n]=gl.getUniformLocation(traceProg,n);
   for(const n of ['uSeed','uRayBase','uRoot','uK','uLens','uSlotMin','uHist','uExt','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uTint','uJeps','uLensBlur','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe','uGndW','uSrcTexTest','uSrcTex','uSrcIdx']) sl[n]=gl.getUniformLocation(splatProg,n);
   for(const n of ['uAccum','uScale','uExposure']) ol[n]=gl.getUniformLocation(toneProg,n);
   const medProg=gpuCompile(gl, GPU_TONE_VS, GPU_MED_FS, null);
@@ -4872,6 +4910,7 @@ function startUnitJob(){
   gl.uniform4fv(tl.uPlane, new Float32Array(cr.planes));
   gl.uniform1fv(tl.uArea, new Float32Array(cr.areas));
   gl.uniform1i(tl.uFaceCount, cr.faceCount);
+  gl.uniform1iv(tl.uFaceKind, new Int32Array(cr.kinds && cr.kinds.length ? cr.kinds : deriveKinds(cr.faceCount)));
   gl.uniform1f(tl.uS, cr.S); gl.uniform1f(tl.uA, cr.A); gl.uniform1f(tl.uH2, cr.h2);
   gl.uniform1f(tl.uZTop, cr.zTop); gl.uniform1f(tl.uZBot, cr.zBot);
   gl.uniform1f(tl.uATop, cr.aTop); gl.uniform1f(tl.uABot, cr.aBot);
