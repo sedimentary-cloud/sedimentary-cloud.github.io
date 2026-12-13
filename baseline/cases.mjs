@@ -37,6 +37,14 @@ export const cases = [
     tolerance: { mean: 0.05, lit: 0.08, prof: 0.08 },
   },
   {
+    id: 'city-cpu',
+    // 陆家嘴-外滩：9899 个光源、射灯 50% 柔边、片状 plate 高/宽比 0.01（宽 = 1.0，故 height=0.01）
+    url: 'scene=city&res=256',
+    rays: 3e5, seed: 12345, mode: 'cpu',
+    setup: '',
+    tolerance: { mean: 0.05, lit: 0.08, prof: 0.08 },
+  },
+  {
     id: 'xiwu-cone050-cpu',
     // 锥高占比 0.5：应与棱柱明显不同
     url: 'scene=xiwu&res=256',
