@@ -1746,6 +1746,8 @@ function buildShapeFor(c){
   // 锥高为 0 时退化成棱柱（面表与棱柱完全一致），避免退化的 12 个斜面参与求交
   let pyr=c.type===1;
   if(pyr && !(c.upper>1e-9) && !(c.lower>1e-9)) pyr=false;
+  // 锥高占比 < 2% 时按棱柱处理（与 divergent_halo 同一约定）
+  if(pyr && !(c.upper >= 0.02) && !(c.lower >= 0.02)) pyr=false;
   const h1=pyr?c.upper:0, h3=pyr?c.lower:0;
   const w=c.wedge*DEG, sw=Math.sin(w), cw=Math.cos(w), tw=Math.tan(w);
   const zTop=h2*0.5 + (h1>0 ? h1*A/tw : 0);

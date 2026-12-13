@@ -443,7 +443,9 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
       @fv den = fdx*nx + fdy*ny + fdz*nz;
       if(den <= 1e-9) continue;
       @fv tt = (planeD(i2) - (px*nx + py*ny + pz*nz))/den;
-      if(tt > 1e-7 && tt < best){ best = tt; bi = i2; }
+      // 相对容差：两个面几乎等距时（薄片里常见）不让 fp32 的末位差异翻转选择，
+      // 谁先出现就取谁，保证 GPU 与 CPU 选出同一个面
+      if(tt > 1e-7 && tt < best*(1.0 - 1e-6)){ best = tt; bi = i2; }
     }
     if(bi < 0) break;
     px = px + fdx*best; py = py + fdy*best; pz = pz + fdz*best;
@@ -1874,6 +1876,9 @@ function buildCrystalData(c){
   // 之间挑到不同的面，导致同样几何的锥面与棱柱渲染结果不一致
   let pyr = c.type===1;
   if(pyr && !(c.upper>1e-9) && !(c.lower>1e-9)) pyr = false;
+  // 锥高占比 < 2% 时按棱柱处理：锥高只有晶体高度的千分之几，几何上可忽略，
+  // 但退化斜面会让 fp32 的 GPU 光路在「掠射面 vs 相邻面」之间选出不同的面
+  if(pyr && !(c.upper >= 0.02) && !(c.lower >= 0.02)) pyr = false;
   const h1 = pyr?c.upper:0, h3 = pyr?c.lower:0;
   const w=c.wedge*DEG, sw=Math.sin(w), cw=Math.cos(w), tw=Math.tan(w);
   const zTop=h2*0.5 + (h1>0? h1*A/tw:0), zBot=-h2*0.5 - (h3>0? h3*A/tw:0);
