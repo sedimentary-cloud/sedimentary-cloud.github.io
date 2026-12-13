@@ -1500,7 +1500,7 @@ function sceneCity(){
   for(const s of src) s.intensity=Math.max(1e-3, s.intensity*k);
   // 「射灯」类光源给 20% 柔边：真实射灯出光口有反光罩/遮光板，边缘不是硬边界。
   // 这些灯 tilt=180（朝上照冰晶层），不参与地面照度表，所以柔边只影响天上的光斑。
-  for(const s of src) if(/射灯/.test(s.name||'')) s.soft=0.2;
+  for(const s of src) if(/射灯/.test(s.name||'')) s.soft=0.5;
   return {
     sources: src,
     sel: 0,
@@ -1508,9 +1508,9 @@ function sceneCity(){
     crystals: [
       // 0.2° 出极锐结构，5° 做宽底，随机取向补弥散（权重 0.7 / 0.3 / 2）
       Object.assign({id:4, name:'片状 plate σ0.2°', weight:0.7}, ORIENT_PRESETS.plate,
-        { zenMean:0, zenStd:0.198, zenMode:3, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null }),
+        { zenMean:0, zenStd:0.198, zenMode:3, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null, height:0.01 }),
       Object.assign({id:5, name:'片状 plate σ5°', weight:0.3}, ORIENT_PRESETS.plate,
-        { zenMean:0, zenStd:5, zenMode:3, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null }),
+        { zenMean:0, zenStd:5, zenMode:3, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null, height:0.01 }),
       Object.assign({id:3, name:'随机取向', weight:2}, ORIENT_PRESETS.random),
     ],
     selCrystal: 0,
