@@ -275,7 +275,19 @@ function rnd() { return (pcg() >>> 8) * 5.960464477539063e-8; }
 let crystals=[], cryCum=[], cryTotal=1, curCryIdx=-1;
 let rollMode=0, rollMean=0, rollStd=0;
 function gaussW(){ let u=0,v=0; while(u<=0) u=rnd(); v=rnd(); return Math.sqrt(-2*Math.log(u))*Math.cos(TAU*v); }
-function sampleRollW(){ return rollMode ? (rollMean + rollStd*gaussW()) : (TAU*rnd()); }
+// 滚转：0=均匀 1=高斯 2=拉普拉斯（与天顶的拉普拉斯同一标定：b = 0.4636·σ）
+function sampleRollL(mu, sg){
+  const b = Math.max(0.4636*sg, 1e-6);
+  const u = rnd() - 0.5;
+  const sgn = u >= 0 ? 1 : -1;
+  const au = Math.min(Math.abs(u)*2, 0.999999);
+  return mu - b*sgn*Math.log(1 - au);
+}
+function sampleRollW(){
+  if (rollMode === 1) return rollMean + rollStd*gaussW();
+  if (rollMode === 2) return sampleRollL(rollMean, rollStd);
+  return TAU*rnd();
+}
 function useCrystal(ci){
   const q=crystals[ci]; if(!q) return;
   curCryIdx=ci;
@@ -418,7 +430,7 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN) {
     px = ct * A - stt * e;
     py = stt * A + ct * e;
     pz = h2 * (rnd() - 0.5);
-  } else if (fi < 12) {
+  } else if (fc > 8 && fi < 12) {
     const k = fi - 6;
     const t0 = k * 1.0471975511965976 - 0.5235987755982988;
     const t1 = t0 + 1.0471975511965976;
@@ -431,7 +443,7 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN) {
     const E0x = A0x + (B0x - A0x) * s, E0y = A0y + (B0y - A0y) * s, E0z = 0.5 * h2 + (zTop - 0.5 * h2) * s;
     const E1x = A1x + (B1x - A1x) * s, E1y = A1y + (B1y - A1y) * s;
     px = E0x + (E1x - E0x) * r2; py = E0y + (E1y - E0y) * r2; pz = E0z;
-  } else if (fi < 18) {
+  } else if (fc > 8 && fi < 18) {
     const k = fi - 12;
     const t0 = k * 1.0471975511965976 - 0.5235987755982988;
     const t1 = t0 + 1.0471975511965976;
@@ -780,6 +792,12 @@ ExitSet traceCrystal(vec3 din, float nrefr, inout uint st){
     for(int i=0;i<6;i++){ u1 = rnd(st); if(u1 > 1e-7) break; }
     float u2 = rnd(st);
     roll = radians(uRollMean) + radians(uRollStd)*sqrt(-2.0*log(max(u1,1e-7)))*cos(6.283185307179586*u2);
+  } else if(uRollMode == 2){
+    float b = max(0.4636*radians(uRollStd), 1e-6);
+    float u1 = rnd(st) - 0.5;
+    float sgn = (u1 >= 0.0) ? 1.0 : -1.0;
+    float au = min(abs(u1)*2.0, 0.999999);
+    roll = radians(uRollMean) - b*sgn*log(1.0 - au);
   } else {
     roll = 6.283185307179586*rnd(st);
   }
@@ -1651,7 +1669,7 @@ function polyFromPlanes(planes, n){
 function previewOrientation(){
   const c=curCrystal()||{};
   const zen=((c.zenMode|0)===0 ? 0 : (c.zenMean||0))*DEG;
-  const roll=((c.rollMode|0)===1 ? (c.rollMean||0) : 0)*DEG;
+  const roll=((c.rollMode|0)!==0 ? (c.rollMean||0) : 0)*DEG;
   return {zen, roll};
 }
 function rebuildPreviewGeometry(){
@@ -1724,7 +1742,10 @@ window.addEventListener('resize', ()=>{ if(prev) prev.draw(); });
 
 // ================= §4 状态与几何 · 多冰晶 =================
 function buildShapeFor(c){
-  const h2=c.height, pyr=c.type===1;
+  const h2=c.height;
+  // 锥高为 0 时退化成棱柱（面表与棱柱完全一致），避免退化的 12 个斜面参与求交
+  let pyr=c.type===1;
+  if(pyr && !(c.upper>1e-9) && !(c.lower>1e-9)) pyr=false;
   const h1=pyr?c.upper:0, h3=pyr?c.lower:0;
   const w=c.wedge*DEG, sw=Math.sin(w), cw=Math.cos(w), tw=Math.tan(w);
   const zTop=h2*0.5 + (h1>0 ? h1*A/tw : 0);
@@ -1918,11 +1939,11 @@ function renderCrystalEditor(){
   const rr=document.createElement('div'); rr.className='row';
   const rl=document.createElement('label'); rl.textContent='滚转分布';
   const rs=document.createElement('select');
-  rs.innerHTML='<option value="0">均匀 roll</option><option value="1">高斯 roll</option>';
+  rs.innerHTML='<option value="0">均匀 roll</option><option value="1">高斯 roll</option><option value="2">拉普拉斯 roll</option>';
   rs.value=String(c.rollMode||0);
   rs.addEventListener('change', ()=>{ c.rollMode=parseInt(rs.value); if(c.rollMode && !(c.rollStd>0)) c.rollStd=1; buildCrystal(); renderCrystalEditor(); });
   rr.append(rl,rs); cOri.append(rr);
-  if(c.rollMode===1){
+  if(c.rollMode!==0){
     crySlider(cOri,'滚转均值','rollMean',0,360,1,c,()=>buildPreview(), v=>v.toFixed(0)+'°');
     cryLogSlider(cOri,'滚转 σ（对数）','rollStd',0.01,90,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
   }

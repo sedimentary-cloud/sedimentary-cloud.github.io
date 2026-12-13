@@ -250,10 +250,18 @@ function fresnel2(@f ci, @f ct, @f rr){
 
 // ── 取向：滚转（锁定高斯 或 均匀）──
 func kSampleRoll(@i rollMode, @f rollMean, @f rollStd){
-  if(rollMode != 0){
+  if(rollMode == 1){
     @fv u1 = max(rnd(), 1e-7);
     @fv u2 = rnd();
     return rollMean + rollStd*sqrt(-2.0*log(u1))*cos(6.283185307179586*u2);
+  }
+  if(rollMode == 2){
+    // 对称拉普拉斯，b 与天顶的拉普拉斯同一标定（b = 0.4636σ）
+    @fv b = max(0.4636*rollStd, 1e-6);
+    @fv uu = rnd() - 0.5;
+    @fv sgn = (uu >= 0.0) ? 1.0 : -1.0;
+    @fv au = min(abs(uu)*2.0, 0.999999);
+    return rollMean - b*sgn*log(1.0 - au);
   }
   return 6.283185307179586*rnd();
 }
@@ -378,14 +386,14 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
     @fv ct = cos(t), stt = sin(t);
     @fv e = (2.0*rnd() - 1.0)*(A*0.5773502691896258);
     px = ct*A - stt*e; py = stt*A + ct*e; pz = h2*(rnd() - 0.5);
-  } else if(fi < 12){
+  } else if(faceCount > 8 && fi < 12){
     @iv k = fi - 6;
     @fv t0 = float(k)*1.0471975511965976 - 0.5235987755982988;
     @fv t1 = t0 + 1.0471975511965976;
     kSampleTrap(Rv*cos(t0), Rv*sin(t0), 0.5*h2, Rv*cos(t1), Rv*sin(t1), 0.5*h2,
                 Rtop*cos(t0), Rtop*sin(t0), zTop, Rtop*cos(t1), Rtop*sin(t1), zTop, rnd(), rnd());
     px = trapX; py = trapY; pz = trapZ;
-  } else if(fi < 18){
+  } else if(faceCount > 8 && fi < 18){
     @iv k2 = fi - 12;
     @fv t0b = float(k2)*1.0471975511965976 - 0.5235987755982988;
     @fv t1b = t0b + 1.0471975511965976;
@@ -1855,7 +1863,11 @@ function polyFaceArea(pts, n){
 }
 function buildCrystalData(c){
   const A=Math.sqrt(3)/4, h2=c.height;
-  const pyr = c.type===1;
+  // 锥高为 0 时退化成棱柱：面表/面数/入口采样与棱柱完全一致，
+  // 否则 12 个面积为 0 的退化斜面仍留在面表里，近掠射光线会在「退化斜面 vs 顶盖」
+  // 之间挑到不同的面，导致同样几何的锥面与棱柱渲染结果不一致
+  let pyr = c.type===1;
+  if(pyr && !(c.upper>1e-9) && !(c.lower>1e-9)) pyr = false;
   const h1 = pyr?c.upper:0, h3 = pyr?c.lower:0;
   const w=c.wedge*DEG, sw=Math.sin(w), cw=Math.cos(w), tw=Math.tan(w);
   const zTop=h2*0.5 + (h1>0? h1*A/tw:0), zBot=-h2*0.5 - (h3>0? h3*A/tw:0);
@@ -2250,7 +2262,7 @@ function buildPreview(){          // 立即重建并绘制
 function previewOrientation(){
   const c=curCrystal()||{};
   const zen=((c.zenMode|0)===0 ? 0 : (c.zenMean||0))*DEG;
-  const roll=((c.rollMode|0)===1 ? (c.rollMean||0) : 0)*DEG;
+  const roll=((c.rollMode|0)!==0 ? (c.rollMean||0) : 0)*DEG;
   return {zen, roll};
 }
 function rebuildPreviewGeometry(){
@@ -2681,11 +2693,11 @@ function renderCrystalEditor(){
   const rr=document.createElement('div'); rr.className='row';
   const rl=document.createElement('label'); rl.textContent='滚转分布';
   const rs=document.createElement('select');
-  rs.innerHTML='<option value="0">均匀 roll</option><option value="1">高斯 roll</option>';
+  rs.innerHTML='<option value="0">均匀 roll</option><option value="1">高斯 roll</option><option value="2">拉普拉斯 roll</option>';
   rs.value=String(c.rollMode||0);
   rs.addEventListener('change', ()=>{ c.rollMode=parseInt(rs.value); if(c.rollMode && !(c.rollStd>0)) c.rollStd=5; renderCrystalEditor(); buildPreview(); });
   rr.append(rl,rs); cOri.append(rr);
-  if(c.rollMode===1){
+  if(c.rollMode!==0){
     slider(cOri,'滚转均值','rollMean',0,360,1,c,()=>{ buildPreview(); }, v=>fmt(v,0)+'°');
     logSlider(cOri,'滚转 σ（对数）','rollStd',0.01,90,c,()=>{});
   }
