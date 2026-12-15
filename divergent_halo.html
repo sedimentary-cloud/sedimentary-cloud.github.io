@@ -166,6 +166,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
         <option value="lumice">Lumice 发散光</option>
         <option value="city">陆家嘴-外滩</option>
         <option value="xiwu">西乌旗-20261211</option>
+        <option value="jinshan">金山赛科火炬市区视角</option>
       </select>
     </div>
     <div class="btns" style="margin:6px 0 2px">
@@ -1562,9 +1563,46 @@ function sceneCity(){
   };
 }
 
+// 金山赛科火炬市区视角：来自用户导出的 divergent_scene (8).json。
+// 导出文件不含 ground/bounces；沿用导出场景约定：地面关闭、内反射 3 次。
+function sceneJinshan(){
+  return {
+    sources: [{
+      id:1, name:'灯 · 20m · 10°', x:40, y:0, z:1.6,
+      half:95, tilt:180, az:0, temp:3000, intensity:20, radius:0.02, points:2, on:true, soft:0,
+      spec:[0.09108833177713913,0.04099677897488945,0.13090494268644978,0.13393467279110527,
+            0.16477797387433055,0.5041853930569711,0.7923375337924197,0.8972989407302716,1],
+    }],
+    sel: 0,
+    crystals: [
+      { id:2, name:'片状', weight:1, label:'片状 plate', short:'片状', type:0,
+        height:0.01, upper:0.3, lower:0.3, wedge:28,
+        zenMode:3, zenMean:0, zenStd:1.279, rollMode:0, rollMean:0, rollStd:0,
+        preset:'plate', faceD:null },
+      { id:2, name:'片状 2', weight:0.5, label:'片状 plate', short:'片状', type:0,
+        height:0.01, upper:0.3, lower:0.3, wedge:28,
+        zenMode:3, zenMean:0, zenStd:6.823, rollMode:0, rollMean:0, rollStd:0,
+        preset:'plate', faceD:null },
+      { id:3, name:'随机', weight:1, label:'随机取向', short:'随机', type:0,
+        height:1.2, upper:0.3, lower:0.3, wedge:28,
+        zenMode:0, zenMean:0, zenStd:0, rollMode:0, rollMean:0, rollStd:0,
+        preset:'random', faceD:null },
+    ],
+    selCrystal: 2,
+    layer: { x0:-50, x1:50, y0:-50, y1:50, z0:5, z1:6, ext:0 },
+    ground: { on:false, alb:0.9, x0:-50, x1:50, y0:-50, y1:50, prob:0.15, depth:4,
+              show3d:true, relErr:false, cap:4096 },
+    bounces: 3,
+    cam: { alt:15.100006103515625, az:1, fov:30, lens:2, res:512, x:0, y:0, z:0 },
+    render: { rays:575439937, seed:12345, mode:'gpu', mwin:0, frameRays:131072, evOffset:0, evLock:false },
+    bouncesMin: 0,
+  };
+}
+
 const SCENES = { town:{label:'小镇', build:sceneTown}, lumice:{label:'Lumice 发散光', build:sceneLumice},
                  city:{label:'陆家嘴-外滩', build:sceneCity},
-                 xiwu:{label:'西乌旗-20261211', build:sceneXiwu} };
+                 xiwu:{label:'西乌旗-20261211', build:sceneXiwu},
+                 jinshan:{label:'金山赛科火炬市区视角', build:sceneJinshan} };
 let sceneKey = 'town';
 
 const state = sceneTown();
