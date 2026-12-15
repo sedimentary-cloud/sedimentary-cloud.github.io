@@ -399,7 +399,25 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
   @fv Rbot = aBot/cos(0.5235987755982988);
   // 按"面类型"分支（与 Lumice 的槽位语义一致），不再按索引区间猜类型
   @iv kind = kindOf(fi);
-  if(kind == 0){
+  if(polyOn() != 0){
+    // faceD 生效时，按实际面多边形做扇形三角剖分的面积均匀采样
+    @iv nv = polyCount(fi);
+    @fv pu = rnd();
+    @iv tri = nv - 3;
+    for(@iv t=0;t<18;t++){
+      if(t < nv-2 && pu <= polyCdfAt(fi,t)){ tri = t; break; }
+    }
+    if(tri < 0) tri = 0;
+    @fv u1 = rnd(), u2 = rnd();
+    @fv sq = sqrt(u1);
+    @fv w0 = 1.0 - sq, w1 = sq*(1.0 - u2), w2 = sq*u2;
+    @fv v0x = polyVX(fi,0), v0y = polyVY(fi,0), v0z = polyVZ(fi,0);
+    @fv v1x = polyVX(fi,tri+1), v1y = polyVY(fi,tri+1), v1z = polyVZ(fi,tri+1);
+    @fv v2x = polyVX(fi,tri+2), v2y = polyVY(fi,tri+2), v2z = polyVZ(fi,tri+2);
+    px = v0x*w0 + v1x*w1 + v2x*w2;
+    py = v0y*w0 + v1y*w1 + v2y*w2;
+    pz = v0z*w0 + v1z*w1 + v2z*w2;
+  } else if(kind == 0){
     @fv t = float(fi)*1.0471975511965976;
     @fv ct = cos(t), stt = sin(t);
     @fv e = (2.0*rnd() - 1.0)*(A*0.5773502691896258);
@@ -742,6 +760,7 @@ function useCrystal(ci){
   const cr=crystals[ci]; if(!cr) return;
   curCry=ci;
   planes=cr.planes; areas=cr.areas; faceCount=cr.faceCount; curKinds=cr.kinds;
+  curPolyMode=cr.polyMode|0; curPolyN=cr.polyN; curPolyV=cr.polyV; curPolyCdf=cr.polyCdf;
   A=cr.A; h2=cr.h2; zTop=cr.zTop; zBot=cr.zBot; aTop=cr.aTop; aBot=cr.aBot; S=cr.S;
   zenMode=cr.zenMode; zenMean=cr.zenMean; zenStd=cr.zenStd;
   rollMode=cr.rollMode||0; rollMean=cr.rollMean||0; rollStd=cr.rollStd||0;
@@ -753,7 +772,12 @@ function setup(c){
   W = c.W; H = c.H;
   crystals = (c.crystals||[]).map(cr=>({
     planes:new Float32Array(cr.planes), areas:new Float32Array(cr.areas),
-    faceCount:cr.faceCount, kinds:new Uint8Array(cr.kinds && cr.kinds.length ? cr.kinds : deriveKinds(cr.faceCount)), A:cr.A, h2:cr.h2, zTop:cr.zTop, zBot:cr.zBot, aTop:cr.aTop, aBot:cr.aBot, S:cr.S,
+    faceCount:cr.faceCount, kinds:new Uint8Array(cr.kinds && cr.kinds.length ? cr.kinds : deriveKinds(cr.faceCount)),
+    polyMode:cr.polyMode||0,
+    polyN:new Uint8Array(cr.polyN && cr.polyN.length ? cr.polyN : new Uint8Array(20)),
+    polyV:new Float32Array(cr.polyV && cr.polyV.length ? cr.polyV : new Float32Array(20*20*3)),
+    polyCdf:new Float32Array(cr.polyCdf && cr.polyCdf.length ? cr.polyCdf : new Float32Array(20*18)),
+    A:cr.A, h2:cr.h2, zTop:cr.zTop, zBot:cr.zBot, aTop:cr.aTop, aBot:cr.aBot, S:cr.S,
     zenMode:cr.zenMode, zenMean:cr.zenMean, zenStd:cr.zenStd,
     rollMode:cr.rollMode||0, rollMean:cr.rollMean||0, rollStd:cr.rollStd||0, weight:cr.weight||1
   }));
@@ -854,6 +878,14 @@ function deriveKinds(fc){
   return k;
 }
 function kindOf(i){ return curKinds[i]|0; }
+// 面距（faceD）生效时，入口采样改用实际面多边形（扇形三角剖分）。
+let curPolyMode=0, curPolyN=null, curPolyV=null, curPolyCdf=null;
+function polyOn(){ return curPolyMode|0; }
+function polyCount(i){ return curPolyN ? curPolyN[i] : 0; }
+function polyVX(i,k){ return curPolyV[(i*20+k)*3]; }
+function polyVY(i,k){ return curPolyV[(i*20+k)*3+1]; }
+function polyVZ(i,k){ return curPolyV[(i*20+k)*3+2]; }
+function polyCdfAt(i,t){ return curPolyCdf[i*18+t]; }
 let pOutX = 0, pOutY = 0, pOutZ = 0, pOutF = 0;
 let kEvNx = 0, kEvNy = 0, kSinchi = 0, kNzr = 0, kAnz = 0, kEvK = 1;
 let kLampDx = 0, kLampDy = 0, kLampDz = 0, kLampWfac = 0;
@@ -1928,8 +1960,11 @@ function buildCrystalData(c){
   const w=c.wedge*DEG, sw=Math.sin(w), cw=Math.cos(w), tw=Math.tan(w);
   const zTop=h2*0.5 + (h1>0? h1*A/tw:0), zBot=-h2*0.5 - (h3>0? h3*A/tw:0);
   const aTop=A-(zTop-h2*0.5)*tw, aBot=A-((-h2*0.5)-zBot)*tw;
+  // 面距（faceD）生效时，入口采样改用 polyFromPlanes 得到的实际面多边形：
+  // polyN[i] 顶点数、polyV[(i*20+k)*3] 第 k 个顶点、polyCdf[i*18+t] 扇形三角剖分的归一化面积 CDF。
   const d={planes:new Float32Array(80), areas:new Float32Array(20),
-           A, h2, zTop, zBot, aTop, aBot, S:0, faceCount:8, isPyr:pyr?1:0};
+           A, h2, zTop, zBot, aTop, aBot, S:0, faceCount:8, isPyr:pyr?1:0,
+           polyMode:0, polyN:new Uint8Array(20), polyV:new Float32Array(20*20*3), polyCdf:new Float32Array(20*18)};
   d.planes.fill(0); d.areas.fill(0);
   for(let k=0;k<6;k++){
     const t=k*60*DEG, ct=Math.cos(t), st=Math.sin(t);
@@ -1979,7 +2014,38 @@ function buildCrystalData(c){
           if(!(a>1e-7)){ all=false; break; }
           ar[f.idx]=a; sum+=a;
         }
-        if(all && sum>1e-6){ d.planes=pl; d.areas=ar; d.S=sum; d.faceDApplied=true; }
+        if(all && sum>1e-6){
+          // 为实际面多边形构造扇形三角剖分的均匀采样数据。MAXV=20、MAXT=18：
+          // 面数最多 20（棱柱 8），凸多面体的面边数不会超过 19，因此足够。
+          const MAXV=20, MAXT=18;
+          const pn=new Uint8Array(20), pv=new Float32Array(20*MAXV*3), pc=new Float32Array(20*MAXT);
+          let pok=true;
+          for(const f of poly.faces){
+            const pts=f.pts, nv=pts.length, idx=f.idx;
+            if(nv<3 || nv>MAXV || idx<0 || idx>=d.faceCount){ pok=false; break; }
+            pn[idx]=nv;
+            for(let k=0;k<nv;k++){
+              const o=(idx*MAXV+k)*3;
+              pv[o]=pts[k][0]; pv[o+1]=pts[k][1]; pv[o+2]=pts[k][2];
+            }
+            let acc=0;
+            const cb=idx*MAXT;
+            for(let t=0;t<nv-2;t++){
+              const p0=pts[0], p1=pts[t+1], p2=pts[t+2];
+              const ux=p1[0]-p0[0], uy=p1[1]-p0[1], uz=p1[2]-p0[2];
+              const vx=p2[0]-p0[0], vy=p2[1]-p0[1], vz=p2[2]-p0[2];
+              const cx=uy*vz-uz*vy, cy=uz*vx-ux*vz, cz=ux*vy-uy*vx;
+              acc += 0.5*Math.sqrt(cx*cx+cy*cy+cz*cz);
+              pc[cb+t]=acc;
+            }
+            if(!(acc>1e-9)){ pok=false; break; }
+            for(let t=0;t<nv-2;t++) pc[cb+t]/=acc;
+          }
+          if(pok){
+            d.planes=pl; d.areas=ar; d.S=sum; d.faceDApplied=true;
+            d.polyN=pn; d.polyV=pv; d.polyCdf=pc; d.polyMode=1;
+          }
+        }
       }
     }
   }
@@ -3452,6 +3518,8 @@ function configCrystals(){
     const dd=crystalSets[i] || buildCrystalData(c);
       return { planes:Array.from(dd.planes), areas:Array.from(dd.areas), faceCount:dd.faceCount,
       kinds:Array.from(dd.kinds||[]),
+      polyMode:dd.polyMode||0, polyN:Array.from(dd.polyN||[]),
+      polyV:Array.from(dd.polyV||[]), polyCdf:Array.from(dd.polyCdf||[]),
       A:dd.A, h2:dd.h2, zTop:dd.zTop, zBot:dd.zBot, aTop:dd.aTop, aBot:dd.aBot, S:dd.S,
       zenMode:c.zenMode, zenMean:c.zenMean*DEG, zenStd:c.zenStd*DEG,
       rollMode:c.rollMode||0, rollMean:(c.rollMean||0)*DEG, rollStd:(c.rollStd||0)*DEG,
@@ -4127,6 +4195,10 @@ uniform vec4 uPlane[20];
 uniform float uArea[20];
 uniform int uFaceCount, uK, uHits;
 uniform int uFaceKind[20];          // 面类型表（0=侧面 1=顶盖 2=底盖 10+s=上锥 20+s=下锥）
+uniform int uPolyMode;              // 1 = 面距生效，入口采样使用实际面多边形
+uniform int uPolyN[20];             // 每个面的顶点数
+uniform float uPolyV[1200];         // 20 面 × 20 顶点 × 3 坐标
+uniform float uPolyCdf[360];        // 20 面 × 18 个扇形三角形的归一化面积 CDF
 uniform float uS, uA, uH2, uZTop, uZBot, uATop, uABot, uWMin;
 uniform int uZenMode;
 uniform float uZenMean, uZenStd;
@@ -4160,6 +4232,12 @@ float planeZ(int i){ return uPlane[i].z; }
 float planeD(int i){ return uPlane[i].w; }
 float areaOf(int i){ return uArea[i]; }
 int kindOf(int i){ return uFaceKind[i]; }
+int polyOn(){ return uPolyMode; }
+int polyCount(int i){ return uPolyN[i]; }
+float polyVX(int i,int k){ return uPolyV[(i*20+k)*3]; }
+float polyVY(int i,int k){ return uPolyV[(i*20+k)*3+1]; }
+float polyVZ(int i,int k){ return uPolyV[(i*20+k)*3+2]; }
+float polyCdfAt(int i,int t){ return uPolyCdf[i*18+t]; }
 void projSet(int i, float v){ kProj[i] = v; }
 float projGet(int i){ return kProj[i]; }
 
@@ -4562,7 +4640,7 @@ function gpuResetTrace(kmax){
   // 注意：这里的 uniform 名单必须与 initGPU 里的 trace 名单保持一致，否则换 bounces
   // 重建程序后，名单里没有的 uniform（例如批处理用的 uSrcIdx/uSrcTex）会变成 undefined。
   for(const n of ['uGndOn','uGndProb']) tl[n]=gl.getUniformLocation(p,n);
-  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceKind','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uNB','uSrcTex','uSrcIdx','uSrcTexTest']) tl[n]=gl.getUniformLocation(p,n);
+  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceKind','uFaceCount','uPolyMode','uPolyN','uPolyV','uPolyCdf','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uNB','uSrcTex','uSrcIdx','uSrcTexTest']) tl[n]=gl.getUniformLocation(p,n);
   gpuR.traceProg=p; gpuR.tl=tl; gpuR.K=kmax;
   gl.bindBuffer(gl.ARRAY_BUFFER, gpuR.tfBuf);
   gl.bufferData(gl.ARRAY_BUFFER, 262144*kmax*16, gl.DYNAMIC_COPY);
@@ -4627,7 +4705,7 @@ function initGPU(){
   }
   const tl={}, sl={}, ol={};
   for(const n of ['uGndOn','uGndProb']) tl[n]=gl.getUniformLocation(traceProg,n);
-  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceKind','uFaceCount','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uNB','uSrcTex','uSrcIdx','uSrcTexTest']) tl[n]=gl.getUniformLocation(traceProg,n);
+  for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceKind','uFaceCount','uPolyMode','uPolyN','uPolyV','uPolyCdf','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uNB','uSrcTex','uSrcIdx','uSrcTexTest']) tl[n]=gl.getUniformLocation(traceProg,n);
   for(const n of ['uSeed','uRayBase','uRoot','uK','uLens','uSlotMin','uHist','uExt','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uTint','uJeps','uLensBlur','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe','uGndW','uSrcTexTest','uSrcTex','uSrcIdx']) sl[n]=gl.getUniformLocation(splatProg,n);
   for(const n of ['uAccum','uScale','uExposure']) ol[n]=gl.getUniformLocation(toneProg,n);
   const medProg=gpuCompile(gl, GPU_TONE_VS, GPU_MED_FS, null);
@@ -4912,6 +4990,12 @@ function startUnitJob(){
   gl.uniform1fv(tl.uArea, new Float32Array(cr.areas));
   gl.uniform1i(tl.uFaceCount, cr.faceCount);
   gl.uniform1iv(tl.uFaceKind, new Int32Array(cr.kinds && cr.kinds.length ? cr.kinds : deriveKinds(cr.faceCount)));
+  gl.uniform1i(tl.uPolyMode, cr.polyMode?1:0);
+  if(cr.polyMode){
+    gl.uniform1iv(tl.uPolyN, new Int32Array(cr.polyN));
+    gl.uniform1fv(tl.uPolyV, new Float32Array(cr.polyV));
+    gl.uniform1fv(tl.uPolyCdf, new Float32Array(cr.polyCdf));
+  }
   gl.uniform1f(tl.uS, cr.S); gl.uniform1f(tl.uA, cr.A); gl.uniform1f(tl.uH2, cr.h2);
   gl.uniform1f(tl.uZTop, cr.zTop); gl.uniform1f(tl.uZBot, cr.zBot);
   gl.uniform1f(tl.uATop, cr.aTop); gl.uniform1f(tl.uABot, cr.aBot);
