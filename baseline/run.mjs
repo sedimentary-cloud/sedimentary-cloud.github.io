@@ -31,7 +31,14 @@ const METRIC_JS = `(()=>{
           prof:bin.map((v,i)=>+(v/Math.max(cnt[i],1)).toFixed(3))};
 })()`;
 
-const cdp = await launchAttach(9223);
+let cdp = null;
+for (const port of [9223, 9222]) {
+  try { cdp = await launchAttach(port); break; } catch { /* 试下一个端口 */ }
+}
+if (!cdp) {
+  console.error('没有可用的 CDP Chrome（9222 / 9223）：先运行 tools/chrome-start.cmd 启动一个。');
+  process.exit(1);
+}
 const results = [];
 for (const c of cases) {
   const p = await openPage(cdp, `http://127.0.0.1:8765/divergent_halo.html?${c.url}&rays=${c.rays}&auto=1`);
