@@ -1053,7 +1053,8 @@ function renderChunk(count){
     }
     curCapScale = capScale;
     // 柔边：按这条光线的方向在锥内的位置给强度权重；soft=0 时 curCapT 恒为 0，剖面恒等
-    curCapSoft = S0.soft || 0;
+    // 地面样本是独立二次光源（地面表已按硬边锥算好），不能乘当前直射灯的柔边剖面
+    curCapSoft = (S === gndSrc) ? 0 : (S0.soft || 0);
     curCapT = 0;
     // 剖面按光源自己的锥（cone_cos）算，而不是被冰晶层裁剪后的 capCos
     const coneCos = (S0.cone_cos===undefined ? -1 : S0.cone_cos);
@@ -4195,7 +4196,7 @@ void main(){
   float nrefr=uBandN[band];
   if(uGndOn > 0.5){
     uint hgT = hash32(uSeed ^ (uint(ray)*0x51ed270bu) ^ 0x27d4eb2du);
-    if(float(hgT>>8)*(1.0/16777216.0) < uGndProb){ capCos = -1.0; capScale = 1.0; }
+    if(float(hgT>>8)*(1.0/16777216.0) < uGndProb){ capCos = -1.0; capScale = 1.0; capSoft = 0.0; }
   }
   vec3 s0 = sampleS0(uSeed, ray, capAx, capCos);
   // 柔边：方向在锥内的位置；soft=0 或全天球（地面/无锥）时 capT 恒为 0
