@@ -172,6 +172,8 @@ button:disabled{opacity:.4;cursor:not-allowed}
         <option value="jinshan">金山赛科火炬市区视角</option>
       </select>
     </div>
+    <a id="btnOsmTool" href="?omstool=1" title="解析 .osm.pbf 路网、拖框裁剪，生成「路网路灯 + 城市上射」灯光地图"
+       style="display:block;margin:4px 0 0;text-align:center;color:#8fb3c4;font:11px ui-monospace,monospace;text-decoration:none;background:rgba(9,15,21,.6);border:1px solid #223546;border-radius:6px;padding:3px 8px">灯光地图生成器（.osm.pbf → 场景）</a>
     <div class="btns" style="margin:6px 0 2px">
       <button id="btnExportScene">导出场景</button>
       <button id="btnImportScene">导入场景</button>
@@ -6717,10 +6719,21 @@ if(!OMSTOOL) bootApp();
   $('otGen').addEventListener('click', generate);
 
   // ---- 在渲染器里打开 / 导出 ----
+  function clearToolParam(){
+    // 改回渲染器后 URL 里不该还挂着 ?omstool=1（否则刷新会回到工具界面）
+    try{
+      const p = new URLSearchParams(location.search);
+      if(!p.has('omstool')) return;
+      p.delete('omstool');
+      const qs = p.toString();
+      history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+    }catch(_){}
+  }
   $('otOpen').addEventListener('click', ()=>{
     if(!state.gen) return;
     root.style.display = 'none';
     appEl.style.display = '';
+    clearToolParam();
     if(typeof window.__openGeneratedScene === 'function') window.__openGeneratedScene(state.gen, document.getElementById('otName').value);
   });
   $('otExport').addEventListener('click', ()=>{
@@ -6738,6 +6751,7 @@ if(!OMSTOOL) bootApp();
   $('otBack').addEventListener('click', ()=>{
     root.style.display = 'none';
     appEl.style.display = '';
+    clearToolParam();
     // 主界面在工具模式下没启动过：点返回时补启动（否则是个没有主循环的空界面）
     if(!window.__appBooted && typeof bootApp === 'function') bootApp();
   });
