@@ -124,7 +124,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 #crystalPrev{width:100%;height:150px;display:block;border:1px solid var(--line);border-radius:8px;
   background:radial-gradient(circle at 50% 30%, #17222e, #0c131b)}
 .note{color:#6e8296;font-size:11px;line-height:1.5;margin-top:8px}
-.pbar{height:6px;border-radius:3px;background:#0c131b;border:1px solid var(--line);overflow:hidden;margin-top:8px}
+.pbar{display:none;height:6px;border-radius:3px;background:#0c131b;border:1px solid var(--line);overflow:hidden;margin-top:8px}
 .pbar i{display:block;height:100%;background:linear-gradient(90deg,#2f8a7f,#3fd0c0);width:0%}
 .stat{font:11px/1.6 ui-monospace,monospace;color:#8fa3b8;margin-top:6px}
 .stat b{color:var(--text)}
@@ -157,7 +157,10 @@ button:disabled{opacity:.4;cursor:not-allowed}
   </div>
 
   <aside>
-    <h1>Divergent Halo</h1><a href="./" style="float:right;margin-top:4px;color:#8fb3c4;font:11px ui-monospace,monospace;text-decoration:none;background:rgba(9,15,21,.6);border:1px solid #223546;border-radius:6px;padding:2px 8px">← 随笔</a>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+      <h1>Divergent Halo</h1>
+      <a href="./" style="flex:none;color:#8fb3c4;font:11px ui-monospace,monospace;text-decoration:none;background:rgba(9,15,21,.6);border:1px solid #223546;border-radius:6px;padding:2px 8px">← 随笔</a>
+    </div>
     <div class="sub">有限距离光源 · 光锥 · 单散射冰晕</div>
     <div class="row" style="margin:9px 0 3px">
       <label>场景</label>
@@ -232,7 +235,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
     </details>
 
     <div id="actionBar">
-      <div class="pbar"><i id="pbar"></i></div>
+      <div class="pbar" id="pbarWrap"><i id="pbar"></i></div>
       <div class="stat" id="stat">就绪</div>
       <div id="renderBtnHost"></div>
     </div>
@@ -2360,27 +2363,29 @@ function rebuildSceneGeometry(){
     const cam=state.cam;
     const alt=cam.alt*DEG, azc=cam.az*DEG;
     const f=[Math.cos(alt)*Math.cos(azc), Math.cos(alt)*Math.sin(azc), Math.sin(alt)];
-    const half=Math.min(cam.fov*0.5, 90)*DEG;
+    const half=Math.min(Math.max(cam.fov*0.5, 0.25), 90)*DEG;   // 视场 0..180° → 半角 0..90°
     const Rv=Math.max(6, Math.min(R*0.25, 80));
-    const rimR=Math.min(Rv*Math.tan(Math.min(half, 1.552)), Rv*3.0);
     view.line(EYE,[EYE[0]+f[0]*Rv,EYE[1]+f[1]*Rv,EYE[2]+f[2]*Rv],[0.55,0.78,1.0,0.8]);
-    // 视场边缘圆（垂直于视线）
+    // 视场边缘圆：距眼睛 Rv、与视线夹角 = half 的方向圆。用角度参数化（cos/sin），
+    // 不再用 Rv*tan(half)——后者在 half→90°（fov→180°）时发散，以前只能截到 3*Rv，
+    // 于是 180° 的视场画出来还是一条窄锥。half=90° 时它就是垂直于视线的平面圆。
     let uu=[0,0,1]; if(Math.abs(f[2])>0.9) uu=[1,0,0];
     let a=[f[1]*uu[2]-f[2]*uu[1], f[2]*uu[0]-f[0]*uu[2], f[0]*uu[1]-f[1]*uu[0]];
     const L=Math.hypot(a[0],a[1],a[2])||1; a=a.map(x=>x/L);
     const b=[f[1]*a[2]-f[2]*a[1], f[2]*a[0]-f[0]*a[2], f[0]*a[1]-f[1]*a[0]];
-    const C=[EYE[0]+f[0]*Rv, EYE[1]+f[1]*Rv, EYE[2]+f[2]*Rv];
-    const N=48, pts=[];
-    for(let i=0;i<=N;i++){ const th=i/N*Math.PI*2;
-      pts.push([C[0]+(a[0]*Math.cos(th)+b[0]*Math.sin(th))*rimR,
-                C[1]+(a[1]*Math.cos(th)+b[1]*Math.sin(th))*rimR,
-                C[2]+(a[2]*Math.cos(th)+b[2]*Math.sin(th))*rimR]); }
+    const ch=Math.cos(half), sh=Math.sin(half);
+    const N=64, pts=[];
+    for(let i=0;i<=N;i++){ const th=i/N*Math.PI*2, ct=Math.cos(th), st=Math.sin(th);
+      pts.push([
+        EYE[0]+(f[0]*ch+(a[0]*ct+b[0]*st)*sh)*Rv,
+        EYE[1]+(f[1]*ch+(a[1]*ct+b[1]*st)*sh)*Rv,
+        EYE[2]+(f[2]*ch+(a[2]*ct+b[2]*st)*sh)*Rv]); }
     for(let i=0;i<N;i++) view.line(pts[i],pts[i+1],[0.55,0.78,1.0,0.7]);
     for(let k=0;k<4;k++) view.line(EYE, pts[(k*N/4)|0], [0.55,0.78,1.0,0.35]);
-    // 视场中心方向的小圆盘
+    // 视场中心方向的小圆盘（锚在 EYE 上；以前漏了相机的 x/y/z）
     {
       const gr=Math.max(0.5, R*0.01), M=20;
-      const Pc=[f[0]*Rv, f[1]*Rv, EYE_HEIGHT+f[2]*Rv];
+      const Pc=[EYE[0]+f[0]*Rv, EYE[1]+f[1]*Rv, EYE[2]+f[2]*Rv];
       for(let i=0;i<M;i++){
         const t0=i/M*Math.PI*2, t1=(i+1)/M*Math.PI*2;
         view.tri(Pc,
@@ -3073,6 +3078,8 @@ function setRenderBtn(on){
   // 按钮状态同时也是「是否可拖动画面」的唯一开关
   document.body.classList.toggle('rendering', !!on);
   if(saveBtn) saveBtn.disabled=!!on;      // 渲染中不给存图（存下来的是半成品）
+  { const pb=document.getElementById('pbarWrap');
+    if(pb) pb.style.display=on?'block':'none'; }   // 没在渲染（没有进度内容）就不占位
   if(!renderBtn) return;
   renderBtn.dataset.on=on?'1':'0';
   renderBtn.textContent=on?'停止渲染':'开始渲染';
