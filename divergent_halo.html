@@ -6433,10 +6433,20 @@ if(!OMSTOOL) bootApp();
 #osmTool .otCheck{display:flex;align-items:center;gap:6px;color:#a9c3d6;cursor:pointer}
 #osmTool .otTwo{display:flex;gap:4px}
 #osmTool .otTwo input{flex:1;min-width:0}
-#osmTool .otClsWrap{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px}
-#osmTool .otCls{display:inline-flex;align-items:center;gap:4px;font-size:10px;color:#a9c3d6;cursor:pointer}
-#osmTool .otCls .sw{display:inline-block;width:8px;height:8px;border-radius:2px}
-#osmTool .otCls input{margin:0}
+#osmTool .otClsHead{display:flex;align-items:center;justify-content:space-between;margin-top:8px;color:#9fc6e0;font-size:11px}
+#osmTool .otClsHead>span:last-child{display:flex;gap:4px}
+#osmTool .otClsHead button{font-size:10px;padding:2px 8px;border-radius:6px}
+#osmTool .otClsWrap{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+#osmTool .otChip{position:relative;display:inline-flex;align-items:center;gap:5px;padding:2px 8px 2px 6px;
+  border:1px solid #223546;border-radius:999px;background:#0c1620;color:#7c92a6;font-size:10px;line-height:1.7;
+  cursor:pointer;user-select:none}
+#osmTool .otChip input{position:absolute;opacity:0;width:0;height:0;pointer-events:none}
+#osmTool .otChip .sw{display:inline-block;width:8px;height:8px;border-radius:2px;opacity:.35}
+#osmTool .otChip:hover{border-color:#35506a;color:#a9c3d6}
+#osmTool .otChip.on{background:#16302c;border-color:#2f8a7f;color:#d9fff9}
+#osmTool .otChip.on .sw{opacity:1}
+#osmTool .otChip.on::after{content:'✓';margin-left:1px;color:#7fe6da;font-size:10px}
+#osmTool .otChip:focus-within{outline:2px solid #4ef;outline-offset:1px}
 `;
   document.head.append(css);
 
@@ -6474,7 +6484,7 @@ if(!OMSTOOL) bootApp();
         <h3>生成</h3>
         <div class="otRow"><span>场景名称</span><input id="otName" type="text" placeholder="例如 上海路网 2026-12-17"></div>
         <details class="otAdv" id="otAdv">
-          <summary>高级参数（间距 / 灯高 / 光通量 / 色温 / 合并格 / 上射比例 / 道路等级）</summary>
+          <summary>高级参数</summary>
           <div class="otAdvBody">
             <div class="otRow"><span>灯间距倍率（1=按等级标准）</span><input id="otSpacing" type="number" min="0.2" max="5" step="0.1" value="1"></div>
             <div class="otRow"><span>单灯光通量倍率</span><input id="otFluxMul" type="number" min="0.1" max="10" step="0.1" value="1"></div>
@@ -6485,6 +6495,7 @@ if(!OMSTOOL) bootApp();
             <div class="otRow"><span>灯组弧长 m</span><input id="otMerge" type="number" min="1" step="1" disabled></div>
             <div class="otRow"><span>上射格 m</span><input id="otUcell" type="number" min="1" step="1" disabled></div>
             <div class="otRow"><span>上射比例 盒内 / 盒外</span><span class="otTwo"><input id="otFreeIn" type="number" min="0" max="1" step="0.01" value="0.05"><input id="otFreeOut" type="number" min="0" max="1" step="0.01" value="0.95"></span></div>
+            <div class="otClsHead"><span>道路等级</span><span><button id="otClsAll" type="button">全选</button><button id="otClsNone" type="button">全不选</button></span></div>
             <div class="otClsWrap" id="otClasses"></div>
           </div>
         </details>
@@ -6709,13 +6720,23 @@ if(!OMSTOOL) bootApp();
   $('otAutoGrid').addEventListener('change', syncOpts);
   { const box = $('otClasses');
     for(const c of HW){
-      const lab = document.createElement('label'); lab.className = 'otCls';
-      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = true;
-      cb.addEventListener('change', ()=>{ if(cb.checked) GOP.classes.add(c); else GOP.classes.delete(c); });
+      const lab = document.createElement('label'); lab.className = 'otChip';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = true; cb.value = c;
       const sw = document.createElement('i'); sw.className = 'sw'; sw.style.background = classColor(c);
-      lab.append(cb, sw, document.createTextNode(c));
+      const tx = document.createElement('span'); tx.textContent = c;
+      lab.append(cb, sw, tx);
+      lab.classList.toggle('on', cb.checked);
+      cb.addEventListener('change', ()=>{
+        lab.classList.toggle('on', cb.checked);
+        if(cb.checked) GOP.classes.add(c); else GOP.classes.delete(c);
+      });
       box.append(lab);
-    } }
+    }
+    const setAll = (on)=>{ for(const cb of box.querySelectorAll('input')){
+      if(cb.checked !== on){ cb.checked = on; cb.dispatchEvent(new Event('change', {bubbles:true})); } } };
+    $('otClsAll').addEventListener('click', ()=>setAll(true));
+    $('otClsNone').addEventListener('click', ()=>setAll(false));
+  }
   syncOpts();
 
   // ---- 生成 ----
