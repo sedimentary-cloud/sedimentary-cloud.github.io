@@ -6311,6 +6311,7 @@ if(!OMSTOOL) bootApp();
         const u8 = new Uint8Array(e.data.buf);
         // ---- 第一遍：way（只要 highway 白名单里的路，排除隧道/盖顶） ----
         const ways = []; const need = new Set();
+        const nameTable = ['']; const nameMap = new Map();   // 路名表（0 = 无名）
         let nBlk = 0, nWays = 0;
         for await(const [type, data] of blocks(u8)){
           if(type !== 'OSMData') continue;
@@ -6332,17 +6333,22 @@ if(!OMSTOOL) bootApp();
                 else if(wno === 8) refs = packedD(wv);
               }
               if(!keys || !vals || !refs) continue;
-              let hw = null, tun = null, cov = null;
+              let hw = null, tun = null, cov = null, nm = null, rf = null;
               for(let i = 0; i < keys.length; i++){
                 const k = strings[keys[i]];
                 if(k === 'highway') hw = strings[vals[i]];
                 else if(k === 'tunnel') tun = strings[vals[i]];
                 else if(k === 'covered') cov = strings[vals[i]];
+                else if(k === 'name') nm = strings[vals[i]];
+                else if(k === 'ref') rf = strings[vals[i]];
               }
               if(!hw || !HWi.has(hw)) continue;
               if(tun && tun !== 'no') continue;
               if(cov === 'yes') continue;
-              ways.push([HWi.get(hw), refs]);
+              let ni = 0;                                    // 路名索引：优先 name，其次 ref（G40 之类）
+              const tx = nm || rf;
+              if(tx){ ni = nameMap.get(tx); if(ni === undefined){ ni = nameTable.length; nameMap.set(tx, ni); nameTable.push(tx); } }
+              ways.push([HWi.get(hw), refs, ni]);
               for(const r of refs) need.add(r);
             }
           }
@@ -6352,9 +6358,16 @@ if(!OMSTOOL) bootApp();
 
         // ---- 第二遍：dense nodes（只要 roads 引用到的 id） ----
         const coord = new Map();
+        const places = [];                                   // place=* 节点（地名）
         nBlk = 0;
         for await(const [type, data] of blocks(u8)){
           if(type !== 'OSMData') continue;
+          let strings = [];                                  // 节点标签也要查字符串表
+          for(const [no, v] of fields(data, 0, data.length)){
+            if(no !== 1) continue;
+            for(const [sno, sv] of fields(v, 0, v.length)) if(sno === 1) strings.push(dec.decode(sv));
+            break;
+          }
           let gran = 100, latOff = 0, lonOff = 0;
           for(const [no, v] of fields(data, 0, data.length)){
             if(no === 17) gran = v; else if(no === 19) latOff = v; else if(no === 20) lonOff = v;
@@ -6364,14 +6377,27 @@ if(!OMSTOOL) bootApp();
             if(no !== 2) continue;
             for(const [gno, gv] of fields(v, 0, v.length)){
               if(gno !== 2) continue;
-              let ids = null, lats = null, lons = null;
+              let ids = null, lats = null, lons = null, kv = null;
               for(const [dno, dv] of fields(gv, 0, gv.length)){
                 if(dno === 1) ids = packedD(dv);
                 else if(dno === 8) lats = packedD(dv);
                 else if(dno === 9) lons = packedD(dv);
+                else if(dno === 10) kv = packed(dv);           // keys_vals：交替 key,val，0 结束
               }
               if(!ids || !lats || !lons) continue;
+              let kp = 0, plPlace = null, plName = null;
               for(let i = 0; i < ids.length; i++){
+                plPlace = null; plName = null;
+                if(kv){
+                  while(kp < kv.length && kv[kp] !== 0){
+                    const kk = strings[kv[kp]], vv = strings[kv[kp+1]] || '';
+                    if(kk === 'place') plPlace = vv; else if(kk === 'name') plName = vv;
+                    kp += 2;
+                  }
+                  if(kp < kv.length) kp++;               // 跳过 0 分隔符
+                }
+                if(plPlace && plName)
+                  places.push({la: latOff*1e-9 + sc*lats[i], lo: lonOff*1e-9 + sc*lons[i], n: plName, p: plPlace});
                 if(!need.has(ids[i])) continue;
                 coord.set(ids[i], [latOff*1e-9 + sc*lats[i], lonOff*1e-9 + sc*lons[i]]);
               }
@@ -6401,9 +6427,11 @@ if(!OMSTOOL) bootApp();
         const coords = new Float32Array(pts);
         const starts = new Int32Array(start);
         const hws = new Uint8Array(hwArr);
+        const wayName = new Uint32Array(ways.map(w => w[2] || 0));
         self.postMessage({t:'done', hw:hws, start:starts, xy:coords, hwNames:HW,
+          wayName, nameTable, places,
           center:{lat:latc, lon:lonc}, ways:hws.length, points:coords.length/2},
-          [coords.buffer, starts.buffer, hws.buffer]);
+          [coords.buffer, starts.buffer, hws.buffer, wayName.buffer]);
       }catch(err){
         self.postMessage({t:'error', message: String(err && err.message || err)});
       }
@@ -6603,6 +6631,67 @@ if(!OMSTOOL) bootApp();
       g.strokeStyle = classColor(R.hwNames[cls]);
       g.lineWidth = 1.1;
       g.stroke(p);
+    }
+    // ---- 文字标注（仅展示）：先地名后路名，用网格占用避免互相压住 ----
+    {
+      const fsPx = s;                                    // 像素/米
+      const occ = new Set();
+      const free = (px, py, w, h) => {
+        const c0 = Math.floor((px - w/2)/64), c1 = Math.floor((px + w/2)/64);
+        const r0 = Math.floor((py - h/2)/18), r1 = Math.floor((py + h/2)/18);
+        for(let r = r0; r <= r1; r++) for(let c = c0; c <= c1; c++) if(occ.has(r*100000 + c)) return false;
+        for(let r = r0; r <= r1; r++) for(let c = c0; c <= c1; c++) occ.add(r*100000 + c);
+        return true;
+      };
+      const placeMin = (kind) => {
+        switch(kind){
+          case 'city': return 0;
+          case 'town': case 'borough': return 0.0015;
+          case 'village': case 'suburb': return 0.004;
+          case 'quarter': case 'neighbourhood': return 0.012;
+          case 'hamlet': case 'locality': return 0.02;
+          default: return 0.02;
+        }
+      };
+      const placeFont = { city:15, town:13, borough:12, village:11, suburb:11, quarter:10, neighbourhood:10, hamlet:10, locality:10 };
+      const places = state.places;
+      if(places && places.length){
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        for(const pl of places){
+          if(fsPx < placeMin(pl.kind)) continue;
+          const px = (pl.x - x0)*s, py = (y1 - pl.y)*s;
+          if(px < -200 || py < -40 || px > cw + 200 || py > ch + 40) continue;
+          const fz = placeFont[pl.kind] || 10;
+          const w = Math.max(30, pl.name.length * fz * 1.02);
+          if(!free(px, py, w + 10, fz + 8)) continue;
+          g.font = (pl.kind === 'city' || pl.kind === 'town' ? '600 ' : '') + fz + 'px sans-serif';
+          g.lineWidth = 3; g.strokeStyle = 'rgba(6,11,15,0.85)'; g.strokeText(pl.name, px, py);
+          g.fillStyle = pl.kind === 'city' || pl.kind === 'town' ? 'rgba(232,243,251,0.95)' : 'rgba(180,204,224,0.88)';
+          g.fillText(pl.name, px, py);
+        }
+      }
+      const RL = state.roadLabels;
+      if(RL && RL.n && s >= 0.004){
+        g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '10px sans-serif';
+        let drawn = 0;
+        for(let i = 0; i < RL.n && drawn < 260; i++){
+          if(s < 0.011 && !RL.major[i]) continue;        // 缩得很小时只标快速路/主干路
+          if(RL.len[i] * s < 70) continue;               // 屏幕上太短的不标
+          const px = (RL.x[i] - x0)*s, py = (y1 - RL.y[i])*s;
+          if(px < -80 || py < -20 || px > cw + 80 || py > ch + 20) continue;
+          const nm = R.names[RL.ni[i]];
+          if(!nm) continue;
+          const w = Math.min(180, nm.length * 10.4);
+          if(!free(px, py, w, 16)) continue;
+          let ang = RL.ang[i];
+          if(ang > Math.PI/2) ang -= Math.PI; else if(ang < -Math.PI/2) ang += Math.PI;
+          g.save(); g.translate(px, py); g.rotate(ang);
+          g.lineWidth = 3; g.strokeStyle = 'rgba(6,11,15,0.8)'; g.strokeText(nm, 0, 0);
+          g.fillStyle = 'rgba(196,214,230,0.86)'; g.fillText(nm, 0, 0);
+          g.restore();
+          drawn++;
+        }
+      }
     }
     cache.x0 = x0; cache.x1 = x1; cache.y0 = y0; cache.y1 = y1;
     cache.scale = s; cache.w = cw; cache.h = ch;
@@ -6954,7 +7043,44 @@ if(!OMSTOOL) bootApp();
           : `解析节点… 块 ${m.blocks} · 已取 ${m.found}/${m.need}`;
       } else if(m.t === 'done'){
         parsing = false;
-        state.roads = { ways: m.ways, points: m.points, hw: m.hw, start: m.start, xy: m.xy, hwNames: m.hwNames, center: m.center };
+        state.roads = { ways: m.ways, points: m.points, hw: m.hw, start: m.start, xy: m.xy, hwNames: m.hwNames,
+                        center: m.center, wayName: m.wayName, names: m.nameTable };
+        { // 地名（place=* 节点）→ 预览坐标
+          const KLAT = 111320, KLON = 111320 * Math.cos(m.center.lat * Math.PI/180);
+          state.places = (m.places || []).map(p => ({
+            x: (p.lo - m.center.lon) * KLON, y: (p.la - m.center.lat) * KLAT, name: p.n, kind: p.p }));
+        }
+        { // 路名标注几何：中点、屏幕朝向、总长、大类标记
+          const ln = [], lx = [], ly = [], la = [], ll = [], ni = [], mj = [];
+          let any = false;
+          for(let wi = 0; wi < m.ways; wi++){
+            const nameIdx = m.wayName[wi];
+            if(!nameIdx) continue;
+            const s0 = m.start[wi], e = m.start[wi+1];
+            if(e - s0 < 2) continue;
+            let len = 0, midLen = 0;
+            for(let i = s0+1; i < e; i++) len += Math.hypot(m.xy[2*i]-m.xy[2*i-2], m.xy[2*i+1]-m.xy[2*i-1]);
+            if(len < 8) continue;
+            const halfLen = len / 2;
+            let acc = 0, mi = s0;
+            for(let i = s0+1; i < e; i++){
+              const d = Math.hypot(m.xy[2*i]-m.xy[2*i-2], m.xy[2*i+1]-m.xy[2*i-1]);
+              if(acc + d >= halfLen || i === e-1){ mi = i; break; }
+              acc += d;
+            }
+            const ax = m.xy[2*mi-2], ay = m.xy[2*mi-1];
+            const bx = m.xy[2*mi], by = m.xy[2*mi+1];
+            const dx = bx-ax, dy = by-ay, L = Math.hypot(dx, dy) || 1;
+            lx.push((ax+bx)/2); ly.push((ay+by)/2);
+            la.push(Math.atan2(-dy, dx));               // 屏幕坐标下的朝向（y 翻转）
+            ll.push(len); ni.push(nameIdx);
+            mj.push(/^(motorway|trunk|primary)/.test(m.hwNames[m.hw[wi]]));
+            any = true;
+          }
+          state.roadLabels = any ? { n: lx.length, x: Float32Array.from(lx), y: Float32Array.from(ly),
+            ang: Float32Array.from(la), len: Float32Array.from(ll), ni: Uint32Array.from(ni),
+            major: new Uint8Array(mj) } : null;
+        }
         // 预计算每条的包围盒用于裁剪绘制
         const n = m.ways, wb = new Float32Array(n*4);
         for(let wi = 0; wi < n; wi++){
