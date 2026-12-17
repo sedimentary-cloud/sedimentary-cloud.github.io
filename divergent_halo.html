@@ -61,6 +61,8 @@ h2 .hint{color:var(--dim);letter-spacing:0;text-transform:none;font-weight:400;f
 .sec[open]>summary::before{content:'▾'}
 .sec>summary:hover{color:#7fe6da}
 .sec>summary .hint{margin-left:auto;color:var(--dim);letter-spacing:0;text-transform:none;font-weight:400;font-size:10px}
+.hint{font-size:11px;color:var(--dim);line-height:1.5}
+.sub>summary .hint{margin-left:auto;color:var(--dim);font-weight:400}
 .secBody{padding:0 0 10px}
 /* 卡片内的二级折叠（高级项） */
 .sub{margin:8px 0 2px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);padding:0 9px}
@@ -115,10 +117,12 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .nm2{font-size:12px;color:var(--txt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mono2{font:10px ui-monospace,monospace;color:var(--dim);white-space:nowrap}
 .srcRow{display:grid;grid-template-columns:14px 14px 1fr auto;align-items:center;gap:8px;
-  padding:6px 8px;border:1px solid var(--line);border-radius:8px;cursor:pointer;margin-bottom:6px;background:#0e141b}
+  padding:6px 8px;border:1px solid var(--line);border-radius:8px;cursor:pointer;background:#0e141b}
 .cryRow{display:grid;grid-template-columns:88px 1fr auto;align-items:center;gap:8px;
   padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);cursor:pointer}
 .srcRow.sel{border-color:var(--accent);box-shadow:0 0 0 1px rgba(63,208,192,.25) inset}
+.srcRow:hover{border-color:#2b3f52}
+.cryRow:hover{border-color:#2b3f52}
 .swatch{width:12px;height:12px;border-radius:3px}
 .srcRow .nm{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .srcRow .pos{color:var(--dim);font:10px/1 ui-monospace,monospace}
@@ -131,6 +135,9 @@ button:disabled{opacity:.4;cursor:not-allowed}
 #crystalPrev{width:100%;height:150px;display:block;border:1px solid var(--line);border-radius:8px;
   background:radial-gradient(circle at 50% 30%, #17222e, #0c131b)}
 .note{color:#6e8296;font-size:11px;line-height:1.5;margin-top:8px}
+.renderActions{display:flex;gap:8px;align-items:stretch;margin-top:6px}
+.renderActions button.primary{flex:1;min-width:0}
+.renderActions .savePng{flex:0 0 auto}
 .pbar{display:none;height:6px;border-radius:3px;background:#0c131b;border:1px solid var(--line);overflow:hidden;margin-top:8px}
 .pbar i{display:block;height:100%;background:linear-gradient(90deg,#2f8a7f,#3fd0c0);width:0%}
 .stat{font:11px/1.6 ui-monospace,monospace;color:#8fa3b8;margin-top:6px}
@@ -180,7 +187,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
       </select>
     </div>
     <button id="btnOsmTool" class="primary" title="解析 .osm.pbf 路网、拖框裁剪，生成「路网路灯 + 城市上射」灯光地图"
-       style="display:block;width:100%;margin:5px 0 0;font-size:11px">灯光地图生成器（.osm.pbf → 场景）</button>
+       style="display:block;width:100%;margin:5px 0 0">灯光地图生成器（.osm.pbf → 场景）</button>
     <div class="btns" style="margin:6px 0 2px">
       <button id="btnExportScene">导出场景</button>
       <button id="btnImportScene">导入场景</button>
@@ -2600,9 +2607,8 @@ function renderSourceList(){
   let flt=$('srcFilter');
   if(!flt){
     const wrap=document.createElement('div'); wrap.id='srcFindWrap';
-    flt=document.createElement('input'); flt.id='srcFilter';
+    flt=document.createElement('input'); flt.id='srcFilter'; flt.type='text';
     flt.placeholder='搜索光源名称（如 射灯 / 外滩 / 路灯）';
-    flt.style.cssText='width:100%;box-sizing:border-box;padding:4px 6px;font:12px ui-monospace,monospace;background:#0b1218;color:#cfe3ee;border:1px solid #223546;border-radius:6px';
     flt.addEventListener('input', ()=>renderSourceList());
     // 检索后批量开关：作用于「所有匹配项」，不只是列表里显示的那几十行
     const bar=document.createElement('div'); bar.id='srcBulk';
@@ -2700,6 +2706,10 @@ function renderSourceEditor(){
   const box=$('srcEditor'); box.innerHTML='';
   const s=state.sources[state.sel];
   if(!s) return;
+  const head=document.createElement('div'); head.className='cardT';
+  head.style.cssText='margin:10px 0 0;padding-top:9px;border-top:1px solid var(--line)';
+  head.textContent='选中光源 · '+(state.sel+1)+' / '+state.sources.length;
+  box.append(head);
   const nameRow=document.createElement('div'); nameRow.className='row';
   const nl=document.createElement('label'); nl.textContent='名称';
   const ni=document.createElement('input'); ni.type='text'; ni.value=s.name;
@@ -3162,7 +3172,6 @@ function renderRenderEditor(){
     box.append(hint2);
   }
   const btn=document.createElement('button'); btn.className='primary'; btn.textContent='开始渲染';
-  btn.style.width='100%';
   renderBtn=btn;
   btn.addEventListener('click', ()=>{
     if(btn.dataset.on==='1'){
@@ -3178,15 +3187,16 @@ function renderRenderEditor(){
   const save=document.createElement('button');
   save.textContent='保存 PNG';
   save.className='savePng';
-  save.style.marginTop='6px'; save.style.width='100%';
+
   save.addEventListener('click', ()=>{
     const src = (resultCanvas==='viewimg') ? $('viewimg') : $('viewgpu');
     src.toBlob(b=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='divergent_halo.png'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); }, 'image/png');
   });
   saveBtn=save;
   save.disabled=!!rendering;                 // 面板可能在渲染中被重建
-  if(host){ host.innerHTML=''; host.append(btn, save); }
-  else { box.append(btn, save); }
+  const actions=document.createElement('div'); actions.className='renderActions'; actions.append(btn, save);
+  if(host){ host.innerHTML=''; host.append(actions); }
+  else { box.append(actions); }
 }
 
 // 停止正在进行的渲染（场景切换前调用）
