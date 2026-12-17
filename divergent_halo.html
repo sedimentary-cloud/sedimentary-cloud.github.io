@@ -1188,8 +1188,13 @@ self.onmessage = function(e){
      §5 GUI 控件与各面板          §6 渲染控制（Worker、标签页、拖动看）
      §7 GPU 渲染器（着色器与管线） §8 地面辐亮度表（四叉树）
      §9 导入导出                 §10 诊断开关（URL 参数）  §11 启动
+   隐藏工具：URL 追加 ?omstool=1 进入「灯光地图生成器」——解析 .osm.pbf、拖框裁剪、
+   生成路网路灯+城市上射。它是一段独立 <script>（文件末尾），工具模式下主界面不启动。
    ========================================================================== */
 const DEG = Math.PI/180;
+// ?omstool=1：整页切到「灯光地图生成器」——一个与渲染界面完全隔离的隐藏工具
+// （文件末尾那段 <script>），主界面在工具模式下不会启动。
+const OMSTOOL = /[?&]omstool=1/.test(location.search);
 // ================= §1 常量与工具 =================
 const $ = id => document.getElementById(id);
 
@@ -3270,18 +3275,22 @@ function doRedo(){
   refreshAll();
 }
 function clearUndo(){ _txn=null; _undoStack.length=0; _redoStack.length=0; }
-document.addEventListener('pointerdown', ()=>{ beginEdit(); }, true);
-document.addEventListener('pointerup', ()=>{ setTimeout(()=>endEdit('编辑'),0); }, true);
-document.addEventListener('pointercancel', ()=>{ setTimeout(()=>endEdit('编辑'),0); }, true);
+// 工具模式（?omstool=1）下这些事务钩子不介入：主界面没有启动，state 也不是用户正在看的东西
+document.addEventListener('pointerdown', ()=>{ if(OMSTOOL) return; beginEdit(); }, true);
+document.addEventListener('pointerup', ()=>{ if(OMSTOOL) return; setTimeout(()=>endEdit('编辑'),0); }, true);
+document.addEventListener('pointercancel', ()=>{ if(OMSTOOL) return; setTimeout(()=>endEdit('编辑'),0); }, true);
 document.addEventListener('focusin', e=>{
+  if(OMSTOOL) return;
   const t=e.target&&e.target.tagName;
   if(t==='INPUT'||t==='SELECT'||t==='TEXTAREA') beginEdit();
 }, true);
 document.addEventListener('focusout', e=>{
+  if(OMSTOOL) return;
   const t=e.target&&e.target.tagName;
   if(t==='INPUT'||t==='SELECT'||t==='TEXTAREA') endEdit('编辑');
 }, true);
 document.addEventListener('keydown', e=>{
+  if(OMSTOOL) return;
   if(!(e.ctrlKey||e.metaKey) || e.key.toLowerCase()!=='z') return;
   const t=(document.activeElement&&document.activeElement.tagName)||'';
   if(t==='INPUT'||t==='TEXTAREA') return;          // 输入框里让浏览器自己撤销
@@ -3291,6 +3300,8 @@ document.addEventListener('keydown', e=>{
 
 // 切换场景预设：整体替换 state 的各个部分并重建 UI / 3D / 预览
 function applyScenePreset(key){
+  if(key==='__gen'){ $('stat').textContent='场景：生成的灯光地图'; return; }
+  { const o=$('optGen'); if(o) o.remove(); }
   const k = SCENES[key] ? key : 'town';
   stopRenderNow();
   const def=defaultState();
@@ -3305,6 +3316,28 @@ function applyScenePreset(key){
   buildCrystal(); buildScene(); buildPreview(); renderAll();
   $('stat').textContent='场景：'+SCENES[k].label;
 }
+// 打开「灯光地图生成器」生成/导入的场景：先启动主界面（若还没启动），再整份替换 state。
+// 工具模式下面板是隐藏的，这里会把 #app 交还给用户；生成的场景作为一个伪预设出现在下拉框里。
+function openGeneratedScene(sc){
+  if(!window.__appBooted) bootApp();
+  const def = defaultState();
+  for(const f of Object.keys(def)) state[f] = (sc && sc[f] !== undefined) ? sc[f] : def[f];
+  if(!DEV.gpu) state.render.mode='cpu';
+  state.sel = Math.max(0, Math.min((sc && sc.sel) | 0, state.sources.length - 1));
+  state.selCrystal = Math.max(0, Math.min((sc && sc.selCrystal) | 0, state.crystals.length - 1));
+  clearUndo();
+  const selEl = $('sceneSel');
+  if(selEl){
+    let o = document.getElementById('optGen');
+    if(!o){ o = document.createElement('option'); o.id = 'optGen'; o.value = '__gen'; o.textContent = '生成的灯光地图'; selEl.append(o); }
+    selEl.value = '__gen';
+  }
+  sceneKey = '__gen';
+  buildCrystal(); buildScene(); buildPreview(); renderAll();
+  if(window.__mapRefit) window.__mapRefit();
+  $('stat').textContent = '已载入生成的灯光地图：' + state.sources.length + ' 个光源';
+}
+window.__openGeneratedScene = openGeneratedScene;
 
 // ================= §6 渲染控制 =================
 let worker=null, running=false, imgCtx=null;
@@ -6012,6 +6045,10 @@ $('btnClearSrc').addEventListener('click', ()=>{
   renderAll();
 });
 
+// ---- §11 启动（包成函数：?omstool=1 时先不启动，等生成器调用 __openGeneratedScene）----
+function bootApp(){
+  if(window.__appBooted) return;
+  window.__appBooted = true;
 buildCrystal();
 setupSceneButtons();
 const _sceneSel=$('sceneSel');
@@ -6037,6 +6074,700 @@ requestAnimationFrame(function loop(){
   }
   requestAnimationFrame(loop);
 });
+}
+if(!OMSTOOL) bootApp();
+</script>
+<!-- ================= 隐藏工具：灯光地图生成器（?omstool=1） =================
+     输入 .osm.pbf → 解析路网 → 拖框裁剪 → 生成「路网路灯 + 城市上射」光源 →
+     在渲染器里打开 / 导出场景 JSON。与主界面完全隔离（工具模式下 #app 不启动、不显示）。 -->
+<script>
+/* ============================================================================
+   灯光地图生成器 —— 由 divergent_halo.html 内嵌的隐藏工具界面（?omstool=1）
+   把 OSM .osm.pbf 解析成「路网路灯 + 城市上射」光源，拖框裁剪后生成可直接渲染的场景。
+   所有逻辑与 tools/build-lightmap.mjs 同源：同样的 highway 白名单、路灯规则表、
+   网格合并、上射聚合；地标/点缀那一套上海专用数据不搬来这里。
+   ========================================================================== */
+(function(){
+  if(!/[?&]omstool=1/.test(location.search)) return;
+
+  const HW = ['motorway','trunk','primary','secondary','tertiary','unclassified','residential','living_street','pedestrian',
+              'motorway_link','trunk_link','primary_link','secondary_link','tertiary_link'];
+  // 路灯规则（CJJ 45-2015 表 + 上海实践），与 tools/build-lightmap.mjs 的 RULE 一致
+  const RULE = {
+    motorway:{H:12,S:36,F:24000,K:3000,layout:'both'},
+    trunk:{H:12,S:36,F:24000,K:3000,layout:'both'},
+    primary:{H:12,S:36,F:20000,K:3000,layout:'both'},
+    secondary:{H:10,S:30,F:12000,K:2900,layout:'both'},
+    tertiary:{H:9,S:28,F:9000,K:2800,layout:'stagger'},
+    unclassified:{H:8,S:25,F:7000,K:2600,layout:'one'},
+    residential:{H:8,S:25,F:6500,K:2500,layout:'one'},
+    living_street:{H:5,S:15,F:3000,K:2200,layout:'one'},
+    pedestrian:{H:5,S:15,F:3500,K:2200,layout:'one'},
+  };
+  for(const b of ['motorway','trunk','primary','secondary','tertiary'])
+    RULE[b+'_link'] = Object.assign({}, RULE[b], {S: RULE[b].S*1.2});
+  const SIDES = {one:1, stagger:1, both:2};
+  const FREE = 0.05;                     // 盒内灯具自身向上的比例（与本地脚本一致）
+  const UP_IN = 5000/5400;               // 「盒内」阈值 / 裁剪半宽（本地脚本 5000/5400）
+  const CLASS_COLOR = {motorway:'#ff9a3c',trunk:'#ffad55',primary:'#ffd24a',secondary:'#f1e37b',tertiary:'#b9d78a',
+    unclassified:'#86aecb',residential:'#6d8ea8',living_street:'#9a8fc0',pedestrian:'#c090d0'};
+  const classColor = (c) => CLASS_COLOR[c] || CLASS_COLOR[c.replace(/_link$/,'')] || '#7d95a8';
+  const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+
+  // ---------------- PBF 解析 Worker（自包含：Node 的 fs/zlib 换成 Blob + DecompressionStream） --------
+  function pbfWorkerMain(){
+    const HW = ['motorway','trunk','primary','secondary','tertiary','unclassified','residential','living_street','pedestrian',
+                'motorway_link','trunk_link','primary_link','secondary_link','tertiary_link'];
+    const HWi = new Map(HW.map((n,i)=>[n,i]));
+    const dec = new TextDecoder();
+    const zz = v => (v % 2 === 1 ? -(Math.floor(v/2) + 1) : Math.floor(v/2));
+    function rv(a, p){ let r=0, s=0, b; do { b=a[p++]; r += (b & 0x7f) * Math.pow(2, s); s += 7; } while (b & 0x80); return [r, p]; }
+    function* fields(a, st, en){
+      let p = st;
+      while(p < en){
+        let t; [t, p] = rv(a, p);
+        const no = Math.floor(t/8), w = t % 8;
+        if(w === 0){ let v; [v, p] = rv(a, p); yield [no, v]; }
+        else if(w === 2){ let n; [n, p] = rv(a, p); yield [no, a.subarray(p, p+n)]; p += n; }
+        else if(w === 5){ yield [no, a[p] | (a[p+1]<<8) | (a[p+2]<<16) | (a[p+3]<<24)]; p += 4; }
+        else if(w === 1){ p += 8; }
+        else throw new Error('unsupported wire type ' + w);
+      }
+    }
+    function packed(a){ const o=[]; let p=0; while(p<a.length){ let v; [v,p]=rv(a,p); o.push(v); } return o; }
+    function packedD(a){ const o=[]; let acc=0, p=0; while(p<a.length){ let v; [v,p]=rv(a,p); acc += zz(v); o.push(acc); } return o; }
+    async function inflate(u8){
+      const st = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate'));
+      return new Uint8Array(await new Response(st).arrayBuffer());
+    }
+    async function* blocks(u8){
+      let off = 0; const n = u8.length;
+      while(off + 4 <= n){
+        const hl = ((u8[off]<<24) | (u8[off+1]<<16) | (u8[off+2]<<8) | u8[off+3]) >>> 0;
+        off += 4;
+        if(hl <= 0 || off + hl > n) break;
+        const hdr = u8.subarray(off, off + hl); off += hl;
+        let type = '', ds = 0;
+        for(const [no, v] of fields(hdr, 0, hdr.length)){
+          if(no === 1) type = dec.decode(v); else if(no === 3) ds = v;
+        }
+        if(off + ds > n) break;
+        const blob = u8.subarray(off, off + ds); off += ds;
+        let raw = null, z = null;
+        for(const [no, v] of fields(blob, 0, blob.length)){
+          if(no === 1) raw = v; else if(no === 3) z = v;
+        }
+        const data = raw || (z ? await inflate(z) : null);
+        if(data) yield [type, data];
+      }
+    }
+
+    self.onmessage = async (e)=>{
+      if(!e.data || e.data.cmd !== 'parse') return;
+      try{
+        const u8 = new Uint8Array(e.data.buf);
+        // ---- 第一遍：way（只要 highway 白名单里的路，排除隧道/盖顶） ----
+        const ways = []; const need = new Set();
+        let nBlk = 0, nWays = 0;
+        for await(const [type, data] of blocks(u8)){
+          if(type !== 'OSMData') continue;
+          let strings = [];
+          for(const [no, v] of fields(data, 0, data.length)){
+            if(no !== 1) continue;
+            for(const [sno, sv] of fields(v, 0, v.length)) if(sno === 1) strings.push(dec.decode(sv));
+            break;
+          }
+          for(const [no, v] of fields(data, 0, data.length)){
+            if(no !== 2) continue;
+            for(const [gno, gv] of fields(v, 0, v.length)){
+              if(gno !== 3) continue;
+              nWays++;
+              let keys = null, vals = null, refs = null;
+              for(const [wno, wv] of fields(gv, 0, gv.length)){
+                if(wno === 2) keys = packed(wv);
+                else if(wno === 3) vals = packed(wv);
+                else if(wno === 8) refs = packedD(wv);
+              }
+              if(!keys || !vals || !refs) continue;
+              let hw = null, tun = null, cov = null;
+              for(let i = 0; i < keys.length; i++){
+                const k = strings[keys[i]];
+                if(k === 'highway') hw = strings[vals[i]];
+                else if(k === 'tunnel') tun = strings[vals[i]];
+                else if(k === 'covered') cov = strings[vals[i]];
+              }
+              if(!hw || !HWi.has(hw)) continue;
+              if(tun && tun !== 'no') continue;
+              if(cov === 'yes') continue;
+              ways.push([HWi.get(hw), refs]);
+              for(const r of refs) need.add(r);
+            }
+          }
+          if((++nBlk % 24) === 0) self.postMessage({t:'progress', phase:'ways', blocks:nBlk, ways:ways.length, nodes:need.size});
+        }
+        self.postMessage({t:'progress', phase:'waysDone', blocks:nBlk, ways:ways.length, nodes:need.size, allWays:nWays});
+
+        // ---- 第二遍：dense nodes（只要 roads 引用到的 id） ----
+        const coord = new Map();
+        nBlk = 0;
+        for await(const [type, data] of blocks(u8)){
+          if(type !== 'OSMData') continue;
+          let gran = 100, latOff = 0, lonOff = 0;
+          for(const [no, v] of fields(data, 0, data.length)){
+            if(no === 17) gran = v; else if(no === 19) latOff = v; else if(no === 20) lonOff = v;
+          }
+          const sc = 1e-9 * gran;
+          for(const [no, v] of fields(data, 0, data.length)){
+            if(no !== 2) continue;
+            for(const [gno, gv] of fields(v, 0, v.length)){
+              if(gno !== 2) continue;
+              let ids = null, lats = null, lons = null;
+              for(const [dno, dv] of fields(gv, 0, gv.length)){
+                if(dno === 1) ids = packedD(dv);
+                else if(dno === 8) lats = packedD(dv);
+                else if(dno === 9) lons = packedD(dv);
+              }
+              if(!ids || !lats || !lons) continue;
+              for(let i = 0; i < ids.length; i++){
+                if(!need.has(ids[i])) continue;
+                coord.set(ids[i], [latOff*1e-9 + sc*lats[i], lonOff*1e-9 + sc*lons[i]]);
+              }
+            }
+          }
+          if((++nBlk % 24) === 0) self.postMessage({t:'progress', phase:'nodes', blocks:nBlk, found:coord.size, need:need.size});
+        }
+
+        // ---- 合并成一条条多段线（预览坐标：以所有道路节点外接框中心为原点，单位米） ----
+        let minLat=1e9, maxLat=-1e9, minLon=1e9, maxLon=-1e9;
+        for(const p of coord.values()){
+          if(p[0]<minLat) minLat=p[0]; if(p[0]>maxLat) maxLat=p[0];
+          if(p[1]<minLon) minLon=p[1]; if(p[1]>maxLon) maxLon=p[1];
+        }
+        const latc = (minLat+maxLat)/2, lonc = (minLon+maxLon)/2;
+        const KLAT = 111320, KLON = 111320 * Math.cos(latc * Math.PI/180);
+        const pts = [], start = [0], hwArr = [];
+        for(const [hw, refs] of ways){
+          for(const r of refs){
+            const p = coord.get(r);
+            if(!p) continue;
+            pts.push((p[1]-lonc)*KLON, (p[0]-latc)*KLAT);
+          }
+          start.push(pts.length/2);
+          hwArr.push(hw);
+        }
+        const coords = new Float32Array(pts);
+        const starts = new Int32Array(start);
+        const hws = new Uint8Array(hwArr);
+        self.postMessage({t:'done', hw:hws, start:starts, xy:coords, hwNames:HW,
+          center:{lat:latc, lon:lonc}, ways:hws.length, points:coords.length/2},
+          [coords.buffer, starts.buffer, hws.buffer]);
+      }catch(err){
+        self.postMessage({t:'error', message: String(err && err.message || err)});
+      }
+    };
+  }
+
+  // ---------------- 工具界面 ----------------
+  const css = document.createElement('style');
+  css.textContent = `
+#osmTool{position:fixed;inset:0;z-index:9999;background:#070c10;color:#cfe3ee;display:flex;flex-direction:column;font:12px/1.55 ui-monospace,monospace}
+#osmTool *{box-sizing:border-box}
+#osmTool .otTop{display:flex;gap:10px;align-items:center;padding:9px 14px;border-bottom:1px solid #223546;background:#0b1218;flex-wrap:wrap;flex:none}
+#osmTool .otTitle{font-size:14px;font-weight:600;color:#e8f3fb}
+#osmTool .otSub{font-size:11px;color:#7f97ac;margin-left:4px}
+#osmTool .otFile{position:relative;display:inline-flex;align-items:center;padding:5px 10px;border:1px solid #2f8a7f;border-radius:8px;background:#1d4b45;color:#d9fff9;cursor:pointer}
+#osmTool .otFile input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+#osmTool .otInfo{color:#8fa3b8}
+#osmTool button{font:12px ui-monospace,monospace;cursor:pointer;border-radius:8px;border:1px solid #223546;background:#16232f;color:#cfe3ee;padding:6px 10px}
+#osmTool button:hover{background:#1c2b39}
+#osmTool button:disabled{opacity:.4;cursor:not-allowed}
+#osmTool button.on{background:#1d4b45;border-color:#2f8a7f;color:#d9fff9}
+#osmTool .otBody{flex:1;display:flex;min-height:0}
+#osmTool .otMapWrap{position:relative;flex:1;min-width:0;background:#070c10}
+#osmTool canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#osmTool .otHud{position:absolute;left:12px;top:12px;padding:6px 10px;border:1px solid #223546;border-radius:6px;background:rgba(7,12,16,.72);white-space:pre;pointer-events:none;color:#a9c3d6}
+#osmTool .otPanel{width:340px;flex:none;border-left:1px solid #223546;background:#0b1218;padding:12px;overflow:auto}
+#osmTool h3{margin:16px 0 6px;font-size:12px;color:#9fc6e0;letter-spacing:.04em}
+#osmTool h3:first-child{margin-top:0}
+#osmTool .otRow{display:grid;grid-template-columns:1fr 120px;gap:6px;align-items:center;margin:4px 0}
+#osmTool input[type=number]{width:100%;background:#0f1922;color:#cfe3ee;border:1px solid #223546;border-radius:6px;padding:4px 6px;font:12px ui-monospace,monospace}
+#osmTool .otBtns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+#osmTool .otStat{white-space:pre-wrap;color:#9fb6c9;margin-top:8px;font-size:11px}
+#osmTool .otStat b{color:#cfe3ee;font-weight:600}
+`;
+  document.head.append(css);
+
+  const appEl = document.getElementById('app');
+  appEl.style.display = 'none';
+  const root = document.createElement('div');
+  root.id = 'osmTool';
+  root.innerHTML = `
+    <div class="otTop">
+      <div><span class="otTitle">灯光地图生成器</span><span class="otSub">OSM PBF → 路网路灯 + 城市上射</span></div>
+      <label class="otFile">选择 .osm.pbf 文件<input id="otFile" type="file" accept=".pbf,.osm.pbf"></label>
+      <span class="otInfo" id="otInfo">未选择文件</span>
+      <button id="otBack" style="margin-left:auto">返回渲染器</button>
+    </div>
+    <div class="otBody">
+      <div class="otMapWrap">
+        <canvas id="otCanvas"></canvas>
+        <div class="otHud" id="otHud">请选择 .osm.pbf 文件</div>
+      </div>
+      <div class="otPanel">
+        <h3>裁剪区域</h3>
+        <div class="otRow"><span>中心纬度</span><input id="otLat" type="number" step="0.0001"></div>
+        <div class="otRow"><span>中心经度</span><input id="otLon" type="number" step="0.0001"></div>
+        <div class="otRow"><span>半宽 X（m）</span><input id="otHX" type="number" min="10" step="10"></div>
+        <div class="otRow"><span>半高 Y（m）</span><input id="otHY" type="number" min="10" step="10"></div>
+        <div class="otStat" id="otSize">尺寸：—</div>
+        <div class="otBtns">
+          <button id="otBox">框选裁剪</button>
+          <button id="otFit">适配全图</button>
+          <button id="otCenter">取视图中心</button>
+        </div>
+        <h3>灯密度（随裁剪区域自适应）</h3>
+        <div class="otRow"><span>目标发光体数</span><input id="otTarget" type="number" min="100" max="50000" step="500" value="8000"></div>
+        <div class="otStat" id="otGrid">—</div>
+        <h3>生成</h3>
+        <div class="otBtns"><button id="otGen" disabled>生成灯光地图</button></div>
+        <div class="otStat" id="otResult">—</div>
+        <div class="otBtns">
+          <button id="otOpen" disabled>在渲染器里打开</button>
+          <button id="otExport" disabled>导出场景 JSON</button>
+        </div>
+      </div>
+    </div>`;
+  document.body.append(root);
+
+  const $ = (id) => document.getElementById(id);
+  const cv = $('otCanvas');
+  const info = $('otInfo'), hudEl = $('otHud');
+  const state = { roads: null, crop: null, gen: null, boxMode: false, drag: null, parsed: false };
+  const view = { cx: 0, cy: 0, scale: 0.02 };
+  let wboxes = null;
+
+  const cssW = () => cv.clientWidth || 1, cssH = () => cv.clientHeight || 1;
+  const toSX = x => cssW()/2 + (x - view.cx)*view.scale;
+  const toSY = y => cssH()/2 - (y - view.cy)*view.scale;
+  const toWX = sx => (sx - cssW()/2)/view.scale + view.cx;
+  const toWY = sy => -(sy - cssH()/2)/view.scale + view.cy;
+
+  let needDraw = false;
+  function reqDraw(){ if(!needDraw){ needDraw = true; requestAnimationFrame(draw); } }
+
+  function draw(){
+    needDraw = false;
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const w = cssW(), h = cssH();
+    if(cv.width !== Math.round(w*dpr) || cv.height !== Math.round(h*dpr)){ cv.width = Math.round(w*dpr); cv.height = Math.round(h*dpr); }
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = '#070c10'; g.fillRect(0, 0, w, h);
+    // 坐标网格（世界 500m / 1km 自适应）
+    const step = view.scale > 0.35 ? 100 : (view.scale > 0.08 ? 500 : 2000);
+    g.strokeStyle = 'rgba(60,90,120,0.25)'; g.lineWidth = 1;
+    g.beginPath();
+    const wx0 = toWX(0), wx1 = toWX(w), wy0 = toWY(h), wy1 = toWY(0);
+    for(let x = Math.ceil(wx0/step)*step; x <= wx1; x += step){ g.moveTo(toSX(x), 0); g.lineTo(toSX(x), h); }
+    for(let y = Math.ceil(wy0/step)*step; y <= wy1; y += step){ g.moveTo(0, toSY(y)); g.lineTo(w, toSY(y)); }
+    g.stroke();
+    // 路网
+    const R = state.roads;
+    if(R){
+      const paths = new Map();
+      const n = R.ways;
+      for(let wi = 0; wi < n; wi++){
+        if(wboxes && (wboxes[4*wi+2] < wx0 || wboxes[4*wi] > wx1 || wboxes[4*wi+3] < wy0 || wboxes[4*wi+1] > wy1)) continue;
+        const s = R.start[wi], e = R.start[wi+1];
+        if(e - s < 2) continue;
+        const cls = R.hw[wi];
+        let p = paths.get(cls);
+        if(!p){ p = new Path2D(); paths.set(cls, p); }
+        p.moveTo(toSX(R.xy[2*s]), toSY(R.xy[2*s+1]));
+        for(let i = s+1; i < e; i++) p.lineTo(toSX(R.xy[2*i]), toSY(R.xy[2*i+1]));
+      }
+      for(const [cls, p] of paths){
+        g.strokeStyle = classColor(R.hwNames[cls]);
+        g.lineWidth = 1.1;
+        g.stroke(p);
+      }
+      // 裁剪框
+      if(state.crop){
+        const c = state.crop;
+        const x0 = toSX(c.x0), x1 = toSX(c.x1), y0 = toSY(c.y1), y1 = toSY(c.y0);
+        g.fillStyle = 'rgba(78,238,255,0.07)'; g.fillRect(x0, y0, x1-x0, y1-y0);
+        g.strokeStyle = '#4ef'; g.lineWidth = 1.5; g.strokeRect(x0, y0, x1-x0, y1-y0);
+        g.fillStyle = '#4ef';
+        for(const [px, py] of [[x0,y0],[x1,y0],[x0,y1],[x1,y1]]) g.fillRect(px-3, py-3, 6, 6);
+      }
+      // 比例尺
+      const bar = view.scale > 0.35 ? 100 : (view.scale > 0.08 ? 500 : (view.scale > 0.02 ? 2000 : 5000));
+      const bw = bar * view.scale;
+      g.strokeStyle = 'rgba(200,220,235,0.75)'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(w-24-bw, h-24); g.lineTo(w-24, h-24); g.stroke();
+      g.fillStyle = 'rgba(200,220,235,0.85)'; g.font = '11px ui-monospace,monospace';
+      g.fillText(bar >= 1000 ? (bar/1000)+' km' : bar+' m', w-24-bw, h-34);
+    }
+    updateHud();
+  }
+
+  function updateHud(){
+    const R = state.roads;
+    let s = '';
+    if(!R) s = '请选择 .osm.pbf 文件（本地解析，不上传）';
+    else {
+      s = `道路 ${R.ways} 条 · 节点 ${R.points}\n原点 ${R.center.lat.toFixed(5)}, ${R.center.lon.toFixed(5)}`;
+      if(state.crop){
+        const c = state.crop;
+        s += `\n裁剪 ${Math.round(c.x1-c.x0)} × ${Math.round(c.y1-c.y0)} m`;
+      }
+    }
+    if(hudEl._t !== s){ hudEl._t = s; hudEl.textContent = s; }
+  }
+
+  // ---- 裁剪框与输入框同步 ----
+  function cropCenter(){ const c = state.crop; return { x:(c.x0+c.x1)/2, y:(c.y0+c.y1)/2, hx:(c.x1-c.x0)/2, hy:(c.y1-c.y0)/2 }; }
+  function syncCropInputs(){
+    const R = state.roads; if(!R || !state.crop) return;
+    const c = cropCenter();
+    const klon = 111320 * Math.cos(R.center.lat * Math.PI/180);
+    $('otLat').value = (R.center.lat + c.y/111320).toFixed(6);
+    $('otLon').value = (R.center.lon + c.x/klon).toFixed(6);
+    $('otHX').value = Math.round(c.hx);
+    $('otHY').value = Math.round(c.hy);
+    $('otSize').textContent = '尺寸：' + Math.round(c.hx*2) + ' × ' + Math.round(c.hy*2) + ' m';
+  }
+  function readCropInputs(){
+    const R = state.roads; if(!R) return;
+    const lat = parseFloat($('otLat').value), lon = parseFloat($('otLon').value);
+    const hx = Math.max(10, parseFloat($('otHX').value) || 100), hy = Math.max(10, parseFloat($('otHY').value) || 100);
+    if(!isFinite(lat) || !isFinite(lon)) return;
+    const klon = 111320 * Math.cos(R.center.lat * Math.PI/180);
+    const cx = (lon - R.center.lon) * klon, cy = (lat - R.center.lat) * 111320;
+    state.crop = { x0: cx-hx, x1: cx+hx, y0: cy-hy, y1: cy+hy };
+    afterCrop();
+  }
+  function afterCrop(){
+    syncCropInputs();
+    updateGridHint();
+    $('otGen').disabled = !(state.roads && state.crop);
+    reqDraw();
+  }
+  for(const id of ['otLat','otLon','otHX','otHY'])
+    $(id).addEventListener('change', readCropInputs);
+
+  // ---- 密度自适应：裁剪面积 / 目标发光体数 → 网格边长 ----
+  function gridParams(){
+    const c = cropCenter();
+    const area = 4 * c.hx * c.hy;
+    const target = clamp(parseFloat($('otTarget').value) || 8000, 100, 50000);
+    let cell = Math.sqrt(area / (2 * target));      // 格内占用率约 50%
+    cell = clamp(cell, 8, 3000);
+    return { cell, merge: Math.max(60, 1.44*cell), ucell: Math.max(60, 2.2*cell), hx: c.hx, hy: c.hy };
+  }
+  function updateGridHint(){
+    if(!state.crop){ $('otGrid').textContent = '—'; return; }
+    const g = gridParams();
+    $('otGrid').textContent = `格距 ${g.cell.toFixed(1)} m · 灯组弧长 ${g.merge.toFixed(0)} m · 上射格 ${g.ucell.toFixed(0)} m（随面积自动）`;
+  }
+  $('otTarget').addEventListener('input', ()=>{ updateGridHint(); });
+
+  // ---- 生成 ----
+  function generate(){
+    const R = state.roads, crop = state.crop; if(!R || !crop) return;
+    const g = gridParams();
+    const cx = (crop.x0+crop.x1)/2, cy = (crop.y0+crop.y1)/2;
+    const hx = g.hx, hy = g.hy, cell = g.cell, merge = g.merge, ucell = g.ucell;
+    const GNX = Math.max(1, Math.ceil(2*hx/cell)), GNY = Math.max(1, Math.ceil(2*hy/cell));
+    const cellMap = new Map();
+    const stat = {};
+    let lampTotal = 0, fluxTotal = 0, km = 0;
+    const xy = R.xy, start = R.start, hw = R.hw, names = R.hwNames;
+    for(let wi = 0; wi < R.ways; wi++){
+      const cls = names[hw[wi]];
+      const r = RULE[cls] || RULE.unclassified;
+      const s = start[wi], e = start[wi+1];
+      // 裁剪：只保留框内连续段（与本地脚本 clipParts 一致）
+      const runs = []; let run = null;
+      for(let i = s; i < e; i++){
+        const x = xy[2*i] - cx, y = xy[2*i+1] - cy;
+        if(Math.abs(x) <= hx && Math.abs(y) <= hy){
+          if(!run){ run = []; runs.push(run); }
+          run.push(x, y);
+        } else run = null;
+      }
+      for(const p of runs){
+        if(p.length < 4) continue;
+        let len = 0; const cum = [0];
+        for(let i = 2; i < p.length; i += 2){
+          len += Math.hypot(p[i]-p[i-2], p[i+1]-p[i-1]);
+          cum.push(len);
+        }
+        if(len < 1) continue;
+        km += len/1000;
+        const st = stat[cls] || (stat[cls] = {ways:0, km:0, lamps:0});
+        st.ways++; st.km += len/1000;
+        const nSeg = Math.max(1, Math.round(len/merge));
+        const segLen = len/nSeg;
+        for(let k = 0; k < nSeg; k++){
+          const tm = (k+0.5)*segLen;
+          let j = 1;
+          while(j < cum.length-1 && cum[j] < tm) j++;
+          const c0 = cum[j-1], c1 = cum[j], seg = Math.max(c1-c0, 1e-9);
+          const u = Math.min(1, Math.max(0, (tm-c0)/seg));
+          const x = p[2*(j-1)] + (p[2*j] - p[2*(j-1)])*u;
+          const y = p[2*(j-1)+1] + (p[2*j+1] - p[2*(j-1)+1])*u;
+          const nLamp = Math.max(1, Math.round(segLen / r.S)) * SIDES[r.layout];
+          st.lamps += nLamp; lampTotal += nLamp;
+          const flux = nLamp * r.F; fluxTotal += flux;
+          const gi = clamp(Math.floor((x+hx)/cell), 0, GNX-1);
+          const gj = clamp(Math.floor((y+hy)/cell), 0, GNY-1);
+          const key = gj*GNX + gi;
+          let c = cellMap.get(key);
+          if(!c){ c = {flux:0, sx:0, sy:0, sz:0, tk:0}; cellMap.set(key, c); }
+          c.flux += flux; c.sx += x*flux; c.sy += y*flux; c.sz += r.H*flux; c.tk += r.K*flux;
+        }
+      }
+    }
+    const emitters = [];
+    for(const c of cellMap.values()){
+      emitters.push({ x: c.sx/c.flux, y: c.sy/c.flux, z: c.sz/c.flux, temp: c.tk/c.flux, i: c.flux/10000 });
+    }
+    // 城市上射：按 ucell 聚合，盒内（UP_IN）取 5%、盒外取 95%
+    const uMap = new Map();
+    for(const e of emitters){
+      const gi = Math.floor((e.x+hx)/ucell), gj = Math.floor((e.y+hy)/ucell);
+      const key = gj*100000 + gi;
+      let c = uMap.get(key);
+      if(!c){ c = {f:0, sx:0, sy:0, sz:0, tk:0}; uMap.set(key, c); }
+      const f = e.i*10000;
+      c.f += f; c.sx += e.x*f; c.sy += e.y*f; c.sz += e.z*f; c.tk += e.temp*f;
+    }
+    const ups = [];
+    let fluxIn = 0;
+    for(const e of emitters) if(Math.abs(e.x) <= UP_IN*hx && Math.abs(e.y) <= UP_IN*hy) fluxIn += e.i*10000;
+    for(const c of uMap.values()){
+      const x = c.sx/c.f, y = c.sy/c.f;
+      const inside = Math.abs(x) <= UP_IN*hx && Math.abs(y) <= UP_IN*hy;
+      ups.push({ x, y, z: c.sz/c.f, temp: c.tk/c.f, i: c.f*(inside ? FREE : 0.95)/10000 });
+    }
+    // → app 的 source 模型（光谱由色温经 spdFromLegacy 得到，与旧预设同一套）
+    const sources = [];
+    for(const e of emitters) sources.push({
+      id: sources.length+1, name:'路灯', x: e.x, y: e.y, z: e.z, half: 85, tilt: 0, az: 0,
+      spec: spdFromLegacy(e.temp, null), intensity: Math.max(1e-4, e.i), radius: 0.1, points: 1, ext: 0, on: true });
+    for(const u of ups) sources.push({
+      id: sources.length+1, name:'城市上射', x: u.x, y: u.y, z: u.z, half: 90, tilt: 180, az: 0,
+      spec: spdFromLegacy(u.temp, null), intensity: Math.max(1e-4, u.i), radius: 0.1, points: 1, ext: 0, on: true });
+    // 强度归一（同 sceneCity：总光通量归到 3e5，自动曝光才落在可用区间）
+    let sI = 0; for(const s of sources) sI += s.intensity;
+    const k = 3e5/(sI || 1);
+    for(const s of sources) s.intensity = Math.max(1e-3, s.intensity*k);
+
+    const H = Math.max(hx, hy);
+    const scene = {
+      sources, sel: 0,
+      crystals: [
+        Object.assign({id:4, name:'片状 plate σ0.2°', weight:0.7}, ORIENT_PRESETS.plate,
+          { zenMean:0, zenStd:0.198, zenMode:3, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null }),
+        Object.assign({id:5, name:'片状 plate σ5°', weight:0.3}, ORIENT_PRESETS.plate,
+          { zenMean:0, zenStd:5, zenMode:3, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null }),
+        Object.assign({id:3, name:'随机取向', weight:2}, ORIENT_PRESETS.random),
+      ],
+      selCrystal: 0,
+      // 城市预设那套比例：层 z = 1.125H..1.2H、地面 ±1.25H（H 为裁剪半宽），H=5400 时与陆家嘴预设完全一致
+      layer: { x0:-hx, x1:hx, y0:-hy, y1:hy, z0:1.125*H, z1:1.2*H, ext:0 },
+      ground: { on:true, alb:0.18, x0:-1.25*hx, x1:1.25*hx, y0:-1.25*hy, y1:1.25*hy,
+                prob:0.5, depth:5, show3d:true, relErr:false, cap:32768 },
+      bounces: 3, bouncesMin: 0,
+      cam: { alt:90, az:0, fov:50, lens:1, res:512, x:0, y:0, z:0 },
+      render: { rays:2e9, seed:12345, mode:'gpu', mwin:0, frameRays:131072, evOffset:-3, evLock:false },
+    };
+    state.gen = scene;
+    const lines = Object.entries(stat).sort((a,b)=>b[1].km-a[1].km)
+      .map(([k2, v]) => `  ${k2.padEnd(14)} ${v.km.toFixed(1).padStart(7)} km · 灯≈${v.lamps}`);
+    $('otResult').innerHTML =
+      `<b>道路</b> ${km.toFixed(1)} km（${R.ways} 条 way）\n`
+      + lines.join('\n') + '\n'
+      + `<b>路灯</b> ${lampTotal}（估）→ 合并后 <b>${emitters.length}</b> 个发光体\n`
+      + `<b>城市上射</b> ${ups.length} 个\n`
+      + `<b>总光通量</b> ${(fluxTotal/1e6).toFixed(1)} Mlm · 盒内占 ${fluxTotal? (100*fluxIn/fluxTotal).toFixed(1):0}%\n`
+      + `<b>参数</b> 格距 ${cell.toFixed(1)} m · 弧长 ${merge.toFixed(0)} m · 上射格 ${ucell.toFixed(0)} m\n`
+      + `场景：层 ±${hx}×±${hy} m，z ${(1.125*H).toFixed(0)}–${(1.2*H).toFixed(0)} m · 相机天顶 fov 50° · 地面 ±${(1.25*hx).toFixed(0)} m`;
+    $('otOpen').disabled = false;
+    $('otExport').disabled = false;
+  }
+  $('otGen').addEventListener('click', generate);
+
+  // ---- 在渲染器里打开 / 导出 ----
+  $('otOpen').addEventListener('click', ()=>{
+    if(!state.gen) return;
+    root.style.display = 'none';
+    appEl.style.display = '';
+    if(typeof window.__openGeneratedScene === 'function') window.__openGeneratedScene(state.gen);
+  });
+  $('otExport').addEventListener('click', ()=>{
+    if(!state.gen) return;
+    const out = {
+      version: 1, sources: state.gen.sources, crystals: state.gen.crystals, layer: state.gen.layer,
+      cam: state.gen.cam, render: { rays: state.gen.render.rays, seed: state.gen.render.seed, mode: state.gen.render.mode },
+      sel: state.gen.sel, selCrystal: state.gen.selCrystal,
+    };
+    const blob = new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = 'divergent_scene.json'; a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+  });
+  $('otBack').addEventListener('click', ()=>{
+    root.style.display = 'none';
+    appEl.style.display = '';
+    // 主界面在工具模式下没启动过：点返回时补启动（否则是个没有主循环的空界面）
+    if(!window.__appBooted && typeof bootApp === 'function') bootApp();
+  });
+
+  // ---- 解析文件 ----
+  let worker = null;
+  function ensureWorker(){
+    if(worker) return worker;
+    const src = '(' + pbfWorkerMain.toString() + ')()';
+    worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    worker.onmessage = (e)=>{
+      const m = e.data;
+      if(m.t === 'progress'){
+        if(m.phase === 'waysDone'){ info.textContent = 'ways 完成：道路 ' + m.ways + ' 条，开始解析节点…'; return; }
+        info.textContent = m.phase === 'ways'
+          ? `解析 ways… 块 ${m.blocks} · 道路 ${m.ways} · 引用节点 ${m.nodes}`
+          : `解析节点… 块 ${m.blocks} · 已取 ${m.found}/${m.need}`;
+      } else if(m.t === 'done'){
+        parsing = false;
+        state.roads = { ways: m.ways, points: m.points, hw: m.hw, start: m.start, xy: m.xy, hwNames: m.hwNames, center: m.center };
+        // 预计算每条的包围盒用于裁剪绘制
+        const n = m.ways, wb = new Float32Array(n*4);
+        for(let wi = 0; wi < n; wi++){
+          const s = m.start[wi], e = m.start[wi+1];
+          let x0 = 1e30, x1 = -1e30, y0 = 1e30, y1 = -1e30;
+          for(let i = s; i < e; i++){
+            const x = m.xy[2*i], y = m.xy[2*i+1];
+            if(x < x0) x0 = x; if(x > x1) x1 = x; if(y < y0) y0 = y; if(y > y1) y1 = y;
+          }
+          wb[4*wi] = x0; wb[4*wi+1] = y0; wb[4*wi+2] = x1; wb[4*wi+3] = y1;
+        }
+        wboxes = wb;
+        // 初始视图：适配全图，默认裁剪 = 中心 ± 2700 m
+        fitAll();
+        state.crop = { x0:-2700, x1:2700, y0:-2700, y1:2700 };
+        state.parsed = true;
+        info.textContent = `已解析：道路 ${m.ways} 条 · 节点 ${m.points} 个`;
+        afterCrop();
+      } else if(m.t === 'error'){
+        parsing = false;
+        info.textContent = '解析失败：' + m.message;
+      }
+    };
+    return worker;
+  }
+  let parsing = false;
+  $('otFile').addEventListener('change', async (e)=>{
+    const f = e.target.files && e.target.files[0];
+    if(!f || parsing) return;
+    if(typeof DecompressionStream === 'undefined'){ info.textContent = '此浏览器不支持 DecompressionStream，无法解压 PBF（请用较新的 Chrome/Edge/Firefox/Safari）'; return; }
+    parsing = true;
+    info.textContent = '读取文件… ' + (f.size/1048576).toFixed(1) + ' MB';
+    try{
+      const buf = await f.arrayBuffer();
+      info.textContent = '解析中…';
+      ensureWorker().postMessage({ cmd: 'parse', buf }, [buf]);
+    }catch(err){
+      info.textContent = '读取失败：' + (err && err.message || err);
+      parsing = false;
+    }
+  });
+
+  // ---- 视图操作 ----
+  function fitAll(){
+    const R = state.roads; if(!R) return;
+    let x0 = 1e30, x1 = -1e30, y0 = 1e30, y1 = -1e30;
+    for(let wi = 0; wi < R.ways; wi++){
+      const s = R.start[wi], e = R.start[wi+1];
+      for(let i = s; i < e; i++){
+        const x = R.xy[2*i], y = R.xy[2*i+1];
+        if(x < x0) x0 = x; if(x > x1) x1 = x; if(y < y0) y0 = y; if(y > y1) y1 = y;
+      }
+    }
+    view.cx = (x0+x1)/2; view.cy = (y0+y1)/2;
+    const w = cssW(), h = cssH();
+    view.scale = Math.min(w/(x1-x0+1), h/(y1-y0+1)) * 0.92;
+    reqDraw();
+  }
+  $('otFit').addEventListener('click', fitAll);
+  $('otBox').addEventListener('click', ()=>{
+    state.boxMode = !state.boxMode;
+    $('otBox').classList.toggle('on', state.boxMode);
+    cv.style.cursor = state.boxMode ? 'crosshair' : 'grab';
+  });
+  $('otCenter').addEventListener('click', ()=>{
+    // 把裁剪框挪到当前视图中心（大小不变）
+    if(!state.roads) return;
+    const c = state.crop || { x0:-2700, x1:2700, y0:-2700, y1:2700 };
+    const hx = (c.x1-c.x0)/2, hy = (c.y1-c.y0)/2;
+    state.crop = { x0: view.cx-hx, x1: view.cx+hx, y0: view.cy-hy, y1: view.cy+hy };
+    afterCrop();
+  });
+
+  cv.addEventListener('pointerdown', (e)=>{
+    if(!state.roads) return;
+    try{ cv.setPointerCapture(e.pointerId); }catch(_){}
+    if(state.boxMode){
+      const wx = toWX(e.offsetX), wy = toWY(e.offsetY);
+      state.drag = { type: 'box', wx, wy };
+    } else {
+      state.drag = { type: 'pan', x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy };
+    }
+  });
+  cv.addEventListener('pointermove', (e)=>{
+    if(!state.drag) return;
+    if(state.drag.type === 'pan'){
+      view.cx = state.drag.cx - (e.clientX - state.drag.x)/view.scale;
+      view.cy = state.drag.cy - (e.clientY - state.drag.y)/view.scale;
+      reqDraw();
+    } else {
+      const wx = toWX(e.offsetX), wy = toWY(e.offsetY);
+      const x0 = Math.min(state.drag.wx, wx), x1 = Math.max(state.drag.wx, wx);
+      const y0 = Math.min(state.drag.wy, wy), y1 = Math.max(state.drag.wy, wy);
+      state.crop = { x0, x1, y0, y1 };
+      syncCropInputs();
+      updateGridHint();
+      reqDraw();
+    }
+  });
+  cv.addEventListener('pointerup', (e)=>{
+    if(state.drag && state.drag.type === 'box'){
+      const c = state.crop;
+      if(c && ((c.x1-c.x0) < 20 || (c.y1-c.y0) < 20)){
+        state.crop = { x0:-2700, x1:2700, y0:-2700, y1:2700 };
+      }
+      afterCrop();
+    }
+    state.drag = null;
+  });
+  cv.addEventListener('pointercancel', ()=>{ state.drag = null; });
+  cv.addEventListener('wheel', (e)=>{
+    e.preventDefault();
+    if(!state.roads) return;
+    const k = Math.exp(-e.deltaY*0.0015);
+    const wx = toWX(e.offsetX), wy = toWY(e.offsetY);
+    view.scale = clamp(view.scale*k, 1e-4, 30);
+    // 保持光标下的世界点不动
+    view.cx = wx - (e.offsetX - cssW()/2)/view.scale;
+    view.cy = wy + (e.offsetY - cssH()/2)/view.scale;
+    reqDraw();
+  }, { passive: false });
+  window.addEventListener('resize', ()=>{ reqDraw(); });
+
+  reqDraw();
+  // 调试/自动化用：暴露工具内部状态（生成结果、裁剪框、道路数据）
+  window.__osmTool = state;
+})();
 </script>
 </body>
 </html>
