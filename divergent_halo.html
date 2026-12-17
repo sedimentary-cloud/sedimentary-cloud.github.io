@@ -179,8 +179,8 @@ button:disabled{opacity:.4;cursor:not-allowed}
         <option value="jinshan">金山赛科火炬市区视角</option>
       </select>
     </div>
-    <a id="btnOsmTool" href="?omstool=1" title="解析 .osm.pbf 路网、拖框裁剪，生成「路网路灯 + 城市上射」灯光地图"
-       style="display:block;margin:4px 0 0;text-align:center;color:#8fb3c4;font:11px ui-monospace,monospace;text-decoration:none;background:rgba(9,15,21,.6);border:1px solid #223546;border-radius:6px;padding:3px 8px">灯光地图生成器（.osm.pbf → 场景）</a>
+    <button id="btnOsmTool" class="primary" title="解析 .osm.pbf 路网、拖框裁剪，生成「路网路灯 + 城市上射」灯光地图"
+       style="display:block;width:100%;margin:5px 0 0;font-size:11px">灯光地图生成器（.osm.pbf → 场景）</button>
     <div class="btns" style="margin:6px 0 2px">
       <button id="btnExportScene">导出场景</button>
       <button id="btnImportScene">导入场景</button>
@@ -6168,6 +6168,7 @@ setupSceneButtons();
 restoreGenScenes();           // 上一次（同一标签页）生成的命名场景重新挂回下拉框
 const _sceneSel=$('sceneSel');
 if(_sceneSel){ _sceneSel.value=sceneKey; _sceneSel.addEventListener('change', ()=>applyScenePreset(_sceneSel.value)); }
+{ const b=$('btnOsmTool'); if(b) b.addEventListener('click', ()=>{ location.href='?omstool=1'; }); }
 const _qsScene=new URLSearchParams(location.search).get('scene');
 if(_qsScene && SCENES[_qsScene]) applyScenePreset(_qsScene);
 renderAll();
