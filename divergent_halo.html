@@ -33,6 +33,13 @@ canvas#viewmap{display:none;cursor:crosshair;background:#070c10}
   border-radius:8px;background:rgba(10,16,22,.72);color:var(--dim);font:11px/1.4 ui-monospace,monospace;
   white-space:pre;pointer-events:none}
 #mapHud{display:none;white-space:pre}
+#mapTip{position:absolute;display:none;pointer-events:none;z-index:9;padding:6px 9px;border:1px solid var(--line);
+  border-radius:7px;background:rgba(8,14,20,.94);color:var(--text);font:11px/1.55 ui-monospace,monospace;
+  white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.45)}
+#mapTip .t1{display:flex;align-items:center;gap:6px;color:#e8f3fb;font-weight:600}
+#mapTip .sw{width:9px;height:9px;border-radius:2px;display:inline-block;border:1px solid rgba(0,0,0,.45)}
+#mapTip .t2{color:#a9c3d6}
+#mapTip .t3{color:#7f97ac}
 #tabs{position:absolute;right:14px;top:14px;display:flex;gap:6px;background:rgba(10,16,22,.8);
   border:1px solid var(--line);border-radius:9px;padding:4px}
 #tabs button{border:0;background:transparent;color:var(--dim);padding:5px 12px;border-radius:6px;cursor:pointer;font-size:12px}
@@ -4102,10 +4109,44 @@ const mapPanel = (()=>{
     g.moveTo(W-24-bw,H-24); g.lineTo(W-24,H-24); g.stroke();
     g.fillStyle='rgba(200,220,235,0.8)'; g.fillText(bar+' m', W-24-bw, H-34);
     hudUpdate();
+    if(hover>=0) updateTip(); else hideTip();   // 悬停时随重绘刷新浮窗内容（改参数/撤销后也跟上）
   }
   let hudTxt='', hx=NaN, hy=NaN;
+  // 悬停到的灯：属性浮窗跟着光标走（不再塞在左上角 HUD 里）
+  let tipEl=null, tipX=0, tipY=0, tipShown=false;
+  function ensureTip(){
+    if(tipEl) return tipEl;
+    tipEl=document.createElement('div'); tipEl.id='mapTip';
+    (cv.parentNode || document.body).append(tipEl);
+    return tipEl;
+  }
+  function hideTip(){ if(tipEl && tipShown){ tipEl.style.display='none'; tipShown=false; } }
+  function updateTip(){
+    const s = (hover>=0 && hover<state.sources.length) ? state.sources[hover] : null;
+    if(!s){ hideTip(); return; }
+    const el=ensureTip();
+    const c=sourceColor(s);
+    const rgb='rgb('+Math.round(255*c[0])+','+Math.round(255*c[1])+','+Math.round(255*c[2])+')';
+    const tilt=s.tilt||0, axz=-Math.cos(tilt*Math.PI/180);
+    const dir=axz<=-0.8?'朝下':(axz>=0.8?'朝上':('倾斜 '+Math.round(tilt)+'°'));
+    el.innerHTML='';
+    const r1=document.createElement('div'); r1.className='t1';
+    const sw=document.createElement('i'); sw.className='sw'; sw.style.background=rgb;
+    r1.append(sw, document.createTextNode(s.name||'光源'));
+    const r2=document.createElement('div'); r2.className='t2';
+    r2.textContent='强度 '+(+s.intensity).toFixed(1)+' · ≈'+Math.round(approxTemp(spdOf(s)))+'K · 光锥 '+(s.half||0)+'° · '+dir;
+    const r3=document.createElement('div'); r3.className='t3';
+    r3.textContent='('+Math.round(s.x)+', '+Math.round(s.y)+') m · z '+Math.round(s.z)+' m'+(s.on===false?' · 已停用':'');
+    el.append(r1,r2,r3);
+    el.style.display='block';
+    const w=el.offsetWidth, h=el.offsetHeight;
+    let x=tipX+16, y=tipY+18;
+    if(x+w > W-6) x=tipX-w-14;                 // 靠近右/下边缘时翻到光标另一侧
+    if(y+h > H-6) y=tipY-h-14;
+    el.style.left=Math.max(4,x)+'px'; el.style.top=Math.max(4,y)+'px';
+    tipShown=true;
+  }
   function hudUpdate(){
-    const q=hover>=0?state.sources[hover]:null;
     const cm=state.cam, oaz=((+cm.az||0)%360+360)%360, oalt=+cm.alt||0;
     const obs='观察者 ('+Math.round(+cm.x||0)+', '+Math.round(+cm.y||0)+') m · 视线 az '+oaz.toFixed(0)
       +'° / alt '+oalt.toFixed(0)+'° · 视场 '+(+cm.fov||0).toFixed(0)+'°（方位角自东起算：0°=东、90°=北）'
@@ -4114,8 +4155,7 @@ const mapPanel = (()=>{
       +'双击 新建（沿用当前选中参数） / DELETE 删除 / CTRL+Z 撤销 / F 适配全图\n'
       +'点样式：实心=朝下（只照地面）  空心环=朝上（照冰晶层）  箭头=倾斜 · 点径 ∝ log 亮度 · 颜色=光谱\n'
       +obs+'\n'
-      +'光标 '+((hx===hx)?('('+Math.round(hx)+', '+Math.round(hy)+') m'):'—')
-      +(q?('   ·   '+q.name+'  I='+(+q.intensity).toFixed(0)+'  ≈'+Math.round(approxTemp(spdOf(q)))+'K  锥'+(q.half||0)+'°  z='+Math.round(q.z)+'m'):'');
+      +'光标 '+((hx===hx)?('('+Math.round(hx)+', '+Math.round(hy)+') m'):'—');
     if(txt!==hudTxt){ hudTxt=txt; $('mapHud').textContent=txt; }
   }
   function tick(){ if(!active){ raf=0; return; } if(needDraw){ needDraw=false; draw(); } raf=requestAnimationFrame(tick); }
@@ -4238,7 +4278,7 @@ const mapPanel = (()=>{
     try{ cv.setPointerCapture(e.pointerId); }catch(_){}
     const hit=pick(mx,my);
     if(hit>=0){
-      state.sel=hit;
+      state.sel=hit; hover=hit;
       const s=state.sources[hit];
       drag={mode:'move', i:hit, ox:s.x-toWX(mx), oy:s.y-toWY(my), before:{x:s.x,y:s.y,z:s.z}, moved:false};
       renderSourceList(); renderSourceEditor(); invalidate();
@@ -4249,23 +4289,26 @@ const mapPanel = (()=>{
   cv.addEventListener('pointermove', e=>{
     const r=cv.getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top;
     hx=toWX(mx); hy=toWY(my);
+    tipX=mx; tipY=my;
     if(drag && drag.mode==='pan'){
       const dx=mx-drag.mx, dy=my-drag.my;
       if(Math.abs(dx)+Math.abs(dy)>2) drag.moved=true;
       V.cx=drag.cx-dx/V.scale; V.cy=drag.cy+dy/V.scale;
-      needDraw=true; hudUpdate(); return;
+      hover=-1; needDraw=true; hudUpdate(); hideTip(); return;
     }
     if(drag && drag.mode==='move'){
       const s=state.sources[drag.i]; if(!s) return;
       let nx=toWX(mx)+drag.ox, ny=toWY(my)+drag.oy;
       if(e.shiftKey){ nx=Math.round(nx/10)*10; ny=Math.round(ny/10)*10; }
       s.x=Math.round(nx); s.y=Math.round(ny); drag.moved=true;
-      needDraw=true; hudUpdate(); return;
+      needDraw=true; hudUpdate(); updateTip(); return;
     }
     const h=pick(mx,my);
     if(h!==hover){ hover=h; needDraw=true; }
-    else hudUpdate();
+    updateTip();
+    hudUpdate();
   });
+  cv.addEventListener('pointerleave', ()=>{ hover=-1; hideTip(); needDraw=true; });
   cv.addEventListener('pointerup', e=>{
     if(!drag) return;
     if(drag.mode==='move' && drag.moved){
