@@ -6234,8 +6234,9 @@ if(!OMSTOOL) bootApp();
   for(const b of ['motorway','trunk','primary','secondary','tertiary'])
     RULE[b+'_link'] = Object.assign({}, RULE[b], {S: RULE[b].S*1.2});
   const SIDES = {one:1, stagger:1, both:2};
-  const FREE = 0.05;                     // 盒内灯具自身向上的比例（与本地脚本一致）
-  const UP_IN = 5000/5400;               // 「盒内」阈值 / 裁剪半宽（本地脚本 5000/5400）
+  // 上射阈值：与地面域一致（生成场景的地面 = ±1.25H）。裁剪框内所有灯都算「盒内」，
+  // 只留灯具自身向上的那一份（默认 5%）；本地脚本那种「盒外 95%」的边界环不再生成。
+  const UP_IN = 1.25;
   const CLASS_COLOR = {motorway:'#ff9a3c',trunk:'#ffad55',primary:'#ffd24a',secondary:'#f1e37b',tertiary:'#b9d78a',
     unclassified:'#86aecb',residential:'#6d8ea8',living_street:'#9a8fc0',pedestrian:'#c090d0',
     service:'#7f9db8',track:'#7a8ea0',footway:'#b7a9d6',cycleway:'#8fc7b0',steps:'#c9b18a',path:'#9a94b8',road:'#86aecb'};
@@ -6251,7 +6252,7 @@ if(!OMSTOOL) bootApp();
   const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
   // 生成参数（「高级参数」面板里可调；默认即本地脚本的行为）
   const GOP = { spacing:1, flux:1, height:1, temp:0, autoGrid:true, cell:0, merge:0, ucell:0,
-                freeIn:0.05, freeOut:0.95, classes:new Set(HW) };
+                freeIn:0.05, classes:new Set(HW) };
 
   // ---------------- PBF 解析 Worker（自包含：Node 的 fs/zlib 换成 Blob + DecompressionStream） --------
   function pbfWorkerMain(){
@@ -6515,7 +6516,7 @@ if(!OMSTOOL) bootApp();
             <div class="otRow"><span>格距 m</span><input id="otCell" type="number" min="1" step="1" disabled></div>
             <div class="otRow"><span>灯组弧长 m</span><input id="otMerge" type="number" min="1" step="1" disabled></div>
             <div class="otRow"><span>上射格 m</span><input id="otUcell" type="number" min="1" step="1" disabled></div>
-            <div class="otRow"><span>上射比例 盒内 / 盒外</span><span class="otTwo"><input id="otFreeIn" type="number" min="0" max="1" step="0.01" value="0.05"><input id="otFreeOut" type="number" min="0" max="1" step="0.01" value="0.95"></span></div>
+            <div class="otRow"><span>上射比例（相对路灯通量）</span><input id="otFreeIn" type="number" min="0" max="1" step="0.01" value="0.05"></div>
             <div class="otClsHead"><span>道路等级</span><span><button id="otClsAll" type="button">全选</button><button id="otClsNone" type="button">全不选</button></span></div>
             <div class="otClsWrap" id="otClasses"></div>
           </div>
@@ -6732,11 +6733,10 @@ if(!OMSTOOL) bootApp();
     GOP.merge = Math.max(1, optNum('otMerge', 0));
     GOP.ucell = Math.max(1, optNum('otUcell', 0));
     GOP.freeIn = clamp(optNum('otFreeIn', 0.05), 0, 1);
-    GOP.freeOut = clamp(optNum('otFreeOut', 0.95), 0, 1);
     for(const id of ['otCell','otMerge','otUcell']) $(id).disabled = GOP.autoGrid;
     updateGridHint();
   }
-  for(const id of ['otSpacing','otFluxMul','otHeightMul','otTemp','otCell','otMerge','otUcell','otFreeIn','otFreeOut'])
+  for(const id of ['otSpacing','otFluxMul','otHeightMul','otTemp','otCell','otMerge','otUcell','otFreeIn'])
     $(id).addEventListener('change', syncOpts);
   $('otAutoGrid').addEventListener('change', syncOpts);
   { const box = $('otClasses');
@@ -6827,7 +6827,8 @@ if(!OMSTOOL) bootApp();
     for(const c of cellMap.values()){
       emitters.push({ x: c.sx/c.flux, y: c.sy/c.flux, z: c.sz/c.flux, temp: c.tk/c.flux, i: c.flux/10000 });
     }
-    // 城市上射：按 ucell 聚合，盒内（UP_IN）取 5%、盒外取 95%
+    // 城市上射：按 ucell 聚合；阈值与地面域一致（±1.25H），裁剪框内所有灯都算「盒内」，
+    // 只保留灯具自身向上的那一份（GOP.freeIn，默认 5%）。不再生成本地脚本那种「盒外 95%」的边界环。
     const uMap = new Map();
     for(const e of emitters){
       const gi = Math.floor((e.x+hx)/ucell), gj = Math.floor((e.y+hy)/ucell);
@@ -6838,12 +6839,11 @@ if(!OMSTOOL) bootApp();
       c.f += f; c.sx += e.x*f; c.sy += e.y*f; c.sz += e.z*f; c.tk += e.temp*f;
     }
     const ups = [];
-    let fluxIn = 0;
-    for(const e of emitters) if(Math.abs(e.x) <= UP_IN*hx && Math.abs(e.y) <= UP_IN*hy) fluxIn += e.i*10000;
     for(const c of uMap.values()){
       const x = c.sx/c.f, y = c.sy/c.f;
-      const inside = Math.abs(x) <= UP_IN*hx && Math.abs(y) <= UP_IN*hy;
-      ups.push({ x, y, z: c.sz/c.f, temp: c.tk/c.f, i: c.f*(inside ? GOP.freeIn : GOP.freeOut)/10000 });
+      // 阈值 = 地面域（UP_IN=1.25 倍裁剪半宽），裁剪框内全部满足；不满足的（理论不会出现）不生成上射
+      if(Math.abs(x) > UP_IN*hx || Math.abs(y) > UP_IN*hy) continue;
+      ups.push({ x, y, z: c.sz/c.f, temp: c.tk/c.f, i: c.f*GOP.freeIn/10000 });
     }
     // → app 的 source 模型（光谱由色温经 spdFromLegacy 得到，与旧预设同一套）
     const sources = [];
@@ -6890,7 +6890,7 @@ if(!OMSTOOL) bootApp();
       + `<span>路灯</span><b>${lampTotal.toLocaleString('en-US')}（估）</b>`
       + `<span>合并后发光体</span><b>${emitters.length.toLocaleString('en-US')}</b>`
       + `<span>城市上射</span><b>${ups.length.toLocaleString('en-US')}</b>`
-      + `<span>总光通量</span><b>${(fluxTotal/1e6).toFixed(1)} Mlm · 盒内占 ${fluxTotal? (100*fluxIn/fluxTotal).toFixed(1):0}%</b>`
+      + `<span>总光通量</span><b>${(fluxTotal/1e6).toFixed(1)} Mlm</b>`
       + `<span>参数</span><b>格距 ${cell.toFixed(1)} m · 弧长 ${merge.toFixed(0)} m · 上射格 ${ucell.toFixed(0)} m</b>`
       + `<span>场景</span><b>层 ±${hx}×±${hy} m，z ${(1.125*H).toFixed(0)}–${(1.2*H).toFixed(0)} m · 相机天顶 fov 50° · 地面 ±${(1.25*hx).toFixed(0)} m</b>`
       + `</div>`;
