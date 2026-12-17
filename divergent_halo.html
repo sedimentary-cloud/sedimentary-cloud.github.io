@@ -6355,15 +6355,75 @@ if(!OMSTOOL) bootApp();
   let needDraw = false;
   function reqDraw(){ if(!needDraw){ needDraw = true; requestAnimationFrame(draw); } }
 
+  // ---- 路网绘制缓存 ----
+  // 路网每帧重建路径太贵（全城 14 万条 way / 72 万点）。缓存一张比视图大一圈的离屏位图：
+  // 平移时只 drawImage 过去（一次贴图），只有缩放或平移超出缓存范围才重建。
+  // 重建时按屏幕像素抽稀（相邻点 <1.2px 跳过）、丢弃屏上长度 <1.5px 的整条 way。
+  const CACHE_MARGIN = 0.35;
+  let cache = null;
+  function cacheValid(){
+    const c = cache;
+    if(!c) return false;
+    const s = view.scale, w = cssW(), h = cssH();
+    if(c.scale !== s || c.w !== w*(1+2*CACHE_MARGIN) || c.h !== h*(1+2*CACHE_MARGIN)) return false;
+    const hw = (w/2)/s, hh = (h/2)/s;
+    return view.cx - hw >= c.x0 && view.cx + hw <= c.x1 && view.cy - hh >= c.y0 && view.cy + hh <= c.y1;
+  }
+  function rebuildCache(){
+    const R = state.roads; if(!R){ cache = null; return; }
+    const w = cssW(), h = cssH(); if(!w || !h){ cache = null; return; }
+    const s = view.scale;
+    const cw = w*(1+2*CACHE_MARGIN), ch = h*(1+2*CACHE_MARGIN);
+    const x0 = view.cx - cw/2/s, x1 = view.cx + cw/2/s;
+    const y0 = view.cy - ch/2/s, y1 = view.cy + ch/2/s;
+    // 离屏分辨率：默认跟设备像素比，但整张不超过 ~2000px 宽（避免 1.7 倍视野 × dpr2 占几十 MB）
+    const k = Math.min(Math.min(devicePixelRatio || 1, 2), 2000/Math.max(cw, ch));
+    if(!cache) cache = { canvas: document.createElement('canvas') };
+    cache.canvas.width = Math.max(1, Math.round(cw*k));
+    cache.canvas.height = Math.max(1, Math.round(ch*k));
+    const g = cache.canvas.getContext('2d');
+    g.setTransform(k, 0, 0, k, 0, 0);
+    g.clearRect(0, 0, cw, ch);
+    const paths = new Map();
+    const n = R.ways;
+    const minD2 = 1.2*1.2;
+    const sxOf = x => (x - x0)*s, syOf = y => (y1 - y)*s;
+    for(let wi = 0; wi < n; wi++){
+      const bb0 = wboxes[4*wi], bb1 = wboxes[4*wi+1], bb2 = wboxes[4*wi+2], bb3 = wboxes[4*wi+3];
+      if(bb2 < x0 || bb0 > x1 || bb3 < y0 || bb1 > y1) continue;
+      if(((bb2-bb0) + (bb3-bb1))*s < 1.5) continue;    // 屏幕上短于 1.5px 的整条丢掉
+      const s0 = R.start[wi], e = R.start[wi+1];
+      if(e - s0 < 2) continue;
+      const cls = R.hw[wi];
+      let p = paths.get(cls);
+      if(!p){ p = new Path2D(); paths.set(cls, p); }
+      let lx = 0, ly = 0, first = true;
+      for(let i = s0; i < e; i++){
+        const px = sxOf(R.xy[2*i]), py = syOf(R.xy[2*i+1]);
+        if(first){ p.moveTo(px, py); lx = px; ly = py; first = false; continue; }
+        const dx = px-lx, dy = py-ly;
+        if(dx*dx + dy*dy >= minD2 || i === e-1){ p.lineTo(px, py); lx = px; ly = py; }
+      }
+    }
+    for(const [cls, p] of paths){
+      g.strokeStyle = classColor(R.hwNames[cls]);
+      g.lineWidth = 1.1;
+      g.stroke(p);
+    }
+    cache.x0 = x0; cache.x1 = x1; cache.y0 = y0; cache.y1 = y1;
+    cache.scale = s; cache.w = cw; cache.h = ch;
+  }
+
   function draw(){
     needDraw = false;
+    const t0 = performance.now();
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const w = cssW(), h = cssH();
     if(cv.width !== Math.round(w*dpr) || cv.height !== Math.round(h*dpr)){ cv.width = Math.round(w*dpr); cv.height = Math.round(h*dpr); }
     const g = cv.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#070c10'; g.fillRect(0, 0, w, h);
-    // 坐标网格（世界 500m / 1km 自适应）
+    // 坐标网格（世界 100m / 500m / 2km 自适应）
     const step = view.scale > 0.35 ? 100 : (view.scale > 0.08 ? 500 : 2000);
     g.strokeStyle = 'rgba(60,90,120,0.25)'; g.lineWidth = 1;
     g.beginPath();
@@ -6371,26 +6431,11 @@ if(!OMSTOOL) bootApp();
     for(let x = Math.ceil(wx0/step)*step; x <= wx1; x += step){ g.moveTo(toSX(x), 0); g.lineTo(toSX(x), h); }
     for(let y = Math.ceil(wy0/step)*step; y <= wy1; y += step){ g.moveTo(0, toSY(y)); g.lineTo(w, toSY(y)); }
     g.stroke();
-    // 路网
+    // 路网（来自缓存位图）
     const R = state.roads;
     if(R){
-      const paths = new Map();
-      const n = R.ways;
-      for(let wi = 0; wi < n; wi++){
-        if(wboxes && (wboxes[4*wi+2] < wx0 || wboxes[4*wi] > wx1 || wboxes[4*wi+3] < wy0 || wboxes[4*wi+1] > wy1)) continue;
-        const s = R.start[wi], e = R.start[wi+1];
-        if(e - s < 2) continue;
-        const cls = R.hw[wi];
-        let p = paths.get(cls);
-        if(!p){ p = new Path2D(); paths.set(cls, p); }
-        p.moveTo(toSX(R.xy[2*s]), toSY(R.xy[2*s+1]));
-        for(let i = s+1; i < e; i++) p.lineTo(toSX(R.xy[2*i]), toSY(R.xy[2*i+1]));
-      }
-      for(const [cls, p] of paths){
-        g.strokeStyle = classColor(R.hwNames[cls]);
-        g.lineWidth = 1.1;
-        g.stroke(p);
-      }
+      if(!cacheValid()) rebuildCache();
+      if(cache) g.drawImage(cache.canvas, toSX(cache.x0), toSY(cache.y1), cache.w, cache.h);
       // 裁剪框
       if(state.crop){
         const c = state.crop;
@@ -6409,6 +6454,7 @@ if(!OMSTOOL) bootApp();
       g.fillText(bar >= 1000 ? (bar/1000)+' km' : bar+' m', w-24-bw, h-34);
     }
     updateHud();
+    state.lastDrawMs = +(performance.now() - t0).toFixed(1);
   }
 
   function updateHud(){
@@ -6728,7 +6774,7 @@ if(!OMSTOOL) bootApp();
     if(!state.drag) return;
     if(state.drag.type === 'pan'){
       view.cx = state.drag.cx - (e.clientX - state.drag.x)/view.scale;
-      view.cy = state.drag.cy - (e.clientY - state.drag.y)/view.scale;
+      view.cy = state.drag.cy + (e.clientY - state.drag.y)/view.scale;   // 屏幕 y 向下、世界 y 向上：跟着鼠标走要取 +
       reqDraw();
     } else {
       const wx = toWX(e.offsetX), wy = toWY(e.offsetY);
@@ -6766,6 +6812,10 @@ if(!OMSTOOL) bootApp();
 
   reqDraw();
   // 调试/自动化用：暴露工具内部状态（生成结果、裁剪框、道路数据）
+  state.view = view;
+  state.reqDraw = reqDraw;
+  state.cropValid = cacheValid;
+  state.rebuildCache = rebuildCache;
   window.__osmTool = state;
 })();
 </script>
