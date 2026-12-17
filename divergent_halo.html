@@ -6207,6 +6207,7 @@ if(!OMSTOOL) bootApp();
   if(!/[?&]omstool=1/.test(location.search)) return;
 
   const HW = ['motorway','trunk','primary','secondary','tertiary','unclassified','residential','living_street','pedestrian',
+              'service','track','footway','cycleway','steps','path','road',
               'motorway_link','trunk_link','primary_link','secondary_link','tertiary_link'];
   // 路灯规则（CJJ 45-2015 表 + 上海实践），与 tools/build-lightmap.mjs 的 RULE 一致
   const RULE = {
@@ -6219,6 +6220,16 @@ if(!OMSTOOL) bootApp();
     residential:{H:8,S:25,F:6500,K:2500,layout:'one'},
     living_street:{H:5,S:15,F:3000,K:2200,layout:'one'},
     pedestrian:{H:5,S:15,F:3500,K:2200,layout:'one'},
+    // 以下等级本地脚本没有（本地白名单只到 pedestrian），是在线工具额外开放的：
+    // service/track/footway/cycleway/steps/path 多为小区/人行/非机动车道，按「低杆、间距大、单侧」给；
+    // road 是 highway=road（未分类），按 unclassified 处理。
+    service:{H:6,S:22,F:4000,K:2500,layout:'one'},
+    track:{H:5,S:30,F:2500,K:2400,layout:'one'},
+    road:{H:8,S:25,F:7000,K:2600,layout:'one'},
+    footway:{H:5,S:20,F:2500,K:2400,layout:'one'},
+    cycleway:{H:5,S:22,F:3000,K:2400,layout:'one'},
+    steps:{H:5,S:15,F:2000,K:2300,layout:'one'},
+    path:{H:5,S:30,F:2000,K:2400,layout:'one'},
   };
   for(const b of ['motorway','trunk','primary','secondary','tertiary'])
     RULE[b+'_link'] = Object.assign({}, RULE[b], {S: RULE[b].S*1.2});
@@ -6226,7 +6237,8 @@ if(!OMSTOOL) bootApp();
   const FREE = 0.05;                     // 盒内灯具自身向上的比例（与本地脚本一致）
   const UP_IN = 5000/5400;               // 「盒内」阈值 / 裁剪半宽（本地脚本 5000/5400）
   const CLASS_COLOR = {motorway:'#ff9a3c',trunk:'#ffad55',primary:'#ffd24a',secondary:'#f1e37b',tertiary:'#b9d78a',
-    unclassified:'#86aecb',residential:'#6d8ea8',living_street:'#9a8fc0',pedestrian:'#c090d0'};
+    unclassified:'#86aecb',residential:'#6d8ea8',living_street:'#9a8fc0',pedestrian:'#c090d0',
+    service:'#7f9db8',track:'#7a8ea0',footway:'#b7a9d6',cycleway:'#8fc7b0',steps:'#c9b18a',path:'#9a94b8',road:'#86aecb'};
   const classColor = (c) => CLASS_COLOR[c] || CLASS_COLOR[c.replace(/_link$/,'')] || '#7d95a8';
   const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
   // 生成参数（「高级参数」面板里可调；默认即本地脚本的行为）
@@ -6236,7 +6248,8 @@ if(!OMSTOOL) bootApp();
   // ---------------- PBF 解析 Worker（自包含：Node 的 fs/zlib 换成 Blob + DecompressionStream） --------
   function pbfWorkerMain(){
     const HW = ['motorway','trunk','primary','secondary','tertiary','unclassified','residential','living_street','pedestrian',
-                'motorway_link','trunk_link','primary_link','secondary_link','tertiary_link'];
+                'service','track','footway','cycleway','steps','path','road',
+              'motorway_link','trunk_link','primary_link','secondary_link','tertiary_link'];
     const HWi = new Map(HW.map((n,i)=>[n,i]));
     const dec = new TextDecoder();
     const zz = v => (v % 2 === 1 ? -(Math.floor(v/2) + 1) : Math.floor(v/2));
