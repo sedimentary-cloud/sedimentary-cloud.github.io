@@ -6472,9 +6472,10 @@ if(!OMSTOOL) bootApp();
 #osmTool .otTable td{padding:2px 4px;border-bottom:1px solid rgba(34,53,70,.45);color:#b9cfe0}
 #osmTool .otTable th.num,#osmTool .otTable td.num{text-align:right;font-variant-numeric:tabular-nums}
 #osmTool .otTable .sw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;vertical-align:middle}
-#osmTool .otSum{margin-top:8px;display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:11px}
-#osmTool .otSum span{color:#8fa3b8}
-#osmTool .otSum b{color:#e8f3fb;font-weight:600}
+#osmTool .otSumTbl{margin-top:8px}
+#osmTool .otSumTbl td{padding:3px 4px;border-bottom:1px solid rgba(34,53,70,.45);vertical-align:top}
+#osmTool .otSumTbl td.k{color:#8fa3b8;white-space:nowrap;width:1%;padding-right:12px}
+#osmTool .otSumTbl td.v{color:#e8f3fb;font-weight:600}
 #osmTool .otAdv{margin-top:8px;border:1px solid #223546;border-radius:8px;background:#0a1118;padding:0 9px}
 #osmTool .otAdv>summary{cursor:pointer;padding:6px 0;color:#9fc6e0;font-size:11px;list-style:none;user-select:none}
 #osmTool .otAdv>summary::-webkit-details-marker{display:none}
@@ -6973,18 +6974,19 @@ if(!OMSTOOL) bootApp();
     const rows = Object.entries(stat).sort((a,b)=>b[1].km-a[1].km).map(([k2, v]) =>
       `<tr><td><i class="sw" style="background:${classColor(k2)}"></i>${classZh(k2)}</td>`
       + `<td class="num">${v.km.toFixed(1)}</td><td class="num">${v.lamps.toLocaleString('en-US')}</td></tr>`).join('');
+    const sumRow = (k, v) => `<tr><td class="k">${k}</td><td class="v">${String(v).replace(/(\d) (m|km|Mlm)\b/g, '$1\u00a0$2')}</td></tr>`;
     $('otResult').innerHTML =
       `<table class="otTable"><thead><tr><th>道路等级</th><th class="num">km</th><th class="num">路灯≈</th></tr></thead>`
       + `<tbody>${rows}</tbody></table>`
-      + `<div class="otSum">`
-      + `<span>道路合计</span><b>${km.toFixed(1)} km · ${waysUsed.toLocaleString('en-US')} 条 way（框内）</b>`
-      + `<span>路灯</span><b>${lampTotal.toLocaleString('en-US')}（估）</b>`
-      + `<span>合并后发光体</span><b>${emitters.length.toLocaleString('en-US')}</b>`
-      + `<span>城市上射</span><b>${ups.length.toLocaleString('en-US')}</b>`
-      + `<span>总光通量</span><b>${(fluxTotal/1e6).toFixed(1)} Mlm</b>`
-      + `<span>参数</span><b>格距 ${cell.toFixed(1)} m · 弧长 ${merge.toFixed(0)} m · 上射格 ${ucell.toFixed(0)} m</b>`
-      + `<span>场景</span><b>层 ±${hx}×±${hy} m，z ${(1.125*H).toFixed(0)}–${(1.2*H).toFixed(0)} m · 相机天顶 fov 50° · 地面 ±${(1.25*hx).toFixed(0)} m</b>`
-      + `</div>`;
+      + `<table class="otTable otSumTbl"><tbody>`
+      + sumRow('道路合计', `${km.toFixed(1)} km · ${waysUsed.toLocaleString('en-US')} 条 way（框内）`)
+      + sumRow('路灯', `${lampTotal.toLocaleString('en-US')}（估）`)
+      + sumRow('合并后发光体', emitters.length.toLocaleString('en-US'))
+      + sumRow('城市上射', ups.length.toLocaleString('en-US'))
+      + sumRow('总光通量', `${(fluxTotal/1e6).toFixed(1)} Mlm`)
+      + sumRow('参数', `格距 ${cell.toFixed(1)} m · 弧长 ${merge.toFixed(0)} m · 上射格 ${ucell.toFixed(0)} m`)
+      + sumRow('场景', `层 ±${Math.round(hx)}×±${Math.round(hy)} m，z ${Math.round(1.125*H)}–${Math.round(1.2*H)} m · 相机天顶 fov 50° · 地面 ±${Math.round(1.25*hx)} m`)
+      + `</tbody></table>`;
     $('otOpen').disabled = false;
     $('otExport').disabled = false;
   }
