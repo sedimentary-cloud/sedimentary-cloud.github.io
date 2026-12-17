@@ -6862,11 +6862,12 @@ if(!OMSTOOL) bootApp();
     const scene = {
       sources, sel: 0,
       crystals: [
+        // 生成场景的冰晶默认值：plate 高/宽比 0.01（很薄的片），随机取向权重 0.5
         Object.assign({id:4, name:'片状 plate σ0.2°', weight:0.7}, ORIENT_PRESETS.plate,
-          { zenMean:0, zenStd:0.198, zenMode:3, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null }),
+          { height:0.01, zenMean:0, zenStd:0.198, zenMode:3, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null }),
         Object.assign({id:5, name:'片状 plate σ5°', weight:0.3}, ORIENT_PRESETS.plate,
-          { zenMean:0, zenStd:5, zenMode:3, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null }),
-        Object.assign({id:3, name:'随机取向', weight:2}, ORIENT_PRESETS.random),
+          { height:0.01, zenMean:0, zenStd:5, zenMode:3, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null }),
+        Object.assign({id:3, name:'随机取向', weight:0.5}, ORIENT_PRESETS.random),
       ],
       selCrystal: 0,
       // 城市预设那套比例：层 z = 1.125H..1.2H、地面 ±1.25H（H 为裁剪半宽），H=5400 时与陆家嘴预设完全一致
