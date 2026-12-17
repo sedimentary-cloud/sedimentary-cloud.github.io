@@ -3305,14 +3305,86 @@ document.addEventListener('keydown', e=>{
   if(e.shiftKey) doRedo(); else doUndo();
 }, true);
 
+// ---- 「灯光地图生成器」产出的场景：带名字、注册进场景下拉；切到别的场景再切回来不会丢 ----
+// 内存里存完整场景（GEN_SCENES），sessionStorage 里再存一份数组化的精简 JSON：
+// 同一标签页刷新后还能恢复，关掉标签页即消失；配额不够/隐私模式就退化为只在内存里保留。
+const GEN_SCENES = new Map();
+let genSeq = 0;
+const GEN_STORE = 'divergent_halo.genScenes.v1';
+function cloneGenScene(sc){
+  return {
+    sources: (sc.sources||[]).map(s => Object.assign({}, s, { spec: (s.spec||[]).slice() })),
+    crystals: JSON.parse(JSON.stringify(sc.crystals||[])),
+    layer: Object.assign({}, sc.layer), ground: Object.assign({}, sc.ground),
+    cam: Object.assign({}, sc.cam), render: Object.assign({}, sc.render),
+    bounces: sc.bounces===undefined ? 3 : sc.bounces, bouncesMin: sc.bouncesMin||0,
+    sel: sc.sel|0, selCrystal: sc.selCrystal|0,
+  };
+}
+function packGenScene(sc){
+  const names = [], nidx = new Map();
+  const sources = sc.sources.map(s => {
+    let ni = nidx.get(s.name);
+    if(ni === undefined){ ni = names.length; nidx.set(s.name, ni); names.push(s.name); }
+    return [ni, +(+s.x).toFixed(3), +(+s.y).toFixed(3), +(+s.z).toFixed(3),
+            +(+s.half).toFixed(2), +(+s.tilt).toFixed(2), +(+s.az).toFixed(2), +(+s.intensity).toFixed(4),
+            (s.spec||[]).map(v=>+v.toFixed(4)), s.on===false?0:1, +(+s.radius||0.1).toFixed(3),
+            Math.max(1, s.points|0), +(+s.ext||0).toFixed(4)];
+  });
+  return { names, sources, crystals: sc.crystals, layer: sc.layer, ground: sc.ground, cam: sc.cam,
+           render: sc.render, bounces: sc.bounces, bouncesMin: sc.bouncesMin, sel: sc.sel, selCrystal: sc.selCrystal };
+}
+function unpackGenScene(p){
+  const sources = (p.sources||[]).map((a, i) => ({
+    id: i+1, name: p.names[a[0]] || '光源', x: a[1], y: a[2], z: a[3], half: a[4], tilt: a[5], az: a[6],
+    intensity: a[7], spec: a[8], on: a[9] !== 0, radius: a[10], points: a[11], ext: a[12],
+  }));
+  return { sources, crystals: p.crystals, layer: p.layer, ground: p.ground, cam: p.cam, render: p.render,
+           bounces: p.bounces, bouncesMin: p.bouncesMin, sel: p.sel, selCrystal: p.selCrystal };
+}
+function genUniqueLabel(name){
+  const base = (name && String(name).trim()) || '生成的灯光地图';
+  const used = new Set([...GEN_SCENES.values()].map(g => g.label));
+  let nm = base, i = 2;
+  while(used.has(nm)) nm = base + ' (' + (i++) + ')';
+  return nm;
+}
+function addGenOption(key, label){
+  const sel = $('sceneSel'); if(!sel) return;
+  const o = document.createElement('option');
+  o.value = key; o.textContent = label; o.dataset.gen = '1';
+  sel.append(o);
+}
+function saveGenScenes(){
+  try{
+    const out = [];
+    for(const [k, g] of GEN_SCENES) out.push({ k, label: g.label, sc: packGenScene(g.scene) });
+    sessionStorage.setItem(GEN_STORE, JSON.stringify(out));
+  }catch(e){ /* 配额满 / 隐私模式：只在内存里保留 */ }
+}
+function restoreGenScenes(){
+  let arr = null;
+  try{ const raw = sessionStorage.getItem(GEN_STORE); if(raw) arr = JSON.parse(raw); }catch(e){}
+  if(!Array.isArray(arr)) return;
+  for(const it of arr){
+    if(!it || !it.k || GEN_SCENES.has(it.k)) continue;
+    try{
+      const label = it.label || '生成的灯光地图';
+      GEN_SCENES.set(it.k, { label, scene: unpackGenScene(it.sc) });
+      addGenOption(it.k, label);
+      const n = +((it.k.match(/^gen(\d+)/) || [])[1] || 0);
+      if(n > genSeq) genSeq = n;
+    }catch(e){}
+  }
+}
+
 // 切换场景预设：整体替换 state 的各个部分并重建 UI / 3D / 预览
 function applyScenePreset(key){
-  if(key==='__gen'){ $('stat').textContent='场景：生成的灯光地图'; return; }
-  { const o=$('optGen'); if(o) o.remove(); }
-  const k = SCENES[key] ? key : 'town';
+  const gen = GEN_SCENES.get(key);
+  const k = gen ? key : (SCENES[key] ? key : 'town');
   stopRenderNow();
   const def=defaultState();
-  const d = Object.assign(def, SCENES[k].build());
+  const d = Object.assign(def, gen ? cloneGenScene(gen.scene) : SCENES[k].build());
   for(const f of Object.keys(def)) state[f] = d[f];
   if(!DEV.gpu) state.render.mode='cpu';       // 预设里写的是 gpu，但本机没有可用 GPU
   clearUndo();
@@ -3321,28 +3393,18 @@ function applyScenePreset(key){
   sceneKey = k;
   const sel=$('sceneSel'); if(sel) sel.value=k;
   buildCrystal(); buildScene(); buildPreview(); renderAll();
-  $('stat').textContent='场景：'+SCENES[k].label;
+  $('stat').textContent='场景：'+(gen ? gen.label : SCENES[k].label);
 }
-// 打开「灯光地图生成器」生成/导入的场景：先启动主界面（若还没启动），再整份替换 state。
-// 工具模式下面板是隐藏的，这里会把 #app 交还给用户；生成的场景作为一个伪预设出现在下拉框里。
-function openGeneratedScene(sc){
+// 打开「灯光地图生成器」生成的场景：先启动主界面（若还没启动），注册进场景下拉（带名字），再应用。
+function openGeneratedScene(sc, name){
   if(!window.__appBooted) bootApp();
-  const def = defaultState();
-  for(const f of Object.keys(def)) state[f] = (sc && sc[f] !== undefined) ? sc[f] : def[f];
-  if(!DEV.gpu) state.render.mode='cpu';
-  state.sel = Math.max(0, Math.min((sc && sc.sel) | 0, state.sources.length - 1));
-  state.selCrystal = Math.max(0, Math.min((sc && sc.selCrystal) | 0, state.crystals.length - 1));
-  clearUndo();
-  const selEl = $('sceneSel');
-  if(selEl){
-    let o = document.getElementById('optGen');
-    if(!o){ o = document.createElement('option'); o.id = 'optGen'; o.value = '__gen'; o.textContent = '生成的灯光地图'; selEl.append(o); }
-    selEl.value = '__gen';
-  }
-  sceneKey = '__gen';
-  buildCrystal(); buildScene(); buildPreview(); renderAll();
-  if(window.__mapRefit) window.__mapRefit();
-  $('stat').textContent = '已载入生成的灯光地图：' + state.sources.length + ' 个光源';
+  const label = genUniqueLabel(name);
+  const key = 'gen' + (++genSeq);
+  GEN_SCENES.set(key, { label, scene: cloneGenScene(sc) });
+  addGenOption(key, label);
+  saveGenScenes();
+  applyScenePreset(key);
+  $('stat').textContent = '已载入生成的灯光地图：' + label + '（' + state.sources.length + ' 个光源）';
 }
 window.__openGeneratedScene = openGeneratedScene;
 
@@ -6058,6 +6120,7 @@ function bootApp(){
   window.__appBooted = true;
 buildCrystal();
 setupSceneButtons();
+restoreGenScenes();           // 上一次（同一标签页）生成的命名场景重新挂回下拉框
 const _sceneSel=$('sceneSel');
 if(_sceneSel){ _sceneSel.value=sceneKey; _sceneSel.addEventListener('change', ()=>applyScenePreset(_sceneSel.value)); }
 const _qsScene=new URLSearchParams(location.search).get('scene');
@@ -6297,7 +6360,7 @@ if(!OMSTOOL) bootApp();
 #osmTool h3{margin:16px 0 6px;font-size:12px;color:#9fc6e0;letter-spacing:.04em}
 #osmTool h3:first-child{margin-top:0}
 #osmTool .otRow{display:grid;grid-template-columns:1fr 120px;gap:6px;align-items:center;margin:4px 0}
-#osmTool input[type=number]{width:100%;background:#0f1922;color:#cfe3ee;border:1px solid #223546;border-radius:6px;padding:4px 6px;font:12px ui-monospace,monospace}
+#osmTool input[type=number],#osmTool input[type=text]{width:100%;background:#0f1922;color:#cfe3ee;border:1px solid #223546;border-radius:6px;padding:4px 6px;font:12px ui-monospace,monospace}
 #osmTool .otBtns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 #osmTool .otStat{white-space:pre-wrap;color:#9fb6c9;margin-top:8px;font-size:11px}
 #osmTool .otStat b{color:#cfe3ee;font-weight:600}
@@ -6336,6 +6399,7 @@ if(!OMSTOOL) bootApp();
         <div class="otRow"><span>目标发光体数</span><input id="otTarget" type="number" min="100" max="50000" step="500" value="8000"></div>
         <div class="otStat" id="otGrid">—</div>
         <h3>生成</h3>
+        <div class="otRow"><span>场景名称</span><input id="otName" type="text" placeholder="例如 上海路网 2026-12-17"></div>
         <div class="otBtns"><button id="otGen" disabled>生成灯光地图</button></div>
         <div class="otStat" id="otResult">—</div>
         <div class="otBtns">
@@ -6657,7 +6721,7 @@ if(!OMSTOOL) bootApp();
     if(!state.gen) return;
     root.style.display = 'none';
     appEl.style.display = '';
-    if(typeof window.__openGeneratedScene === 'function') window.__openGeneratedScene(state.gen);
+    if(typeof window.__openGeneratedScene === 'function') window.__openGeneratedScene(state.gen, document.getElementById('otName').value);
   });
   $('otExport').addEventListener('click', ()=>{
     if(!state.gen) return;
@@ -6711,6 +6775,11 @@ if(!OMSTOOL) bootApp();
         state.crop = { x0:-2700, x1:2700, y0:-2700, y1:2700 };
         state.parsed = true;
         info.textContent = `已解析：道路 ${m.ways} 条 · 节点 ${m.points} 个`;
+        { const nm = document.getElementById('otName');
+          if(nm && !nm.value.trim()){
+            const d = new Date(), p = x => String(x).padStart(2,'0');
+            nm.value = '灯光地图 ' + d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+          } }
         afterCrop();
       } else if(m.t === 'error'){
         parsing = false;
