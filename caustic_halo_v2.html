@@ -127,6 +127,23 @@ TIR kink kTirKink ┈ 橙
     </details>
 
     <details class="sec" open>
+      <summary>对称性与算符 <span class="sumv">PBD / L1-a,b</span></summary>
+      <div class="secBody">
+        <div class="checks">
+          <label><input type="checkbox" id="symP" checked>P（绕 c 轴旋转）</label>
+          <label><input type="checkbox" id="symB" checked>B（上下交换）</label>
+          <label><input type="checkbox" id="symD" checked>D（侧面镜）</label>
+        </div>
+        <div class="hint">P/B/D 是物理保留的开关：实际只用当前 preset 的 analysis-list 保留表 ∩ 勾选；plate 无 B，parry 无 P，lowitz 只有 D。</div>
+        <div class="checks">
+          <label><input type="checkbox" id="opA" checked>L1-a 交换</label>
+          <label><input type="checkbox" id="opB" checked>L1-b 平行面替换</label>
+        </div>
+        <div class="hint">算符等价仍是在 kernel 之上的路径展开；目前没有镜像 trace 复用（镜像伙伴逐条重算）。</div>
+      </div>
+    </details>
+
+    <details class="sec" open>
       <summary>显示</summary>
       <div class="secBody">
         <div class="checks">
@@ -897,6 +914,7 @@ const MANIFOLDS={
 const SHAPE0={type:0,height:1.2,upper:0.3,lower:0.3,wedge:28,n:1.31};
 const state={shape:Object.assign({},SHAPE0),pathText:'3-5',preset:'plate',sunAlt:20,
   show:{arc:true,fold:true,cusp:true,pointimage:true,boundary:true,kink:true,rings:true}};
+state.sym={P:true,B:true,D:true}; state.op={A:true,B:true};
 let crystal=null,pint=null,parsed=null,err='',results=null;
 const view={W:0,H:0,dpr:1,cx:0,cy:0,R:0};
 
@@ -1603,6 +1621,8 @@ function readUI(){
   state.sunAlt=parseFloat($('sunAlt').value);
   state.show={arc:$('showArc').checked,fold:$('showFold').checked,cusp:$('showCusp').checked,pointimage:$('showPoint').checked,
     boundary:$('showBoundary').checked,kink:$('showKink').checked,rings:$('showRings').checked};
+  state.sym={P:$('symP').checked,B:$('symB').checked,D:$('symD').checked};
+  state.op={A:$('opA').checked,B:$('opB').checked};
 }
 function syncUI(){
   $('vHeight').textContent=state.shape.height.toFixed(2);
@@ -1624,7 +1644,7 @@ function v2RetainedBooleans(preset){
   const table={plate:[true,false,true],parry:[false,true,true],column:[true,true,true],lowitz:[false,false,true]};
   const t=table[preset]||[false,false,false];
   const allowB=state.shape.type!==1 || Math.abs(state.shape.upper-state.shape.lower)<1e-6;
-  return {P:t[0],B:t[1]&&allowB,D:t[2]};
+  return {P:t[0]&&state.sym.P,B:t[1]&&allowB&&state.sym.B,D:t[2]&&state.sym.D};
 }
 function buildPathListV2(){
   pathListV2=[]; symSummaryV2='';
@@ -1649,7 +1669,8 @@ function buildPathListV2(){
   for(const perm of perms){ labelKeys.add(idx.map(i=>stdOfIdx(crystal,perm[i])).join('-')); }
   const baseKeys=new Set(pathListV2.map(w=>w.join('-')));
   let opAll=0,opCovered=0,opNew=0,opOverflow=false,opErr='';
-  const op=operatorExpand(crystal,parsed.std,3);
+  const opFlags=(state.op.A?1:0)|(state.op.B?2:0);
+  const op=opFlags?operatorExpand(crystal,parsed.std,opFlags):{valid:true,commuting:[],parallel_sub:[],overflow:false};
   if(op.valid){
     opOverflow=!!op.overflow;
     const seen=new Set();
@@ -1663,7 +1684,7 @@ function buildPathListV2(){
   symSummaryV2='物理保留：P'+(P?'✓':'×')+' B'+(B?'✓':'×')+' D'+(D?'✓':'×')+
     ' → 元素 '+perms.length+' 个；同类(proper) '+properList.length+' 条 · 镜像伙伴(improper) '+improperList.length+' 条 · PBD 并集 '+
     [...union.values()].length+' 条'+
-    '\n算符等价 L1-a/b：'+(op.valid?('共 '+opAll+' 个不同 word（'+opCovered+' 个已被 PBD 轨道覆盖）· 新增渲染 '+opNew+' 条'+(opOverflow?' · OVERFLOW':'') ):(opErr))+
+    '\n算符等价 L1-a/b：'+(opFlags?(op.valid?('共 '+opAll+' 个不同 word（'+opCovered+' 个已被 PBD 轨道覆盖）· 新增渲染 '+opNew+' 条'+(opOverflow?' · OVERFLOW':'') ):(opErr)):'关闭')+
     '\n最终 pathList '+pathListV2.length+' 条';
   window.__v2Sym={properList,improperList,pathList:pathListV2,perms:perms.length,opAll,opCovered,opNew,opOverflow};
 }
@@ -1846,6 +1867,7 @@ function bind(){
   $('preset').addEventListener('change',adj);
   $('pathText').addEventListener('input',adj);
   for(const id of ['showArc','showFold','showCusp','showPoint','showBoundary','showKink','showRings']) $(id).addEventListener('change',()=>{ readUI(); draw(); });
+  for(const id of ['symP','symB','symD','opA','opB']) $(id).addEventListener('change',adj);
   $('btnRecompute').addEventListener('click',adj);
   window.addEventListener('resize',()=>{ resizeCanvas(); draw(); });
 }
