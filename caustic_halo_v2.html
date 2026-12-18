@@ -1454,45 +1454,46 @@ function traceCaustic2D(pint,man){
   let budgetHit=false;
   const trace=(p0,t0)=>{
     const pts=[p0.slice()];
-    let p=p0.slice(),t=t0.slice(),ds=LU2D.initialStep,closed=false;
+    let p=p0.slice(),t=t0.slice(),ds=LU2D.initialStep,closed=false,reason='maxSteps';
     const tStart=t0.slice();
     for(let step=0;step<LU2D.maxStepsPerBranch;step++){
-      let ok=false;
+      let ok=false,lastBad='unknown';
       for(let attempt=0;attempt<24;attempt++){
         const pred=norm2([p[0]+ds*t[0],p[1]+ds*t[1]]);
-        if(!inRange(pred)) break;
+        if(!inRange(pred)){ lastBad='boundary'; break; }
         let q=pred.slice(), f=foldAt(q[0],q[1]), good=false;
         for(let it=0;it<LU2D.maxNewtonIters;it++){
-          if(!f) break;
-          const g2=f.ga*f.ga+f.gb*f.gb; if(!(g2>gradTol2)) break;
+          if(!f){ lastBad='invalid'; break; }
+          const g2=f.ga*f.ga+f.gb*f.gb; if(!(g2>gradTol2)){ lastBad='gradFloor'; break; }
           if(acceptable(f,g2)){ good=true; break; }
           q=norm2([q[0]-f.v*f.ga/g2,q[1]-f.v*f.gb/g2]);
           if(!inRange(q)) break;
           f=foldAt(q[0],q[1]);
         }
-        if(!good && f){ const g2=f.ga*f.ga+f.gb*f.gb; if(acceptable(f,g2)) good=true; }
+        if(!good && f){ const g2=f.ga*f.ga+f.gb*f.gb; if(acceptable(f,g2)) good=true; else if(!lastBad||lastBad==='unknown') lastBad=(g2<=gradTol2?'gradFloor':'newtonUnconverged'); }
         if(good){
           const g=[f.ga,f.gb]; let tn=[g[1],-g[0]];
           const tl=Math.hypot(tn[0],tn[1]);
-          if(!(tl>1e-12)) good=false;
+          if(!(tl>1e-12)){ good=false; lastBad='degenerateTangent'; }
           else{
             tn=[tn[0]/tl,tn[1]/tl];
             if(tn[0]*t[0]+tn[1]*t[1]<0) tn=[-tn[0],-tn[1]];
             const turn=Math.acos(clamp(tn[0]*t[0]+tn[1]*t[1],-1,1));
-            if(turn>LU2D.maxTurningAngle) good=false;
+            if(turn>LU2D.maxTurningAngle){ good=false; lastBad='turnLimit'; }
             else{
               p=q; t=tn; pts.push(p.slice());
-              if(step>4 && dist2(p,pts[0])<LU2D.closureTol && (t[0]*tStart[0]+t[1]*tStart[1])>0.7){ closed=true; break; }
+              if(step>4 && dist2(p,pts[0])<LU2D.closureTol && (t[0]*tStart[0]+t[1]*tStart[1])>0.7){ closed=true; reason='closed'; break; }
               if(attempt===0) ds=Math.min(ds*1.5,LU2D.maxStep);
               ok=true; break;
             }
           }
         }
-        if(!good){ ds*=0.5; if(ds<LU2D.minStep) break; }
+        if(!good){ ds*=0.5; if(ds<LU2D.minStep){ lastBad=(lastBad&&lastBad!=='unknown')?(lastBad+'/stepFloor'):'stepFloor'; break; } }
       }
-      if(closed||!ok) break;
+      if(closed) break;
+      if(!ok){ reason=lastBad||'unknown'; break; }
     }
-    return {pts,closed};
+    return {pts,closed,reason};
   };
 
   const visited=[];
@@ -1507,10 +1508,10 @@ function traceCaustic2D(pint,man){
     t0=[t0[0]/tl,t0[1]/tl];
     const fw=trace(p0,t0);
     let chain;
-    if(fw.closed) chain={pts:fw.pts,closed:true};
+    if(fw.closed) chain={pts:fw.pts,closed:true,reason:'closed'};
     else{
       const bw=trace(p0,[-t0[0],-t0[1]]);
-      chain={pts:bw.pts.slice().reverse().concat(fw.pts.slice(1)),closed:false};
+      chain={pts:bw.pts.slice().reverse().concat(fw.pts.slice(1)),closed:false,reason:(bw.reason||'?')+' / '+(fw.reason||'?')};
     }
     if(chain.pts.length<2) continue;
     chains.push(chain);
@@ -1545,7 +1546,7 @@ function traceCaustic2D(pint,man){
     for(const p of ch.pts){ const f=foldAt(p[0],p[1]); fs.push(f); skys.push(f?f.u0:null); }
     if(fs.some(f=>!f)) continue;
     let spread=0; for(const u of skys) spread=Math.max(spread,angSky(u,skys[0]));
-    const coverage={nodes:np,scanSamples:N,budgetHit,bisectionIters:LU2D.bisectionIters};
+    const coverage={nodes:np,scanSamples:N,budgetHit,bisectionIters:LU2D.bisectionIters,stopReason:ch.closed?'closed':(ch.reason||'open')};
     if(spread<1e-7){
       curves.push({kind:'kCaustic2D',segments:[{kind:'kPointImage',pts:skys,qs:[]}],events:[],closed:ch.closed,coverage});
       continue;
@@ -1894,6 +1895,7 @@ function compute(){
   if(!Object.keys(segc).length) s+='（无）';
   if(Object.keys(evc).length) s+='\nevents: '+Object.keys(evc).map(k=>k+' ×'+evc[k]).join(' · ');
   s+='\nscan '+results.scanSamples+' · nodes '+results.nodeCount+' · boundary '+results.boundaryCount+(results.kinks?' · kink '+results.kinks.length:'')+(results.budgetHit?' · budgetHit YES':'');
+  { const src={}; for(const c of results.curves){ const sr=c.coverage&&c.coverage.stopReason; if(sr) src[sr]=(src[sr]||0)+1; } if(Object.keys(src).length) s+='\nstop: '+Object.keys(src).map(k=>k+' ×'+src[k]).join(' · '); }
   setStat(s+altMsg); updateInspector(); draw();
 }
 
