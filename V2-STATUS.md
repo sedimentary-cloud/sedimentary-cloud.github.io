@@ -69,7 +69,7 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
   2 kCusp、3 bounds；3-5-1-7 → 26 kPointImage、50 bounds、46 kinks（含算符/镜像类）；
   3-1-6 → 1 kCollapsed2D；1-2 / 3-6 → kCollapsed2D 点像；1-3-2-4-1 → 16 kCollapsed2D
   （8 proper + 8 mirror）、62 bounds；plate 1-4-5-2 → 4 kFamily1D 全 point image；
-  pyramid column 3-26 → 3 kArc + 1 kCusp；lowitz 1-3 → 2 kArc。无 console error。
+  pyramid column 3-26 → 5 kArc + 2 kCusp（fallback seed 后，和 proper 等价词 3-16 自检一致）；lowitz 1-3 → 2 kArc。无 console error。
 
 ## 明确未完成 / 不能当作已完成严格性（页面也显示）
 
@@ -77,9 +77,9 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
 - **BoundaryWalker / 角点 / 闭环状态**：未实现。边界与 kink 是 52 次二分精化的网格等值线；
   closed 只来自 chainSegs，`walker:false`。
 - **rank-1 一般曲线 fiber**：未做；只有轴对齐 base + 边界细 fiber。
-- **proper 代表覆盖差异**：同一 proper 轨道不同代表可能给出不同 counts
-  （column 3-5：3-5 → 5 curves，3-7 → 4；pyramid 3-26：3-26 → 3 arcs+1 cusp，
-  3-16 → 3 arcs+0 cusp）。页面「对称性与算符」的 **对称覆盖自检（symCheck，默认关）**
+- **proper 代表覆盖差异**：同一 proper 轨道不同代表可能给出不同 counts（仅 column 3-5 仍不一致）
+  （仍存在的：column 3-5：3-5 → 5 curves，3-7 → 4。pyramid 3-26 的问题在引入
+  fallback seeds 后已一致：3-26 与 3-16 都 5 arcs + 2 cusp）。页面「对称性与算符」的 **对称覆盖自检（symCheck，默认关）**
   会额外 trace 一个 proper 等价词，把差异写到统计区并设 `window.__v2AltCheck`。
   这是**数值覆盖依赖**，不是物理差异。canonical 代表、多种子、降低 dedupTol 都试过且失败，
   已回滚并记在 README。
@@ -89,6 +89,7 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
 
 - `window.__v2Sym`：properList / improperList / pathList / renderList / mirrorWord / mirrorWords /
   opAll / opCovered / opNew / opOverflow。
+- `window.__v2KernelDebug`：2D kernel 最近一次调用的 {grid, mPolys, mPts, seeds, seedParams, rawChains, keptChains}。
 - `window.__v2AltCheck`：勾 symCheck 后：`{word, match, rep, alt}`（kind/segment/event 计数）。
 - `results`：当前合并结果（curves / boundaries / kinks / counts / ms）。
 

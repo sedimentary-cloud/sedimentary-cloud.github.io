@@ -1269,6 +1269,7 @@ function traceCaustic2D(pint,man){
   const fa=fr[0],fb=fr[1];
   const loA=fa.lo,hiA=fa.hi,loB=fb.lo,hiB=fb.hi,perA=fa.periodic,perB=fb.periodic;
   const N=LU2D.gridN, da=(hiA-loA)/N, db=(hiB-loB)/N;
+  const dbg=window.__v2KernelDebug={path:pint.std.join('-'),grid:N};
   const cntA=perA?N:N+1, cntB=perB?N:N+1;
   const aAt=i=>loA+i*da, bAt=j=>loB+j*db;
   const norm2=(p)=>{
@@ -1434,6 +1435,9 @@ function traceCaustic2D(pint,man){
   const mSegs=contourSegs(F,cntA,cntB,perA,perB,aAt,bAt,0);
   const mPolys=chainSegs(mSegs);
   const seeds=mPolys.map(m=>{ const p=m.pts[Math.floor(m.pts.length/2)]; return [p[0],p[1]]; });
+  // fallback seeds are tried only AFTER every primary midpoint seed, so already-covered curves skip them
+  for(const m of mPolys){ const np=m.pts.length; for(const fr of [0.2,0.8]){ const p=m.pts[Math.min(np-1,Math.floor(np*fr))]; seeds.push([p[0],p[1]]); } }
+  dbg.mPolys=mPolys.length; dbg.mPts=mPolys.map(m=>m.pts.length); dbg.seeds=seeds.length; dbg.seedParams=seeds.map(s=>[+s[0].toFixed(3),+s[1].toFixed(3)]);
 
   const project=(p)=>{
     let q=norm2(p.slice());
@@ -1517,6 +1521,7 @@ function traceCaustic2D(pint,man){
     chains.push(chain);
     for(const p of chain.pts) visited.push(p);
   }
+  dbg.rawChains=chains.map(ch=>({n:ch.pts.length,closed:ch.closed,reason:ch.reason,start:ch.pts[0].map(x=>+x.toFixed(3))}));
   // drop chains that mostly re-trace an already-kept chain (different seeds on one true curve)
   chains.sort((a,b)=>b.pts.length-a.pts.length);
   {
@@ -1538,6 +1543,7 @@ function traceCaustic2D(pint,man){
     }
     chains=keptChains;
   }
+  dbg.keptChains=chains.map(ch=>({n:ch.pts.length,closed:ch.closed,reason:ch.reason,start:ch.pts[0].map(x=>+x.toFixed(3))}));
 
   const curves=[];
   for(const ch of chains){
