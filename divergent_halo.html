@@ -3076,7 +3076,7 @@ function renderCamEditor(){
   numberField(box,'位置 X（m）', ()=>+c.x||0, v=>{ c.x=v; afterMove(); }, 10);
   numberField(box,'位置 Y（m）', ()=>+c.y||0, v=>{ c.y=v; afterMove(); }, 10);
   numberField(box,'离地高度（m）', ()=>+c.z||0, v=>{ c.z=v; afterMove(); }, 5);
-  slider(box,'视线高度','alt',-20,90,0.5,c,viewChanged, v=>fmt(v,1)+'°');
+  slider(box,'视线高度','alt',-90,90,0.5,c,viewChanged, v=>fmt(v,1)+'°');
   slider(box,'视线方位','az',-180,180,1,c,viewChanged, v=>fmt(v,1)+'°');
   slider(box,'视场角','fov',30,180,1,c,viewChanged, v=>fmt(v,0)+'°');
   selectRow(box, '投影', [['0','等积鱼眼'],['1','等距鱼眼'],['2','直线']], c.lens,
@@ -3929,7 +3929,7 @@ function bindLookDrag(cv){
     if(Math.abs(dx)+Math.abs(dy) > 0) lookDrag.moved=true;
     const c=state.cam;
     c.az  = Math.max(-180, Math.min(180, (+c.az||0)  + dx*LOOK_DRAG_DEG_PER_PX));   // 拖右→方位角增大
-    c.alt = Math.max(-20,  Math.min(90,  (+c.alt||0) + dy*LOOK_DRAG_DEG_PER_PX));
+    c.alt = Math.max(-90,  Math.min(90,  (+c.alt||0) + dy*LOOK_DRAG_DEG_PER_PX));
     if(!lookTimer) lookTimer=setTimeout(()=>{ lookTimer=0; if(rendering) restartLookRender(); }, LOOK_DRAG_RESTART_MS);
   });
 }
