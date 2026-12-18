@@ -140,6 +140,8 @@ TIR kink kTirKink ┈ 橙
           <label><input type="checkbox" id="opB" checked>L1-b 平行面替换</label>
         </div>
         <div class="hint">算符等价仍是在 kernel 之上的路径展开；目前没有镜像 trace 复用（镜像伙伴逐条重算）。</div>
+        <div class="checks"><label><input type="checkbox" id="symCheck">对称覆盖自检（慢，比较 input proper 代表与另一个 proper 等价词）</label></div>
+        <div class="hint">自检只报告 kind/segment/event 计数是否一致；若不一致说明当前数值覆盖依赖代表选择，不代表物理上不同。</div>
       </div>
     </details>
 
@@ -914,7 +916,7 @@ const MANIFOLDS={
 const SHAPE0={type:0,height:1.2,upper:0.3,lower:0.3,wedge:28,n:1.31};
 const state={shape:Object.assign({},SHAPE0),pathText:'3-5',preset:'plate',sunAlt:20,
   show:{arc:true,fold:true,cusp:true,pointimage:true,boundary:true,kink:true,rings:true}};
-state.sym={P:true,B:true,D:true}; state.op={A:true,B:true};
+state.sym={P:true,B:true,D:true}; state.op={A:true,B:true}; state.check=false;
 let crystal=null,pint=null,parsed=null,err='',results=null;
 const view={W:0,H:0,dpr:1,cx:0,cy:0,R:0};
 
@@ -1658,6 +1660,7 @@ function readUI(){
     boundary:$('showBoundary').checked,kink:$('showKink').checked,rings:$('showRings').checked};
   state.sym={P:$('symP').checked,B:$('symB').checked,D:$('symD').checked};
   state.op={A:$('opA').checked,B:$('opB').checked};
+  state.check=$('symCheck').checked;
 }
 function syncUI(){
   $('vHeight').textContent=state.shape.height.toFixed(2);
@@ -1672,7 +1675,7 @@ function syncUI(){
   $('hud').textContent='冰晶焦散 v2 · '+MANIFOLDS[state.preset].label+' · 太阳高度 '+state.sunAlt.toFixed(1)+'°';
 }
 
-let pathListV2=[], renderListV2=[], mirrorWordsV2=[], mirrorWordV2=null; let symSummaryV2='';
+let pathListV2=[], renderListV2=[], mirrorWordsV2=[], mirrorWordV2=null, altProperWordV2=null; let symSummaryV2='';
 // Physical P/B/D retention for the v2 manifolds (Lumice analysis-list semantics).
 // lowitz is the full-circle torus: P/B off (roll pinned), D on; same table as the docs.
 function v2RetainedBooleans(preset){
@@ -1682,7 +1685,7 @@ function v2RetainedBooleans(preset){
   return {P:t[0]&&state.sym.P,B:t[1]&&allowB&&state.sym.B,D:t[2]&&state.sym.D};
 }
 function buildPathListV2(){
-  pathListV2=[]; renderListV2=[]; mirrorWordsV2=[]; mirrorWordV2=null; symSummaryV2='';
+  pathListV2=[]; renderListV2=[]; mirrorWordsV2=[]; mirrorWordV2=null; altProperWordV2=null; symSummaryV2='';
   if(err||!parsed||!parsed.std||!crystal) return;
   const {P,B,D}=v2RetainedBooleans(state.preset);
   const perms=symPerms(crystal,P,B,D);
@@ -1721,6 +1724,7 @@ function buildPathListV2(){
   // image (render one representative); the improper orbit is ONE mirrored partner (render its
   // representative unless it equals the proper word). Operator-new words are extra sky classes.
   const typedKeyInv=parsed.std.join('-');
+  altProperWordV2=properList.find(w=>w.join('-')!==typedKeyInv)||null;
   const firstOutside=(lst,set)=>{ for(const w of lst){ if(!set.has(w.join('-'))) return w.slice(); } return null; };
   if(proper.has(typedKeyInv)) renderListV2.push(parsed.std.slice());
   else if(properList.length) renderListV2.push(properList[0].slice());
@@ -1833,7 +1837,7 @@ function compute(){
   const man=MANIFOLDS[state.preset];
   const t0=performance.now();
   const list=renderListV2.length?renderListV2:[parsed.std];
-  const keepPint=pint; const rs=[]; let mirrorCount=0;
+  const keepPint=pint; const rs=[]; let mirrorCount=0; let properRes=null; window.__v2AltCheck=null;
   for(let ti=0;ti<list.length;ti++){
     const stdList=list[ti];
     const pp=makePathIntrinsic(crystal,stdList,state.shape.n); if(!pp) continue;
@@ -1846,6 +1850,7 @@ function compute(){
       if(r.boundaries) for(const b of r.boundaries) b.pathStd=label;
       if(r.kinks) for(const k of r.kinks) k.pathStd=label;
       rs.push(r);
+      if(ti===0) properRes=r;
       const mw=mirrorWordsV2[ti];
       if(mw){ rs.push(mirrorResultV2(r,mw.join('-'))); mirrorCount++; }
     }
@@ -1853,6 +1858,19 @@ function compute(){
   pint=keepPint;
   results=mergeV2Results(rs);
   results.ms=performance.now()-t0;
+  let altMsg='';
+  if(state.check && properRes && altProperWordV2){
+    const ap=makePathIntrinsic(crystal,altProperWordV2,state.shape.n);
+    if(ap){
+      let ar=man.dim===1?traceFamily1D(ap,man):(man.dim===2?traceCaustic2D(ap,man):null);
+      if(ar){
+        const sig=(r)=>{ const kd={},ev={}; for(const c of (r.curves||[])){ kd[c.kind]=(kd[c.kind]||0)+1; for(const e of (c.events||[])) ev[e.kind]=(ev[e.kind]||0)+1; } return {curves:(r.curves||[]).length,kinds:kd,events:ev,bounds:(r.boundaries||[]).length,kinks:(r.kinks||[]).length}; };
+        const sr=sig(properRes),sa=sig(ar),match=JSON.stringify(sr)===JSON.stringify(sa);
+        window.__v2AltCheck={word:altProperWordV2.join('-'),match,rep:sr,alt:sa};
+        altMsg='\n'+(match?'对称覆盖自检：一致':'⚠ 对称覆盖自检不一致')+'（rep '+list[0].join('-')+' vs proper 等价词 '+altProperWordV2.join('-')+'；curves '+sr.curves+'/'+sa.curves+'，kinds/events 详见 __v2AltCheck）'+(match?'。':'。这是当前数值覆盖差异，不是物理结论。');
+      }
+    }
+  }
   let evc={}; let segc={};
   for(const c of results.curves){ for(const s of c.segments) segc[s.kind]=(segc[s.kind]||0)+1; for(const e of c.events) evc[e.kind]=(evc[e.kind]||0)+1; }
   const nRendered=list.length+mirrorCount;
@@ -1860,7 +1878,7 @@ function compute(){
   if(!Object.keys(segc).length) s+='（无）';
   if(Object.keys(evc).length) s+='\nevents: '+Object.keys(evc).map(k=>k+' ×'+evc[k]).join(' · ');
   s+='\nscan '+results.scanSamples+' · nodes '+results.nodeCount+' · boundary '+results.boundaryCount+(results.kinks?' · kink '+results.kinks.length:'')+(results.budgetHit?' · budgetHit YES':'');
-  setStat(s); updateInspector(); draw();
+  setStat(s+altMsg); updateInspector(); draw();
 }
 
 // ---------------- sky drawing ----------------
@@ -1947,7 +1965,7 @@ function bind(){
   $('preset').addEventListener('change',adj);
   $('pathText').addEventListener('input',adj);
   for(const id of ['showArc','showFold','showCusp','showPoint','showBoundary','showKink','showRings']) $(id).addEventListener('change',()=>{ readUI(); draw(); });
-  for(const id of ['symP','symB','symD','opA','opB']) $(id).addEventListener('change',adj);
+  for(const id of ['symP','symB','symD','opA','opB','symCheck']) $(id).addEventListener('change',adj);
   $('btnRecompute').addEventListener('click',adj);
   window.addEventListener('resize',()=>{ resizeCanvas(); draw(); });
 }
