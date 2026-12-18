@@ -57,6 +57,13 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
   boundary/kink 每条带 `coverage={method:'grid-contour+52bisection', bisectionIters:52,
   walker:false}`，inspector 显示 closed/open。
 - **停止原因 coverage**：2D trace 的 `coverage.stopReason` 记录 closed / boundary / gradFloor / turnLimit / newtonUnconverged / degenerateTangent / stepFloor（可组合，如 newtonUnconverged/stepFloor）/ maxSteps；双向链为 bw / fw；stat 增加 `stop: reason ×n` 行。column 3-5：1 closed + 4 newtonUnconverged/stepFloor。
+- **Hessian 认证 X 交叉（kXJunction）**：对 kept chain 的参数空间折线求交会候选；
+  Newton 解 `∇J_reg=0`（Hessian 由 **exact AD 梯度的 central difference** h=1e-5，
+  并非三阶 AD Hessian）；通过 |J|≤1e-8、|∇J|≤1e-7、det H<0、特征值异号的 gate 后
+  记 `certified:true`，附 q/sky/J/grad/Hessian/det/eigenvalues/armChains/tangents。
+  Lowitz 4-2-8-6（sym off）：q=[2.460,−1.571]，J=3.5e-16，det=−5.15e-3，
+  eig=[0.268,−0.019]，arms=[1,2]；column 3-5（sym off）：q=[2.694,2.094] 及
+  [0.448,2.094]，det=−5.13e-3，eig=[0.023,−0.221]（同 q 的重复候选会合并 arms）。
 - **对称性（kernel 之上）**：D6h 24 元素标签代数；P/B/D 物理保留表（plate P,D；parry B,D；
   column P,B,D；lowitz D；B 还要上下对称）；UI 开关；
   - **proper 类只渲染一个代表**（取输入 literal word），修复了早期对 12 个 proper word
@@ -75,7 +82,7 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
 
 - ~~proper 代表覆盖差异~~ **已修复（验收范围内）**：fallback seeds 20%/80% + 重叠阈值 0.9 后，column 3-5 两代表 5 curves / 2 cusp，pyramid 3-26 与 3-16 都是 5 arcs + 2 cusp；9 个验收 case 开 symCheck 全部一致。不宣称对所有可能路径都完备。
 
-- **Hessian 认证的 X 交叉拓扑**：未实现；不靠角度接枝。
+- ~~Hessian 认证的 X 交叉拓扑~~ **已实现（数值 Hessian 认证）**：见上 `kXJunction`。
 - **BoundaryWalker / 角点 / 闭环状态**：Walker 未实现。边界与 kink 是 52 次二分精化的网格等值线；
   closed 只来自 chainSegs，`walker:false`。新增 `results.corners`：exitTIR∩aperture 的
   **折线交点候选**（status:'polyline-intersection', certified:false；不是 walker 认证角点）。

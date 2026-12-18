@@ -69,6 +69,7 @@ button:hover{background:#192f40}
   <div id="hud">冰晶焦散 v2</div>
   <div id="legend">一维像 kFamily1D ── 浅蓝
 fold 焦散 kCaustic2D ── 金黄
+X 交叉 kXJunction ◉ 白/橙
 塌缩 kCollapsed2D ┈┈ 紫
 TIR kink kTirKink ┈ 橙
 尖点 kCusp ● 红
@@ -163,9 +164,8 @@ TIR kink kTirKink ┈ 橙
     <details class="sec" open>
       <summary>严格性清单 <span class="sumv">what is / is not certified</span></summary>
       <div class="secBody">
-        <div class="hint"><b>已实现并实测：</b>PathIntrinsic（M、n_a、Mᵀn_b、fold_dot、wedge、slab、identity、rank-0）；Jet/Jet2 精确 AD；PoseManifold（Plate/Parry 1D；Column / Lowitz 整圈 torus 2D）；J_reg 延拓（残差/grad/turning/step/Newton 预算）；cusp 52 次二分；kCaustic2D / kCollapsed2D / kPointImage / kFamily1D；轴对齐 rank-1 collapse + 720 点边界 fiber 延伸；boundary 与 TIR kink 每条 crossing 52 次二分；PBD 物理保留、proper 同类只渲染 1 个代表、improper 镜像复用、L1-a/L1-b 算符展开与开关；20%/80% fallback seeds + 重叠去重阈值 0.9（验收 case 的 symCheck 全部一致）。</div>
+        <div class="hint"><b>已实现并实测：</b>PathIntrinsic（M、n_a、Mᵀn_b、fold_dot、wedge、slab、identity、rank-0）；Jet/Jet2 精确 AD；PoseManifold（Plate/Parry 1D；Column / Lowitz 整圈 torus 2D）；J_reg 延拓（残差/grad/turning/step/Newton 预算）；cusp 52 次二分；kCaustic2D / kCollapsed2D / kPointImage / kFamily1D；轴对齐 rank-1 collapse + 720 点边界 fiber 延伸；boundary 与 TIR kink 每条 crossing 52 次二分；PBD 物理保留、proper 同类只渲染 1 个代表、improper 镜像复用、L1-a/L1-b 算符展开与开关；20%/80% fallback seeds + 重叠去重阈值 0.9（验收 case 的 symCheck 全部一致）；<b>kXJunction</b>：参数空间链交会 → ∇J_reg=0 Newton（Hessian = exact AD gradient 的 central diff h=1e-5）→ |J|≤1e-8、|grad|≤1e-7、det H<0、eigenvalues 异号。</div>
         <div class="hint" style="color:#ffb86b"><b>明确未完成（不会假装严格）：</b><br>
-          • Hessian 认证的 X 交叉拓扑；<br>
           • boundary walker 尚未实现；边界/kink 仍是 52 次二分精化的等值线，closed 来自 chainSegs；角点只有 exitTIR∩aperture 的折线交点候选（certified=false）；<br>
           • rank-1 的一般曲线 fiber（只做轴对齐 base + 边界 720 点细扫）；<br>
           • random/SO(3)、点光源 3D、波长/强度，按 v2 范围明确不做。</div>
@@ -1592,7 +1592,7 @@ function traceCaustic2D(pint,man){
     chains.push(chain);
     for(const p of chain.pts) visited.push(p);
   }
-  dbg.rawChains=chains.map(ch=>({n:ch.pts.length,closed:ch.closed,reason:ch.reason,start:ch.pts[0].map(x=>+x.toFixed(3))}));
+  dbg.rawChains=chains.map(ch=>({n:ch.pts.length,closed:ch.closed,reason:ch.reason,start:ch.pts[0].map(x=>+x.toFixed(3)),end:ch.pts[ch.pts.length-1].map(x=>+x.toFixed(3))}));
   // drop chains that mostly re-trace an already-kept chain (different seeds on one true curve)
   chains.sort((a,b)=>b.pts.length-a.pts.length);
   {
@@ -1614,7 +1614,7 @@ function traceCaustic2D(pint,man){
     }
     chains=keptChains;
   }
-  dbg.keptChains=chains.map(ch=>({n:ch.pts.length,closed:ch.closed,reason:ch.reason,start:ch.pts[0].map(x=>+x.toFixed(3))}));
+  dbg.keptChains=chains.map(ch=>({n:ch.pts.length,closed:ch.closed,reason:ch.reason,start:ch.pts[0].map(x=>+x.toFixed(3)),end:ch.pts[ch.pts.length-1].map(x=>+x.toFixed(3))}));
 
   const curves=[];
   for(const ch of chains){
@@ -1737,8 +1737,61 @@ function traceCaustic2D(pint,man){
     }
     curves.push({kind:'kCaustic2D',segments:segsOut,events:evs,closed:ch.closed,coverage});
   }
+  // ---- X-junction candidates: intersections of kept chain polylines in parameter space.
+  // Solve grad J_reg=0 with Newton; Hessian(J_reg) by central difference of the exact AD gradient.
+  const junctions=[];
+  {
+    const si=(p,p2,q,q2)=>{
+      const r=[p2[0]-p[0],p2[1]-p[1]],w=[q2[0]-q[0],q2[1]-q[1]];
+      const den=r[0]*w[1]-r[1]*w[0]; if(Math.abs(den)<1e-14) return null;
+      const t=((q[0]-p[0])*w[1]-(q[1]-p[1])*w[0])/den,u=((q[0]-p[0])*r[1]-(q[1]-p[1])*r[0])/den;
+      if(t<0||t>1||u<0||u>1) return null;
+      return {q:[p[0]+t*r[0],p[1]+t*r[1]],t};
+    };
+    const cand=[];
+    const bb=chains.map(ch=>{ let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; for(const p of ch.pts){x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1]);} return [x0,x1,y0,y1]; });
+    for(let i=0;i<chains.length;i++) for(let j=i+1;j<chains.length;j++){
+      const A=chains[i].pts,B=chains[j].pts;
+      if(bb[i][1]<bb[j][0]-1e-9||bb[j][1]<bb[i][0]-1e-9||bb[i][3]<bb[j][2]-1e-9||bb[j][3]<bb[i][2]-1e-9) continue;
+      const na=A.length-1+((chains[i].closed)?1:0),nb=B.length-1+((chains[j].closed)?1:0);
+      for(let ia=0;ia<na;ia++){ const ia2=(ia+1)%A.length; for(let ib=0;ib<nb;ib++){ const ib2=(ib+1)%B.length; const hit=si(A[ia],A[ia2],B[ib],B[ib2]); if(!hit) continue;
+        if(cand.some(c=>Math.hypot(c.q[0]-hit.q[0],c.q[1]-hit.q[1])<1e-4)) continue;
+        cand.push({q:hit.q,i,j,tangentA:[A[ia2][0]-A[ia][0],A[ia2][1]-A[ia][1]],tangentB:[B[ib2][0]-B[ib][0],B[ib2][1]-B[ib][1]]});
+      } }
+    }
+    const gradAt=(q)=>{ const f=evalFold2D(pint,man,q[0],q[1]); return f?{f,g:[f.ga,f.gb]}:null; };
+    for(const c of cand){
+      let q=c.q.slice(); let f=null,g=null,H=null,det=0,conv=false;
+      for(let it=0;it<16;it++){
+        const z=gradAt(q); if(!z) break; f=z.f; g=z.g; if(Math.hypot(g[0],g[1])<1e-11){ conv=true; break; }
+        const h=1e-5;
+        const gx1=gradAt([q[0]+h,q[1]]),gx0=gradAt([q[0]-h,q[1]]),gy1=gradAt([q[0],q[1]+h]),gy0=gradAt([q[0],q[1]-h]);
+        if(!gx1||!gx0||!gy1||!gy0) break;
+        const ha=(gx1.g[0]-gx0.g[0])/(2*h),hb=(gy1.g[0]-gy0.g[0])/(2*h),hc=(gy1.g[1]-gy0.g[1])/(2*h);
+        H=[ha,hb,hc]; det=ha*hc-hb*hb; if(!isFinite(det)||Math.abs(det)<1e-14) break;
+        let d0=(-hc*g[0]+hb*g[1])/det,d1=(hb*g[0]-ha*g[1])/det;
+        const cap=(x)=>clamp(x,-0.05,0.05); d0=cap(d0); d1=cap(d1);
+        q=[q[0]+d0,q[1]+d1]; if(!inRange(q)) break;
+        if(Math.max(Math.abs(d0),Math.abs(d1))<1e-12){ conv=true; break; }
+      }
+      // final gates
+      const z=gradAt(q); if(!z) continue; f=z.f; g=z.g;
+      const h=1e-5;
+      const gx1=gradAt([q[0]+h,q[1]]),gx0=gradAt([q[0]-h,q[1]]),gy1=gradAt([q[0],q[1]+h]),gy0=gradAt([q[0],q[1]-h]);
+      if(!gx1||!gx0||!gy1||!gy0) continue;
+      const ha=(gx1.g[0]-gx0.g[0])/(2*h),hb=(gy1.g[0]-gy0.g[0])/(2*h),hc=(gy1.g[1]-gy0.g[1])/(2*h),det2=ha*hc-hb*hb;
+      const gm=Math.hypot(g[0],g[1]);
+      if(det2<0 && Math.abs(f.J)<=1e-8 && gm<=1e-7){
+        const tr=ha+hc,disc=Math.sqrt(Math.max(0,((ha-hc)/2)**2+hb*hb)),l1=tr/2+disc,l2=tr/2-disc;
+        junctions.push({kind:'kXJunction',q,sky:f.u0,J:f.J,grad:g,hessian:{a:ha,b:hb,c:hc},det:det2,eigenvalues:[l1,l2],armChains:[c.i,c.j],tangents:[c.tangentA,c.tangentB],hessianMethod:'central-difference of exact AD gradient (h=1e-5)',certified:true,converged:conv});
+      }
+    }
+    const jm=[]; for(const jx of junctions){ const hit=jm.find(j=>Math.hypot(j.q[0]-jx.q[0],j.q[1]-jx.q[1])<1e-4); if(hit){ hit.armChains=[...new Set([...hit.armChains,...jx.armChains])]; } else jm.push(jx); }
+    junctions.length=0; for(const j of jm) junctions.push(j);
+    dbg.junctions=junctions;
+  }
   return {curves,scanSamples:N,nodeCount:curves.reduce((s,c)=>s+c.segments.reduce((t,g)=>t+g.pts.length,0),0),
-    boundaryCount:boundaries.length,boundaries,kinks,corners,budgetHit,preset:state.preset,pathStd:pint.std.slice()};
+    boundaryCount:boundaries.length,boundaries,kinks,corners,junctions,budgetHit,preset:state.preset,pathStd:pint.std.slice()};
 }
 
 // ---------------- UI helpers ----------------
@@ -1851,12 +1904,13 @@ function buildPathListV2(){
   window.__v2Sym={properList,improperList,pathList:pathListV2,renderList:renderListV2,mirrorWord:mirrorWordV2,mirrorWords:mirrorWordsV2,perms:perms.length,opAll,opCovered,opNew,opOverflow};
 }
 function mergeV2Results(list){
-  const out={curves:[],boundaries:[],kinks:[],corners:[],scanSamples:0,nodeCount:0,boundaryCount:0,budgetHit:false,ms:0};
+  const out={curves:[],boundaries:[],kinks:[],corners:[],junctions:[],scanSamples:0,nodeCount:0,boundaryCount:0,budgetHit:false,ms:0};
   for(const r of list){
     if(r.curves) out.curves.push(...r.curves);
     if(r.boundaries) out.boundaries.push(...r.boundaries);
     if(r.kinks) out.kinks.push(...r.kinks);
     if(r.corners) out.corners.push(...r.corners);
+    if(r.junctions) out.junctions.push(...r.junctions);
     out.scanSamples+=r.scanSamples||0; out.nodeCount+=r.nodeCount||0; out.boundaryCount+=r.boundaryCount||0;
     if(r.budgetHit) out.budgetHit=true;
   }
@@ -1864,7 +1918,7 @@ function mergeV2Results(list){
 }
 function mirrorSkyV2(u){ return [u[0],-u[1],u[2]]; }   // reflect across the solar vertical plane (x-z)
 function mirrorResultV2(r,label){
-  const out={curves:[],boundaries:[],kinks:[],corners:[],scanSamples:r.scanSamples,nodeCount:r.nodeCount,
+  const out={curves:[],boundaries:[],kinks:[],corners:[],junctions:[],scanSamples:r.scanSamples,nodeCount:r.nodeCount,
     boundaryCount:r.boundaryCount,budgetHit:r.budgetHit,ms:0,pathStd:label,mirrored:true};
   out.curves=(r.curves||[]).map(c=>({...c,pathStd:label,mirrored:true,
     segments:c.segments.map(s=>({...s,pts:s.pts.map(mirrorSkyV2),qs:s.qs?s.qs.slice():[]})),
@@ -1872,6 +1926,7 @@ function mirrorResultV2(r,label){
   out.boundaries=(r.boundaries||[]).map(b=>({...b,pathStd:label,mirrored:true,pts:b.pts.map(mirrorSkyV2)}));
   out.kinks=(r.kinks||[]).map(k=>({...k,pathStd:label,mirrored:true,pts:k.pts.map(mirrorSkyV2)}));
   out.corners=(r.corners||[]).map(c=>({...c,pathStd:label,mirrored:true,sky:c.sky?mirrorSkyV2(c.sky):null}));
+  out.junctions=(r.junctions||[]).map(j=>({...j,pathStd:label,mirrored:true,sky:j.sky?mirrorSkyV2(j.sky):null,hessianMethod:j.hessianMethod}));
   return out;
 }
 function rebuild(){
@@ -1925,6 +1980,11 @@ function updateInspector(){
     const faces={}; for(const k of results.kinks) faces[k.face]=(faces[k.face]||0)+1;
     h+='<div class="cv"><div class="cvhead"><b>kTirKink</b> <span>'+results.kinks.length+' curve(s)</span></div>'+'<div class="cvrow">internal face(s): '+Object.keys(faces).map(f=>'face '+f+' ×'+faces[f]).join(' · ')+' · closed '+results.kinks.filter(k=>k.closed).length+' / open '+results.kinks.filter(k=>!k.closed).length+'</div>'+'<div class="cvrow dim">内部面 TIR 判别式 d_k=1−n²(1−cos² i_k)=0 的网格等值线；每条 crossing 已做 52 次二分精化；尚无 walker / 角点状态</div></div>';
   }
+  if(results.junctions && results.junctions.length){
+    h+='<div class="cv"><div class="cvhead"><b>kXJunction</b> <span>'+results.junctions.length+' certified</span></div>';
+    for(const j of results.junctions) h+='<div class="cvrow">q ['+j.q.map(x=>x.toFixed(3)).join(', ')+'] · J '+j.J.toExponential(2)+' · det H '+j.det.toExponential(2)+' · eig ['+j.eigenvalues.map(x=>x.toFixed(3)).join(', ')+'] · arms '+JSON.stringify(j.armChains)+(j.mirrored?' · mirrored':'')+'</div>';
+    h+='<div class="cvrow dim">'+results.junctions[0].hessianMethod+'; gates |grad|<=1e-7, |J|<=1e-8, det H<0; not third-order AD Hessian.</div></div>';
+  }
   el.innerHTML=h||'<div class="hint">没有曲线</div>';
 }
 
@@ -1949,6 +2009,7 @@ function compute(){
       if(r.boundaries) for(const b of r.boundaries) b.pathStd=label;
       if(r.kinks) for(const k of r.kinks) k.pathStd=label;
       if(r.corners) for(const c of r.corners) c.pathStd=label;
+      if(r.junctions) for(const j of r.junctions) j.pathStd=label;
       rs.push(r);
       if(ti===0) properRes=r;
       const mw=mirrorWordsV2[ti];
@@ -1977,7 +2038,7 @@ function compute(){
   let s='完成 '+results.ms.toFixed(0)+' ms · '+man.label+' · paths '+nRendered+'\ncurves '+results.curves.length+' · '+Object.keys(segc).map(k=>k+' ×'+segc[k]).join(' · ');
   if(!Object.keys(segc).length) s+='（无）';
   if(Object.keys(evc).length) s+='\nevents: '+Object.keys(evc).map(k=>k+' ×'+evc[k]).join(' · ');
-  s+='\nscan '+results.scanSamples+' · nodes '+results.nodeCount+' · boundary '+results.boundaryCount+(results.kinks?' · kink '+results.kinks.length:'')+(results.budgetHit?' · budgetHit YES':'');
+  s+='\nscan '+results.scanSamples+' · nodes '+results.nodeCount+' · boundary '+results.boundaryCount+(results.kinks?' · kink '+results.kinks.length:'')+(results.budgetHit?' · budgetHit YES':'')+(results.junctions&&results.junctions.length?' · X '+results.junctions.length:'')+'\n';
   { const src={}; for(const c of results.curves){ const sr=c.coverage&&c.coverage.stopReason; if(sr) src[sr]=(src[sr]||0)+1; } if(Object.keys(src).length) s+='\nstop: '+Object.keys(src).map(k=>k+' ×'+src[k]).join(' · '); }
   setStat(s+altMsg); updateInspector(); draw();
 }
@@ -2047,6 +2108,7 @@ function draw(){
       }
     }
     if(results.corners && state.show.boundary){ for(const c of results.corners){ if(c.sky) dotSky(c.sky,'#ffffff',2.2); } }
+    if(results.junctions && state.show.fold){ for(const j of results.junctions){ if(j.sky){ dotSky(j.sky,'#ffffff',3.2); dotSky(j.sky,'#ff8a65',1.5); } } }
     if(results.kinks){
       for(const b of results.kinks){ if(!state.show.kink) break; strokeSky(b.pts,COL.kink,1.2,[1,2]); }
     }
