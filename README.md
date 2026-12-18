@@ -7,7 +7,7 @@
 - `index.html` — 首页，卡片列表（条目写在文件底部的 `NOTES` 数组里）
 - `divergent_halo.html` — 发散光冰晕（有限距离光源）；**本站既源码即发布页面**
 - `ice_halo.html` — 冰晶折射光线追踪（平行日光、GPU/CPU）
-- `rainbow.html` — 凸轴对称水滴彩虹（平行日光、有限太阳圆面、GPU/CPU 同源内核）
+- `rainbow.html` — 凸轴对称水滴彩虹（平行日光、有限太阳圆面、可编辑光源光谱、GPU/CPU 同源内核）
 - `.nojekyll` — 关闭 Jekyll，避免下划线开头的文件被忽略
 
 ## 新增一篇随笔
@@ -67,6 +67,7 @@ node tools/rb-parity.mjs       # CPU/GPU 逐光线对拍（球/椭球/自定义�
 node tools/rb-physics.mjs      # 9 波段主副虹角 vs 解析解；太阳高度无关性；太阳圆面平滑；球形极限
 node tools/rb-symmetry.mjs     # 镜像对称与太阳在 90° 轴向的旋转对称
 node tools/rb-ui.mjs           # 自定义 2D 截面拖动、GPU 渲染、剖面视图
+node tools/rb-spectrum.mjs     # 光源光谱编辑（色温/取色器/9 波段）与折叠面板
 node tools/rb-mode-switch.mjs  # 运行中 GPU ↔ CPU 切换
 node baseline/run.mjs --check   # 既有冰晶页面回归基线
 node baseline/rainbow.mjs --check # 新增彩虹物理基线（需 8765 服务与 CDP Chrome）

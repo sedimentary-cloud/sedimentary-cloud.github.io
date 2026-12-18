@@ -36,17 +36,32 @@ button.primary{border-color:#347b74;background:#123a37;color:#bff6e9}
 .checks label{display:flex;align-items:center;gap:4px;color:#a9bccb}
 #shapePrev{display:block;width:100%;height:150px;background:#081119;border:1px solid #263b4d;border-radius:7px;cursor:crosshair}
 #profile{display:block;width:100%;height:132px;background:#081119;border:1px solid #263b4d;border-radius:7px}
+details.sec>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-size:11px;color:var(--accent);letter-spacing:1px;text-transform:uppercase;font-weight:600;user-select:none}
+details.sec>summary::-webkit-details-marker{display:none}
+details.sec>summary::before{content:'▸';font-size:10px;width:10px;color:var(--dim);transition:transform .15s}
+details.sec[open]>summary::before{content:'▾'}
+details.sec>summary .sumv{margin-left:auto;color:var(--dim);font:10px ui-monospace,monospace;letter-spacing:0;text-transform:none;font-weight:400}
+details.sec>.secBody{padding-top:7px}
+.subFold{margin-top:8px;border-top:1px dashed #1d3141;padding-top:6px}
+.subFold>summary{cursor:pointer;list-style:none;color:#a9bccb;font-size:11px;user-select:none}
+.subFold>summary::-webkit-details-marker{display:none}
+.subFold>summary::before{content:'▸';color:var(--dim);margin-right:4px;font-size:10px}
+.subFold[open]>summary::before{content:'▾'}
+input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;border-radius:5px;background:transparent;cursor:pointer}
+.specGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px 9px;margin:7px 0 4px}
+.bandCell{display:flex;flex-direction:column;gap:2px;color:#7890a4;font:9px ui-monospace,monospace}
+.bandCell input[type=range]{height:2px}
 </style>
 </head>
 <body>
 <div id="stage">
   <canvas id="view" width="512" height="512"></canvas>
-  <div id="hud">CPU 光线追迹</div>
+  <div id="hud">几何光学 · 待机</div>
 </div>
 <aside>
   <div id="scroll">
   <h1>水滴彩虹 <span>Rainbow</span></h1>
-  <div class="sub">凸轴对称水滴 · 平行光 · 有限太阳圆面 · 几何光学蒙特卡洛</div>
+  <div class="sub">凸轴对称水滴 · 平行光 · 有限太阳圆面 · 可编辑光源光谱</div>
 
   <div class="sec">
     <h2>太阳</h2>
@@ -55,6 +70,24 @@ button.primary{border-color:#347b74;background:#123a37;color:#bff6e9}
     <div class="row"><label>太阳圆面直径</label><span class="val" id="vDia">0.53°</span></div>
     <input type="range" id="dia" min="0" max="3" step="0.01" value="0.53">
     <div class="hint">0° = 点光源；默认 0.53° 对应真实太阳视直径。</div>
+  </div>
+
+  <div class="sec">
+    <h2>光源光谱</h2>
+    <div class="row"><label>光色</label><input type="color" id="specColor" title="取色器会反解为最近的 9 波段光谱"></div>
+    <div class="btns specPresets">
+      <button type="button" data-temp="5800">太阳 5800K</button>
+      <button type="button" data-temp="6500">日光 6500K</button>
+      <button type="button" data-temp="3200">暖光 3200K</button>
+    </div>
+    <div class="hint" id="specHint">当前约 5800 K · 9 波段 400–700 nm；颜色由光谱决定。</div>
+    <details class="subFold">
+      <summary>9 波段光谱编辑</summary>
+      <div id="specBands" class="specGrid"></div>
+      <div class="row"><label>从色温填充</label><span class="val" id="vSpecTemp">5800 K</span></div>
+      <input type="range" id="specTemp" min="1800" max="30000" step="50" value="5800">
+      <div class="btns"><button type="button" id="btnSpecNorm">归一化（峰值=1）</button></div>
+    </details>
   </div>
 
   <div class="sec">
@@ -84,8 +117,9 @@ button.primary{border-color:#347b74;background:#123a37;color:#bff6e9}
     <div class="hint">数字为进入水滴后发生的内反射次数；彩虹看 1/2 阶即可。入口外反射暂不作为出射分量显示。</div>
   </div>
 
-  <div class="sec">
-    <h2>视图 / 采样</h2>
+  <details class="sec fold">
+    <summary>详细参数 <span class="sumv">视图 / 采样 / 剖面</span></summary>
+    <div class="secBody">
     <div class="row"><label>视场角</label><span class="val" id="vFov">120°</span></div>
     <input type="range" id="fov" min="30" max="170" step="1" value="120">
     <div class="row"><label>投影</label><select id="lens">
@@ -107,13 +141,14 @@ button.primary{border-color:#347b74;background:#123a37;color:#bff6e9}
     <div class="row"><label>曝光偏移</label><span class="val" id="vExp">0.0 EV</span></div>
     <input type="range" id="exp" min="-6" max="6" step="0.1" value="0">
     <div class="btns"><button id="btnProfile">散射角剖面</button></div>
-  </div>
+    </div>
 
-  <div class="sec" id="profileSec" style="display:none">
-    <h2>散射角剖面</h2>
-    <canvas id="profile" width="300" height="132"></canvas>
-    <div class="hint" id="profileHint">球形：从当前二维散射图做径向平均（已含太阳圆面与色散）；受自动曝光影响，显示相对亮度。</div>
-  </div>
+    <div class="sec" id="profileSec" style="display:none">
+      <h2>散射角剖面</h2>
+      <canvas id="profile" width="300" height="132"></canvas>
+      <div class="hint" id="profileHint">球形：从当前二维散射图做径向平均（已含太阳圆面与色散）；受自动曝光影响，显示相对亮度。</div>
+    </div>
+  </details>
   </div>
 
   <div id="actions">
@@ -555,8 +590,22 @@ function blackbodyRel(lamNm, T){
   const e = Math.exp(Math.min(700, c2/(l*Math.max(T,100))));
   return 1/(Math.pow(l,5)*Math.max(e-1,1e-30));
 }
+// 参考灯光源：9 波段相对光谱，峰值归一化。它是颜色的唯一真值；
+// 取色器和「从色温填充」都只修改这 9 个权重（同色异谱投影）。
+function spectrumWeights(temp){
+  const w = [], T = Math.max(1000, +temp || 5800);
+  let mx = 1e-30;
+  for(let i=0;i<NB;i++){
+    const B = blackbodyRel(LAMBDA[i], T);
+    w.push(B); if(B > mx) mx = B;
+  }
+  return w.map(v=>v/mx);
+}
 const bandR = new Float32Array(NB), bandG = new Float32Array(NB), bandB = new Float32Array(NB), bandN = new Float32Array(NB);
+const bandBaseR = new Float32Array(NB), bandBaseG = new Float32Array(NB), bandBaseB = new Float32Array(NB);
+const bandY = new Float32Array(NB);
 const bandData = new Float32Array(NB*4);
+let bandSumY = 0;
 {
   const raw = [], Y = [];
   let sumY = 0;
@@ -569,16 +618,80 @@ const bandData = new Float32Array(NB*4);
        0.0557*X - 0.2040*Yv + 1.0570*Z
     ]);
   }
-  const T = 5800;
-  const ws = LAMBDA.map(lam=>blackbodyRel(lam,T));
-  let sY = 0; for(let i=0;i<NB;i++) sY += ws[i]*Y[i];
-  const kSum = 1/sumY, kSpec = sY > 0 ? (Y.reduce((a,b)=>a+b,0)/sY) : 1;
+  bandSumY = sumY;
+  const kSum = 1/sumY;
   for(let i=0;i<NB;i++){
-    const w = ws[i]*kSpec, k = kSum*w;
-    bandR[i] = raw[i][0]*k; bandG[i] = raw[i][1]*k; bandB[i] = raw[i][2]*k;
+    bandY[i] = Y[i];
+    bandBaseR[i] = raw[i][0]*kSum;
+    bandBaseG[i] = raw[i][1]*kSum;
+    bandBaseB[i] = raw[i][2]*kSum;
+  }
+  const w = spectrumWeights(5800);
+  let den = 0; for(let i=0;i<NB;i++) den += w[i]*bandY[i];
+  const k = den > 0 ? bandSumY/den : 1;
+  for(let i=0;i<NB;i++){
+    bandR[i] = bandBaseR[i]*w[i]*k;
+    bandG[i] = bandBaseG[i]*w[i]*k;
+    bandB[i] = bandBaseB[i]*w[i]*k;
     bandN[i] = waterN(LAMBDA[i]);
     bandData[i*4] = bandR[i]; bandData[i*4+1] = bandG[i]; bandData[i*4+2] = bandB[i]; bandData[i*4+3] = bandN[i];
   }
+}
+// 线性光谱 → 线性 RGB；及颜色投影 / 近似色温（与参考灯光源相同的做法）
+function specLinearRGB(w){
+  let r=0,g=0,b=0;
+  for(let i=0;i<NB;i++){ r+=w[i]*bandBaseR[i]; g+=w[i]*bandBaseG[i]; b+=w[i]*bandBaseB[i]; }
+  return [r,g,b];
+}
+function specRGB(w){
+  const c = specLinearRGB(w), m = Math.max(c[0],c[1],c[2],1e-6);
+  return [c[0]/m, c[1]/m, c[2]/m];
+}
+const SRGB_TO_LIN = (x)=>{ x=Math.max(0,Math.min(1,+x||0)); return x<=0.04045 ? x/12.92 : Math.pow((x+0.055)/1.055,2.4); };
+function specColorHex(w){
+  return '#'+specRGB(w).map(v=>{
+    const c = Math.min(1,Math.max(0,v));
+    const g = c<=0.0031308 ? c*12.92 : 1.055*Math.pow(c,1/2.4)-0.055;
+    return Math.round(g*255).toString(16).padStart(2,'0');
+  }).join('');
+}
+function inv3(m){
+  const a=m[0][0],b=m[0][1],c=m[0][2],d=m[1][0],e=m[1][1],f=m[1][2],g=m[2][0],h=m[2][1],i=m[2][2];
+  const A=e*i-f*h, B=-(d*i-f*g), C=d*h-e*g;
+  const det=a*A+b*B+c*C;
+  if(!isFinite(det)||Math.abs(det)<1e-12) return null;
+  const id=1/det;
+  return [[A*id,(c*h-b*i)*id,(b*f-c*e)*id],
+          [B*id,(a*i-c*g)*id,(c*d-a*f)*id],
+          [C*id,(b*g-a*h)*id,(a*e-b*d)*id]];
+}
+function projectSPD(w0, target){
+  const M=[[],[],[]];
+  for(let k=0;k<3;k++) for(let i=0;i<NB;i++) M[k][i] = k===0?bandBaseR[i]:(k===1?bandBaseG[i]:bandBaseB[i]);
+  const ref=specLinearRGB(w0);
+  const sRef=Math.max(ref[0],ref[1],ref[2],1e-12);
+  const sTar=Math.max(target[0],target[1],target[2],1e-12);
+  const d=[target[0]*sRef/sTar-ref[0], target[1]*sRef/sTar-ref[1], target[2]*sRef/sTar-ref[2]];
+  const G=[[0,0,0],[0,0,0],[0,0,0]];
+  for(let a=0;a<3;a++) for(let b=0;b<3;b++){ let v=0; for(let i=0;i<NB;i++) v+=M[a][i]*M[b][i]; G[a][b]=v; }
+  const Gi=inv3(G); if(!Gi) return w0.slice();
+  const y=[0,0,0];
+  for(let a=0;a<3;a++) for(let b=0;b<3;b++) y[a]+=Gi[a][b]*d[b];
+  const out=new Array(NB);
+  for(let i=0;i<NB;i++){ let v=w0[i]; for(let a=0;a<3;a++) v+=M[a][i]*y[a]; out[i]=Math.max(0,v); }
+  const mx=Math.max.apply(null,out);
+  if(mx>0) for(let i=0;i<NB;i++) out[i]/=mx;
+  return out;
+}
+function approxTemp(w){
+  const c0=specRGB(w);
+  let best=6500, bd=1e9;
+  for(let T=1800;T<=30000;T*=1.04){
+    const c=specRGB(spectrumWeights(T));
+    const dd=(c[0]-c0[0])*(c[0]-c0[0])+(c[1]-c0[1])*(c[1]-c0[1])+(c[2]-c0[2])*(c[2]-c0[2]);
+    if(dd<bd){ bd=dd; best=T; }
+  }
+  return Math.round(best/50)*50;
 }
 
 // ---------- 状态 ----------
@@ -594,9 +707,29 @@ const DEFAULT_PROFILE = [
 const state = {
   alt: 20, dia: 0.53, shape: 0, aspect: 0.9,
   orders: 0b1110, fov: 120, lens: 1, res: 512, mode: 'gpu',
+  spec: spectrumWeights(5800),
   seed: 12345, autoExp: true, expBias: 0, running: false
 };
 state.profilePts = DEFAULT_PROFILE.map(p=>({...p}));
+
+// 将 9 波段光谱权重写入 CPU/GPU 共享的颜色表；亮度按 CIE-Y 归一，色温/形状变化
+// 不会让画面整体忽明忽暗（曝光仍由自动曝光细调）。
+function applySpectrum(w, restart=true, tempDisplay=null){
+  const arr = Array.from(w, v=>Math.max(0, +v || 0));
+  state.spec = arr;
+  let den = 0; for(let i=0;i<NB;i++) den += arr[i]*bandY[i];
+  const k = den > 0 ? bandSumY/den : 1;
+  for(let i=0;i<NB;i++){
+    bandR[i] = bandBaseR[i]*arr[i]*k;
+    bandG[i] = bandBaseG[i]*arr[i]*k;
+    bandB[i] = bandBaseB[i]*arr[i]*k;
+    bandData[i*4] = bandR[i]; bandData[i*4+1] = bandG[i]; bandData[i*4+2] = bandB[i]; bandData[i*4+3] = bandN[i];
+  }
+  if(typeof updateBandTexture === 'function') updateBandTexture();
+  if(typeof syncSpectrumUI === 'function') syncSpectrumUI(tempDisplay);
+  if(restart) scheduleRestart();
+}
+
 let worker = null, workerURL = null;
 let acc = null, W = 512, H = 512, lastRays = 0, autoEV = 10, lastEvAt = 0, evInitialized = false;
 let lastFrameAt = 0, rateRays0 = 0, rateT0 = 0, rate = 0;
@@ -831,7 +964,7 @@ function onFrame(m){
   if(!rateT0){ rateT0=now; rateRays0=m.rays; }
   const dt=(now-rateT0)/1000;
   if(dt>0.3){ rate=(m.rays-rateRays0)/dt; rateT0=now; rateRays0=m.rays; }
-  $('hud').textContent = `${m.rays>=1e6?(m.rays/1e6).toFixed(2)+'M':(m.rays/1e3).toFixed(0)+'k'} 光线 · EV ${autoEV.toFixed(1)}`;
+  $('hud').textContent = `${m.rays>=1e6?(m.rays/1e6).toFixed(2)+'M':(m.rays/1e3).toFixed(0)+'k'} 光线 · CPU · EV ${autoEV.toFixed(1)}`;
   setStat(`采样 ${(m.rays/1e6).toFixed(2)}M 光线 · ${rate>=1e6?(rate/1e6).toFixed(1)+' M/s':(rate/1e3).toFixed(0)+' k/s'} · EV ${autoEV.toFixed(1)}`);
 }
 
@@ -1224,6 +1357,12 @@ function initGPU(){
     console.error(gpuError);
     return false;
   }
+}
+function updateBandTexture(){
+  if(!gl || !bandTex) return;
+  gl.bindTexture(gl.TEXTURE_2D, bandTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, NB, 1, 0, gl.RGBA, gl.FLOAT, bandData);
+  gl.bindTexture(gl.TEXTURE_2D, null);
 }
 function clearGPUAccum(){
   if(!gpuReady || !gpuResize()) return;
@@ -1680,9 +1819,68 @@ function drawScatteringProfile(){
   g.fillStyle='#7890a4'; g.font='10px ui-monospace,monospace';
   g.fillText('0°', L-2, h-7); g.fillText((state.fov*0.5).toFixed(0)+'°', Rt-18, h-7);
   g.fillText('I', 8, T+10);
-  $('profileHint').textContent = '球形：从当前二维散射图做径向平均（已含太阳圆面与色散）。';
+  $('profileHint').textContent = '球形：从当前二维散射图做径向平均（已含太阳圆面与色散）；受自动曝光影响，显示相对亮度。';
 }
-$('btnProfile').addEventListener('click', ()=>{ if(state.shape===0) drawScatteringProfile(); else { $('profileSec').style.display=''; drawScatteringProfile(); } });
+$('btnProfile').addEventListener('click', ()=>{
+  const det = $('profileSec').closest('details'); if(det) det.open = true;
+  if(state.shape===0) drawScatteringProfile(); else { $('profileSec').style.display=''; drawScatteringProfile(); }
+});
+
+// ---------- 参考灯光源：9 波段光谱编辑 ----------
+let specBandInputs = [];
+function syncSpectrumUI(tempDisplay=null){
+  if(!$('specColor')) return;
+  const hex = specColorHex(state.spec);
+  if($('specColor').value.toLowerCase() !== hex.toLowerCase()) $('specColor').value = hex;
+  for(let i=0;i<NB;i++){
+    if(!specBandInputs[i]) continue;
+    const s = Math.max(0, Math.min(1, state.spec[i])).toFixed(2);
+    if(specBandInputs[i].value !== s) specBandInputs[i].value = s;
+  }
+  let T = tempDisplay != null ? +tempDisplay : approxTemp(state.spec);
+  T = Math.max(1800, Math.min(30000, Math.round(T/50)*50));
+  $('specTemp').value = String(T);
+  $('vSpecTemp').textContent = T.toFixed(0) + ' K';
+  $('specHint').textContent = `当前约 ${T.toFixed(0)} K · 9 波段 400–700 nm；颜色由光谱决定。`;
+}
+function buildSpectrumUI(){
+  const box = $('specBands');
+  if(!box) return;
+  box.innerHTML = '';
+  specBandInputs = [];
+  for(let i=0;i<NB;i++){
+    const cell = document.createElement('label'); cell.className = 'bandCell';
+    const lab = document.createElement('span'); lab.textContent = Math.round(LAMBDA[i]) + ' nm';
+    const inp = document.createElement('input');
+    inp.type = 'range'; inp.min = '0'; inp.max = '1'; inp.step = '0.01';
+    inp.value = String(+state.spec[i].toFixed(2));
+    inp.addEventListener('input', ()=>{
+      applySpectrum(specBandInputs.map(x=>parseFloat(x.value)), true, null);
+    });
+    cell.append(lab, inp); box.append(cell); specBandInputs.push(inp);
+  }
+  $('specColor').addEventListener('input', e=>{
+    const h = e.target.value;
+    const rgb = [0,1,2].map(k=>SRGB_TO_LIN(parseInt(h.slice(1+k*2,3+k*2),16)/255));
+    applySpectrum(projectSPD(state.spec, rgb), true, null);
+  });
+  document.querySelectorAll('button[data-temp]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const T = parseFloat(btn.dataset.temp);
+      applySpectrum(spectrumWeights(T), true, T);
+    });
+  });
+  $('specTemp').addEventListener('input', e=>{
+    const T = parseFloat(e.target.value);
+    applySpectrum(spectrumWeights(T), true, T);
+  });
+  $('btnSpecNorm').addEventListener('click', ()=>{
+    const mx = Math.max.apply(null, state.spec.concat([1e-30]));
+    applySpectrum(state.spec.map(v=>v/mx), true, null);
+  });
+  syncSpectrumUI(5800);
+}
+buildSpectrumUI();
 $('lens').addEventListener('change', e=>{ state.lens = parseInt(e.target.value,10); scheduleRestart(); });
 $('res').addEventListener('change', e=>{ state.res = parseInt(e.target.value,10); canvas.width=state.res; canvas.height=state.res; scheduleRestart(); });
 $('autoExp').addEventListener('change', e=>{ state.autoExp = e.target.checked; });
@@ -1724,7 +1922,7 @@ if(gpuReady){
   console.warn('rainbow GPU unavailable:', gpuError);
   setStat('就绪 · CPU（GPU 不可用）');
 }
-window.__rb = { state, startRender, stopRender, resetRender, initGPU, getProfile, buildProfile, buildConfig, gpuTraceRaw, cpuTraceRaw };
+window.__rb = { state, startRender, stopRender, resetRender, initGPU, getProfile, buildProfile, buildConfig, gpuTraceRaw, cpuTraceRaw, applySpectrum, spectrumWeights, projectSPD, approxTemp };
 </script>
 </body>
 </html>
