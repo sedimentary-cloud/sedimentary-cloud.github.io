@@ -54,7 +54,7 @@ const NOTES = [
   {
     title: '冰晶焦散 · v2',
     en: 'Caustics v2',
-    desc: '按 Lumice Analyze v2 的层次重写：PathIntrinsic (M, n_a, Mᵀn_b)、Jet/Jet2 精确 AD、PoseManifold（Plate/Parry 1D；Column/Lowitz 整圈 torus 2D）、J_reg 延拓与 52 次 cusp 二分；按 kind 呈现 kCaustic2D / kCollapsed2D / kPointImage / kDomainBoundary / kTirKink，并带 segments / events / coverage inspector。含 P/B/D 物理保留、proper 同类合并、improper 镜像复用、L1-a/L1-b 算符展开与开关。v2 为当前重构版：random/SO(3) 与点光源不做；2D 边界/TIR kink 仍是网格等值线，尚无 Hessian X 交叉与一般曲线 fiber。旧版 caustic_halo.html 留作对照。',
+    desc: '一束平行日光经过冰晶，会折出怎样的焦散线？改变光路和取向，看曲线在哪里折叠、汇聚、断开。',
     href: 'caustic_halo_v2.html',
     date: '2026-12',
     tags: ['optics', 'halo', 'caustics']
@@ -62,7 +62,7 @@ const NOTES = [
   {
     title: '水滴彩虹',
     en: 'Rainbow',
-    desc: '平行日光穿过凸轴对称水滴：可编辑水滴种群（每类独立形状与权重，逐光线抽样）、光滑馒头形预设、可编辑 9 段光源光谱（渲染色散采样 128 段）、有限太阳圆面、水的色散、菲涅尔/全反射；内反射阶次数字输入最高 20 次；默认 300M 光线预算、最高 2048 分辨率、主题折叠参数栏与单开始/暂停按钮，GPU/CPU 同源内核并支持逐光线对拍。',
+    desc: '雨后悬在天边的彩虹，是无数小水滴各自折射、反射后再叠成的颜色。这里可以改变水滴的形状、大小与光谱，再看它一点点显出来。',
     href: 'rainbow.html',
     date: '2026-12',
     tags: ['WebGL2', 'optics', 'rainbow']
@@ -70,7 +70,7 @@ const NOTES = [
   {
     title: '发散光冰晕',
     en: 'Divergent halo',
-    desc: '有限距离光源（路灯）的冰晕：多光源球坐标编辑、光锥、色温，冰晶列表与取向预设，GPU/CPU 单散射渲染。',
+    desc: '把太阳换成一盏近处的路灯，冰晶接到的就不再是平行光。这里可以摆放多盏不同色温的灯，看远处的晕怎样被拉近、拉歪、重排。',
     href: 'divergent_halo.html',
     date: '2026-12',
     tags: ['WebGL2', 'halo', 'Monte Carlo']
@@ -78,7 +78,7 @@ const NOTES = [
   {
     title: '冰晶晕',
     en: 'Ice halo',
-    desc: '平行日光穿过六角冰晶：按投影面积取入射面、菲涅尔分支、内部多次反射与 9 波段色散；可调色温光谱、多类冰晶与三维预览，GPU/CPU 逐帧累积。',
+    desc: '六角冰晶把日光折成一圈圈晕。这里一颗一颗地追光：经过哪一面、反射几次、散成什么颜色，再在三维里看它们叠成完整的晕。',
     href: 'ice_halo.html',
     date: '2026-12',
     tags: ['WebGL2', 'optics', 'halo']
