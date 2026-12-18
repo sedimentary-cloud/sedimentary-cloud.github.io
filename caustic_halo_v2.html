@@ -737,6 +737,137 @@ function cmpStdPath(a,b){
   return 0;
 }
 // ---------------- 天球投影：以天顶为中心、方位等距（天顶距 ∝ 半径） ----------------
+// ---------------- 算符等价（entry, exit, length, M）与 L1-a/L1-b 展开 ----------------
+// 反射算子 H_f = I - 2 n n^T；内部反射按遍历顺序左乘：M = H_{f_{k-2}} ... H_{f_1}
+const OP_RW_TOL=16*1.1920929e-7;   // 16 * float eps（Lumice 的局部重写容差）
+const OP_FOLD_TOL=1e-5;            // 最终 M 比对容差
+const FOLD_I=[1,0,0, 0,1,0, 0,0,1];
+function householder(n){
+  const n2=n[0]*n[0]+n[1]*n[1]+n[2]*n[2];
+  const out=new Array(9);
+  for(let r=0;r<3;r++) for(let c=0;c<3;c++) out[3*r+c]=(r===c?1:0)-2*n[r]*n[c]/n2;
+  return out;
+}
+function foldOfStd(cr,std){
+  if(std.length<2||std.length>64) return null;
+  let M=FOLD_I.slice();
+  for(let i=0;i<std.length;i++){
+    if(i>0&&std[i]===std[i-1]) return null;
+    const idx=idxOfStd(cr,std[i]); if(idx<0) return null;
+    const f=cr.faces[idx]; if(!f||!f.n) return null;
+    if(i>0&&i+1<std.length) M=mulM(householder(f.n),M);
+  }
+  return M;
+}
+function sameFold(A,B,tol){
+  if(!A||!B) return false;
+  for(let i=0;i<9;i++){ if(!isFinite(A[i])||!isFinite(B[i])||Math.abs(A[i]-B[i])>tol) return false; }
+  return true;
+}
+// flags: 1 = L1-a（可交换反射重排），2 = L1-b（平行/等价反射面替换）
+function operatorExpand(cr,std,flags){
+  const res={valid:false,commuting:[],parallel_sub:[],overflow:false,error:''};
+  if(std.length<2||std.length>64){ res.error='光路长度需在 2..64'; return res; }
+  for(let i=1;i<std.length;i++) if(std[i]===std[i-1]){ res.error='相邻面相同'; return res; }
+  const orig=foldOfStd(cr,std); if(!orig){ res.error='存在不合法面号'; return res; }
+  res.valid=true;
+  res.commuting.push(std.slice());
+  const seen=new Set([std.join('-')]);
+  const ic=std.length-2;
+  const allFaces=[]; for(let i=0;i<cr.n;i++) allFaces.push(stdOfIdx(cr,i));
+  allFaces.sort((a,b)=>a-b);
+  const matByFace=new Map();
+  for(const f of allFaces){ const idx=idxOfStd(cr,f); matByFace.set(f,householder(cr.faces[idx].n)); }
+  const src=[]; for(let i=0;i<ic;i++) src.push(std[i+1]);
+  const preds=new Array(ic).fill(0n);
+  for(let i=0;i<ic;i++) for(let j=0;j<i;j++){
+    if(!(flags&1) || src[i]===src[j] ||
+       !sameFold(mulM(matByFace.get(src[i]),matByFace.get(src[j])), mulM(matByFace.get(src[j]),matByFace.get(src[i])), OP_RW_TOL))
+      preds[i]|=(1n<<BigInt(j));
+  }
+  const enumerate=(substitute,dest)=>{
+    const deps=preds.slice();
+    if(substitute){
+      for(let i=0;i<ic;i++) for(let j=0;j<i;j++){
+        if(sameFold(matByFace.get(src[i]),matByFace.get(src[j]),OP_RW_TOL)) deps[i]|=(1n<<BigInt(j));
+      }
+    }
+    const choices=[];
+    for(let i=0;i<ic;i++){
+      const arr=[];
+      for(const f of allFaces){
+        if(!substitute){ if(f===src[i]) arr.push(f); }
+        else if(sameFold(matByFace.get(f),matByFace.get(src[i]),OP_RW_TOL)) arr.push(f);
+      }
+      choices.push(arr);
+    }
+    const dead=new Set();
+    const word=[std[0]];
+    const visit=(used)=>{
+      if(res.overflow) return true;
+      if(word.length===std.length-1){
+        if(word[word.length-1]===std[std.length-1]) return false;
+        word.push(std[std.length-1]);
+        const fold=foldOfStd(cr,word);
+        if(fold&&sameFold(fold,orig,OP_FOLD_TOL)&&!seen.has(word.join('-'))){
+          if(seen.size>=64) res.overflow=true;
+          else{ seen.add(word.join('-')); dest.push(word.slice()); }
+        }
+        word.pop();
+        return true;
+      }
+      const key=String(used)+'|'+word[word.length-1];
+      if(dead.has(key)) return false;
+      const remaining=std.length-1-word.length;
+      const forced=new Map();
+      for(let i=0;i<ic;i++) if(!(used&(1n<<BigInt(i)))&&choices[i].length===1){ const f=choices[i][0]; forced.set(f,(forced.get(f)||0)+1); }
+      for(const [f,cnt] of forced){
+        const gaps=remaining-cnt+1-(word[word.length-1]===f?1:0)-(std[std.length-1]===f?1:0);
+        if(cnt>gaps){ dead.add(key); return false; }
+      }
+      let hasSuffix=false;
+      for(let i=0;i<ic&&!res.overflow;i++){
+        const bit=1n<<BigInt(i);
+        if(used&bit) continue;
+        if((deps[i]&used)!==deps[i]) continue;
+        for(const f of choices[i]){
+          if(f===word[word.length-1]) continue;
+          word.push(f);
+          hasSuffix=visit(used|bit)||hasSuffix;
+          word.pop();
+          if(res.overflow) break;
+        }
+      }
+      if(!hasSuffix) dead.add(key);
+      return hasSuffix;
+    };
+    visit(0n);
+  };
+  if(flags&1) enumerate(false,res.commuting);
+  if((flags&2)&&!res.overflow) enumerate(true,res.parallel_sub);
+  return res;
+}
+function canonicalUnder(cr,word,perms){
+  let best=null;
+  for(const p of perms){
+    const img=word.map(s=>stdOfIdx(cr,p[idxOfStd(cr,s)]));
+    if(!best||cmpStdPath(img,best)<0) best=img;
+  }
+  return best;
+}
+// 全局 rank-0：M=I 且 n_a ∥ -n_b（平行板）→ 出射=入射，像是太阳方向的一个点
+function isRankZeroPath(cr,std){
+  if(std.length<2) return false;
+  const M=foldOfStd(cr,std); if(!M) return false;
+  if(!sameFold(M,FOLD_I,1e-5)) return false;
+  const ia=idxOfStd(cr,std[0]), ib=idxOfStd(cr,std[std.length-1]);
+  if(ia<0||ib<0) return false;
+  const na=cr.faces[ia].n, nb=cr.faces[ib].n;
+  const d=-(na[0]*nb[0]+na[1]*nb[1]+na[2]*nb[2]);
+  const cx=na[1]*nb[2]-na[2]*nb[1], cy=na[2]*nb[0]-na[0]*nb[2], cz=na[0]*nb[1]-na[1]*nb[0];
+  return d>1-1e-9 && (cx*cx+cy*cy+cz*cz)<1e-12;
+}
+
 // =====================================================================
 //  V2 kernel/app — Lumice Analyze v2 style, geometry only, P0/P1
 //  Reused low-level geometry, ray trace and Jet/Jet2 AD from v1 above.
@@ -1514,9 +1645,27 @@ function buildPathListV2(){
   for(const w of properList) union.set(w.join('-'),w);
   for(const w of improperList) union.set(w.join('-'),w);
   pathListV2=[...union.values()].sort(cmpStdPath);
+  const labelKeys=new Set();
+  for(const perm of perms){ labelKeys.add(idx.map(i=>stdOfIdx(crystal,perm[i])).join('-')); }
+  const baseKeys=new Set(pathListV2.map(w=>w.join('-')));
+  let opAll=0,opCovered=0,opNew=0,opOverflow=false,opErr='';
+  const op=operatorExpand(crystal,parsed.std,3);
+  if(op.valid){
+    opOverflow=!!op.overflow;
+    const seen=new Set();
+    for(const w of [...op.commuting,...op.parallel_sub]){
+      const key=w.join('-'); if(seen.has(key)) continue; seen.add(key); opAll++;
+      if(labelKeys.has(key)) opCovered++;
+      if(!baseKeys.has(key)){ baseKeys.add(key); pathListV2.push(w.slice()); opNew++; }
+    }
+    pathListV2.sort(cmpStdPath);
+  } else opErr=op.error||'invalid';
   symSummaryV2='物理保留：P'+(P?'✓':'×')+' B'+(B?'✓':'×')+' D'+(D?'✓':'×')+
-    ' → 元素 '+perms.length+' 个；同类(proper) '+properList.length+' 条 · 镜像伙伴(improper) '+improperList.length+' 条 · 并集 '+pathListV2.length+' 条';
-  window.__v2Sym={properList,improperList,pathList:pathListV2,perms:perms.length};
+    ' → 元素 '+perms.length+' 个；同类(proper) '+properList.length+' 条 · 镜像伙伴(improper) '+improperList.length+' 条 · PBD 并集 '+
+    [...union.values()].length+' 条'+
+    '\n算符等价 L1-a/b：'+(op.valid?('共 '+opAll+' 个不同 word（'+opCovered+' 个已被 PBD 轨道覆盖）· 新增渲染 '+opNew+' 条'+(opOverflow?' · OVERFLOW':'') ):(opErr))+
+    '\n最终 pathList '+pathListV2.length+' 条';
+  window.__v2Sym={properList,improperList,pathList:pathListV2,perms:perms.length,opAll,opCovered,opNew,opOverflow};
 }
 function mergeV2Results(list){
   const out={curves:[],boundaries:[],kinks:[],scanSamples:0,nodeCount:0,boundaryCount:0,budgetHit:false,ms:0};
