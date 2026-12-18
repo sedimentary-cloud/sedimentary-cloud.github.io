@@ -86,6 +86,8 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
   折线交点的 chord 误差太大，Newton 步无法在两个场同时下降。保留原折线候选坐标，
   `status:'polyline-intersection-unresolved'`、`certified:false`，
   `attempt:{steps,residual,method}` 记录失败证据。未实现 walker 认证角点。
+  还试过从原候选沿 H=0 切向做一维 bracketed bisection 寻 A=epsA（扫描 ±0.6，再 ±3.0），
+  再沿 grad H 投影回 H=0；column 3-5 均未找到 sign change / 未认证，已回滚。
 - **rank-1 一般曲线 fiber**：未做；只有轴对齐 base + 边界细 fiber。
 - **scope 外**：random/SO(3) sky fiber、BandSum、点光源 3D、波长/强度/Fresnel/谱学 TIR。
 
