@@ -359,21 +359,29 @@ function dropHitEllipsoid(ox, oy, oz, dx, dy, dz, tmin){
 }
 
 // 凸轴对称旋转体：主体 { zMin≤z≤zMax, x²+y²≤R(z)² }，上下端 R>0 时自动带圆盘盖。
+function profNodeT(x){
+  x = Math.max(0, Math.min(1, x));
+  return x <= 0.5 ? 2*x*x : 1 - 2*(1-x)*(1-x);
+}
+function profNodeInv(t){
+  t = Math.max(0, Math.min(1, t));
+  return t <= 0.5 ? Math.sqrt(t*0.5) : 1 - Math.sqrt((1-t)*0.5);
+}
 function profAt(z, arr){
-  let u = (z - profZ0)/(profZ1 - profZ0)*(profN - 1);
+  let u = profNodeInv((z - profZ0)/(profZ1 - profZ0))*(profN - 1);
   if(u < 0) u = 0; else if(u > profN - 1) u = profN - 1;
   const i = Math.floor(u), f = u - i;
   if(i >= profN - 1) return arr[profN - 1];
   return arr[i]*(1 - f) + arr[i+1]*f;
 }
-// 平滑母线的值 R(z) 与导数 dR/dz（同一三次 Hermite 插值）
+// 平滑母线的值 R(z) 与导数 dR/dz（同一三次 Hermite 插值；节点在两端加密）
 function profPair(z){
-  let u = (z - profZ0)/(profZ1 - profZ0)*(profN - 1);
+  let u = profNodeInv((z - profZ0)/(profZ1 - profZ0))*(profN - 1);
   if(u < 0) u = 0; else if(u > profN - 1) u = profN - 1;
   let i = Math.floor(u);
   if(i >= profN - 1) i = profN - 2;
   const s = u - i, s2 = s*s, s3 = s2*s;
-  const h = (profZ1 - profZ0)/(profN - 1);
+  const h = (profZ1 - profZ0)*(profNodeT((i+1)/(profN - 1)) - profNodeT(i/(profN - 1)));
   const R0 = profR[i], R1 = profR[i+1], m0 = profDR[i], m1 = profDR[i+1];
   const h00 = 2*s3 - 3*s2 + 1, h10 = s3 - 2*s2 + s, h01 = -2*s3 + 3*s2, h11 = s3 - s2;
   const val = h00*R0 + h10*h*m0 + h01*R1 + h11*h*m1;
@@ -897,8 +905,20 @@ function aspectValueToSlider(v){
 }
 const MAX_ORDER = 20;
 const MAX_CLASSES = 16;
-const PROFILE_N = 257;
+const PROFILE_N = 513;
+const PROFILE_DENSE_N = 2048;
 const MAX_PROFILE_POINTS = 64;
+// 剖面 R(z) 节点在上下两极附近加密（中间稀疏），否则球/雨滴的 sqrt(z-z0)
+// 端部用等距节点难以分辨，会在彩虹上下极产生假的折叠/褶皱。
+// T(x) = 2x² (x≤0.5), 1−2(1−x)² (x>0.5)，x 为 0..1 的等距节点坐标。
+function profileNodeT(x){
+  x = Math.max(0, Math.min(1, x));
+  return x <= 0.5 ? 2*x*x : 1 - 2*(1-x)*(1-x);
+}
+function profileNodeInv(t){
+  t = Math.max(0, Math.min(1, t));
+  return t <= 0.5 ? Math.sqrt(t*0.5) : 1 - Math.sqrt((1-t)*0.5);
+}
 function clampOrder(v){
   v = parseInt(v, 10);
   if(!Number.isFinite(v)) v = 0;
@@ -1015,7 +1035,7 @@ function buildProfile(pts){
   for(let i=0;i<=p;i++) knots.push(0);
   for(let i=1;i<=n-p-1;i++) knots.push(i);
   for(let i=0;i<=p;i++) knots.push(n-p);
-  const Tmax = n-p, Ns = 768;
+  const Tmax = n-p, Ns = PROFILE_DENSE_N;
   const denseZ = new Float64Array(Ns+1), denseR = new Float64Array(Ns+1);
   for(let j=0;j<=Ns;j++){
     const t = (j === Ns) ? Tmax - 1e-9 : Tmax*j/Ns;
@@ -1030,24 +1050,30 @@ function buildProfile(pts){
   denseZ[Ns] = z1; denseR[Ns] = rs[n-1];
 
   const N = PROFILE_N;
-  const R = new Float32Array(N), DR = new Float32Array(N);
+  const Rd = new Float64Array(N), DRd = new Float64Array(N), Z = new Float64Array(N);
+  for(let j=0;j<N;j++) Z[j] = z0 + (z1-z0)*profileNodeT(j/(N-1));
   let ci = 0;
   for(let j=0;j<N;j++){
-    const z = z0 + (z1-z0)*j/(N-1);
+    const z = Z[j];
     while(ci < Ns-1 && z > denseZ[ci+1]) ci++;
     const h = denseZ[ci+1]-denseZ[ci];
     const s = h > 1e-12 ? Math.max(0, Math.min(1, (z-denseZ[ci])/h)) : 0;
-    R[j] = Math.max(0, denseR[ci]*(1-s) + denseR[ci+1]*s);
+    Rd[j] = Math.max(0, denseR[ci]*(1-s) + denseR[ci+1]*s);
   }
-  const dz = (z1-z0)/(N-1);
   for(let j=0;j<N;j++){
-    if(j === 0) DR[j] = (R[1]-R[0])/dz;
-    else if(j === N-1) DR[j] = (R[N-1]-R[N-2])/dz;
-    else DR[j] = (R[j+1]-R[j-1])/(2*dz);
+    if(j === 0) DRd[j] = (Rd[1]-Rd[0])/(Z[1]-Z[0]);
+    else if(j === N-1) DRd[j] = (Rd[N-1]-Rd[N-2])/(Z[N-1]-Z[N-2]);
+    else {
+      // 非等距节点的三点导数：两侧割线按相邻间距加权，避免加密区
+      // 直接用 (R[j+1]-R[j-1])/(Z[j+1]-Z[j-1]) 造成斜率虚假波动。
+      const h0 = Z[j]-Z[j-1], h1 = Z[j+1]-Z[j];
+      DRd[j] = (h0*(Rd[j+1]-Rd[j])/h1 + h1*(Rd[j]-Rd[j-1])/h0)/(h0+h1);
+    }
   }
   let convex = true;
-  for(let j=1;j<N;j++) if(DR[j] > DR[j-1] + 2e-4){ convex = false; break; }
-  return { zMin:z0, zMax:z1, N, R, DR, convex };
+  for(let j=1;j<N;j++) if(DRd[j] > DRd[j-1] + 2e-4){ convex = false; break; }
+  const R = new Float32Array(Rd), DR = new Float32Array(DRd);
+  return { zMin:z0, zMax:z1, N, Z, R, DR, convex };
 }
 function profileForPts(pts){
   const key = JSON.stringify(pts);
@@ -1331,13 +1357,22 @@ float dropHitEllipsoid(float ox, float oy, float oz, float dx, float dy, float d
   return t;
 }
 
+float profNodeT(float x){
+  x = clamp(x, 0.0, 1.0);
+  return x <= 0.5 ? 2.0*x*x : 1.0 - 2.0*(1.0-x)*(1.0-x);
+}
+float profNodeInv(float t){
+  t = clamp(t, 0.0, 1.0);
+  return t <= 0.5 ? sqrt(t*0.5) : 1.0 - sqrt((1.0-t)*0.5);
+}
 vec2 profPair(float z){
-  float u = clamp((z - gProfZ0)/(gProfZ1 - gProfZ0)*float(gProfN - 1), 0.0, float(gProfN - 1));
+  float u = profNodeInv((z - gProfZ0)/(gProfZ1 - gProfZ0))*float(gProfN - 1);
+  u = clamp(u, 0.0, float(gProfN - 1));
   int i = int(floor(u));
   if(i >= gProfN - 1) i = gProfN - 2;
   float s = u - float(i);
   float s2 = s*s, s3 = s2*s;
-  float h = (gProfZ1 - gProfZ0)/float(gProfN - 1);
+  float h = (gProfZ1 - gProfZ0)*(profNodeT(float(i+1)/float(gProfN-1)) - profNodeT(float(i)/float(gProfN-1)));
   vec2 p0 = texelFetch(uProfTex, ivec2(i, gProfRow), 0).xy;
   vec2 p1 = texelFetch(uProfTex, ivec2(i + 1, gProfRow), 0).xy;
   float R0 = p0.x, m0 = p0.y, R1 = p1.x, m1 = p1.y;
@@ -2004,12 +2039,12 @@ function drawShapePreview(){
     // 完整截面 = 右侧母线 + 左侧镜像；平底/平顶自动成为圆盘截面
     g.moveTo(cx + prof.R[0]*s, cy - z0*s);
     for(let j=0;j<N;j++){
-      const z = z0 + (z1-z0)*j/(N-1);
+      const z = z0 + (z1-z0)*profileNodeT(j/(N-1));
       g.lineTo(cx + prof.R[j]*s, cy - z*s);
     }
     g.lineTo(cx - prof.R[N-1]*s, cy - z1*s);
     for(let j=N-1;j>=0;j--){
-      const z = z0 + (z1-z0)*j/(N-1);
+      const z = z0 + (z1-z0)*profileNodeT(j/(N-1));
       g.lineTo(cx - prof.R[j]*s, cy - z*s);
     }
     g.closePath(); g.fill(); g.stroke();
