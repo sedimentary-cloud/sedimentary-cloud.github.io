@@ -89,6 +89,9 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
   还试过从原候选沿 H=0 切向做一维 bracketed bisection 寻 A=epsA（扫描 ±0.6，再 ±3.0），
   再沿 grad H 投影回 H=0；column 3-5 均未找到 sign change / 未认证，已回滚。
 - **rank-1 一般曲线 fiber**：未做；只有轴对齐 base + 边界细 fiber。
+  一般 fiber 搜索：随机/枚举 ~48 条 4–5 面 column/lowitz 路径（sym/op off）中，
+  collapsed 案例（如 column 7-6-3-4）都落入轴对齐 base；没有找到“rank-1 但
+  collapsedImageFromGrid 返回 no axis-aligned base image”的实测 case。
 - **scope 外**：random/SO(3) sky fiber、BandSum、点光源 3D、波长/强度/Fresnel/谱学 TIR。
 
 ## 页面上的调试入口
