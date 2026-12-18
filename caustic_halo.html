@@ -38,6 +38,7 @@ input[type=checkbox]{accent-color:var(--accent)}
 .hint{color:var(--dim);font-size:11px;margin-top:4px;line-height:1.5}
 .checks{display:flex;flex-wrap:wrap;gap:4px 12px;margin:7px 0 3px}
 .checks label{display:flex;align-items:center;gap:4px;color:#a9bccb;font-size:12px}
+#symInfo{white-space:pre-wrap}
 #cprev{display:block;width:100%;height:118px;background:#081119;border:1px solid #263b4d;border-radius:6px;margin-top:7px}
 #stat{font:11px ui-monospace,monospace;color:#9db3c4;margin-top:10px;min-height:30px;white-space:pre-wrap;line-height:1.5}
 #actions{flex:none;padding:0 16px 13px;background:var(--panel);border-top:1px solid var(--line)}
@@ -442,7 +443,7 @@ const state={
   sym:{P:true,B:true,D:true},
   show:{fold:true,cusp:true,tir:true,ap:true,image:false,rings:true,below:false,view3d:false}
 };
-let crystal=null, pathIdx=[], pathStd=[], pathErr='', results=null;
+let crystal=null, pathIdx=[], pathStd=[], pathErr='', results=null, pathList=[];
 const view={W:0,H:0,dpr:1,cx:0,cy:0,R:0};
 
 // ---------------- 解析光路 ----------------
@@ -1306,11 +1307,20 @@ function computeRandom(){
 function compute(){
   if(!crystal||pathErr){ results=null; updateStat(); draw(); return; }
   const t0=performance.now();
-  if(state.src.mode==='point') computePoint();
-  else if(state.preset==='random') computeRandom();
-  else if(PRESETS[state.preset].dim===1) compute1D();
-  else compute2D();
-  if(results) results.ms=performance.now()-t0;
+  let paths=(pathList&&pathList.length)?pathList.slice():[pathIdx];
+  if(state.src.mode!=='point' && state.sym.P && (state.preset==='plate'||state.preset==='column'||state.preset==='random')) paths=reducePathsByP(paths);
+  const rs=[]; const keep=pathIdx;
+  for(const p of paths){
+    pathIdx=p;
+    if(state.src.mode==='point') computePoint();
+    else if(state.preset==='random') computeRandom();
+    else if(PRESETS[state.preset].dim===1) compute1D();
+    else compute2D();
+    if(results) rs.push(results);
+  }
+  pathIdx=keep;
+  results=rs.length?mergeResults(rs):null;
+  if(results){ results.ms=performance.now()-t0; results.pathsTotal=(pathList&&pathList.length)||1; results.pathsRendered=paths.length; }
   updateStat();
   draw();
 }
@@ -1321,9 +1331,9 @@ function updateStat(){
   let s='完成'+(r.ms?(' '+ (r.ms/1000).toFixed(2)+' s'):'');
   if(r.kind==='random'){
     const sun=sunVec(); const ds=[];
-    for(const c of r.curves){ const u=c.pts[0]; ds.push((Math.acos(clamp(vdot(sun,u),-1,1))/DEG).toFixed(1)+'°'); }
+    for(const c of r.curves){ const u=c.pts[0]; const t=(Math.acos(clamp(vdot(sun,u),-1,1))/DEG).toFixed(1)+'°'; if(!ds.includes(t)) ds.push(t); }
     s+='\nfold 圆（以太阳为心）：'+(ds.length?ds.join(' / '):'无');
-    const ann=(style)=>{ const a=r.annuli.find(x=>x.style===style); return a?(' δ '+(a.r0/DEG).toFixed(1)+'–'+(a.r1/DEG).toFixed(1)+'°'):' 无'; };
+    const ann=(style)=>{ const rr=[]; for(const a of r.annuli) if(a.style===style){ const t=' δ '+(a.r0/DEG).toFixed(1)+'–'+(a.r1/DEG).toFixed(1)+'°'; if(!rr.includes(t)) rr.push(t); } return rr.length?rr.join(' ; '):' 无'; };
     s+='\nTIR 边界像：'+ann('tir');
     s+='\n口径截断像：'+ann('ap');
   }else{
@@ -1331,6 +1341,7 @@ function updateStat(){
     if(r.surface) s+='\n3D 焦散面：'+r.surface.sheets[0].length+'/'+r.surface.sheets[1].length+' 点（两叶）· t ∈ ['+(isFinite(r.surface.tLo)?r.surface.tLo.toFixed(2):'—')+', '+(isFinite(r.surface.tHi)?r.surface.tHi.toFixed(2):'—')+']';
     if(r.kind==='1d') s+='（1D：整条像曲线为焦散线，cusp 为驻点）';
   }
+  if(r.pathsTotal&&r.pathsTotal>1) s+='\n等价光路：'+r.pathsRendered+' / '+r.pathsTotal+' 条（按勾选的 P/B/D 对称性合并渲染）';
   el.textContent=s;
 }
 let _timer=0;
@@ -1622,18 +1633,81 @@ function updatePathInfo(){
   const cr=crystal; if(!cr) return;
   const parsed=parsePath(state.pathText,cr);
   pathErr=parsed.err||''; pathStd=parsed.std||[]; pathIdx=parsed.idx||[];
-  if(parsed.err){ $('symInfo').textContent='光路无效：'+parsed.err; $('symInfo').style.color='#ff9c8c'; return; }
+  if(parsed.err){ pathList=[]; $('symInfo').textContent='光路无效：'+parsed.err; $('symInfo').style.color='#ff9c8c'; return; }
   $('symInfo').style.color='';
   const idxStr=parsed.idx.map(i=>i).join('-');
   const allowB=!crystal.isPyr || Math.abs(state.shape.upper-state.shape.lower)<1e-6;
-  const eq=equivalents(cr,parsed.std,state.sym.P,state.sym.B&&allowB,state.sym.D);
+  const useP=state.sym.P, useB=state.sym.B&&allowB, useD=state.sym.D;
+  const eq=equivalents(cr,parsed.std,useP,useB,useD);
+  pathList=eq.map(p=>p.map(s=>idxOfStd(cr,s)));
   const canon=eq[0];
+  const perms=symPerms(cr,useP,useB,useD); const order=perms.length;
+  let gname='C1';
+  if(useP&&useD&&useB) gname='D6h'; else if(useP&&useD) gname='D6'; else if(useP&&useB) gname='C6h';
+  else if(useD&&useB) gname='C2v'; else if(useP) gname='C6'; else if(useD) gname='Cs(σv)'; else if(useB) gname='Cs(σh)';
   let s='内部面索引：'+idxStr+'　·　标准编号：'+parsed.std.join('-');
+  s+='\n对称群：'+gname+'（'+order+' 个操作）';
   if(eq.length>1){
-    s+='\nP/B/D 等价（'+eq.length+' 条）：'+eq.map(p=>p.join('-')).join(' / ');
+    s+='\n等价光路（'+eq.length+' 条）：'+eq.map(p=>p.join('-')).join(' / ');
     s+='\n规范路径（最小面号）：'+canon.join('-');
   }
   $('symInfo').textContent=s;
+}
+// P：绕 c 轴 60° 旋转的面置换（内部索引）
+function permP(cr){
+  const n=cr.n, p=[];
+  for(let i=0;i<n;i++){
+    if(i<6) p[i]=(i+1)%6;
+    else if(cr.isPyr&&i<12) p[i]=6+((i-6+1)%6);
+    else if(cr.isPyr&&i<18) p[i]=12+((i-12+1)%6);
+    else p[i]=i;
+  }
+  return p;
+}
+// 同一 P 轨道只留一个代表（取向流形对 P 不变时，它们的天空临界集相同）
+function reducePathsByP(paths){
+  const p=permP(crystal), seen=new Set(), out=[];
+  for(const path of paths){
+    let cur=path.slice(), best=null, bestKey=null;
+    for(let k=0;k<6;k++){
+      const key=cur.join('-');
+      if(bestKey===null||key<bestKey){ bestKey=key; best=cur.slice(); }
+      cur=cur.map(i=>p[i]);
+    }
+    if(!seen.has(bestKey)){ seen.add(bestKey); out.push(best); }
+  }
+  return out;
+}
+// 多条等价光路的结果合并（曲线/点/像区/环带/3D 面/统计）
+function mergeResults(list){
+  if(!list.length) return null;
+  const r0=list[0];
+  const out={kind:r0.kind, segs:[], pts:[], dots:[], curves:[], annuli:[], stats:{fold:0,cusp:0,tir:0,ap:0}, dims:r0.dims, ms:0};
+  for(const r of list){
+    for(const c of r.curves) out.curves.push(c);
+    for(const p of r.pts) out.pts.push(p);
+    if(r.dots) for(const d of r.dots) out.dots.push(d);
+    for(const a of r.annuli) out.annuli.push(a);
+    if(r.stats){ for(const k in out.stats) out.stats[k]+=(r.stats[k]||0); }
+    if(r.surface){
+      if(!out.surface) out.surface={sheets:[[],[]],nQuad:0,tLo:Infinity,tHi:-Infinity};
+      for(let sh=0;sh<2;sh++) for(const q of r.surface.sheets[sh]) out.surface.sheets[sh].push(q);
+      out.surface.nQuad+=(r.surface.nQuad||0);
+      if(isFinite(r.surface.tLo)) out.surface.tLo=Math.min(out.surface.tLo,r.surface.tLo);
+      if(isFinite(r.surface.tHi)) out.surface.tHi=Math.max(out.surface.tHi,r.surface.tHi);
+    }
+  }
+  {
+    const keep=[];
+    for(const p of out.pts){
+      if(p.style!=='cusp'){ keep.push(p); continue; }
+      if(keep.some(q=>q.style==='cusp'&&Math.acos(clamp(vdot(q.u,p.u),-1,1))<0.02)) continue;
+      keep.push(p);
+    }
+    out.pts=keep;
+  }
+  out.stats.cusp=out.pts.filter(p=>p.style==='cusp').length;
+  return out;
 }
 function updateSymAvailability(){
   // 底面镜像只有上下对称的晶体才是对称性
