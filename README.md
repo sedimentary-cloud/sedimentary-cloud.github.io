@@ -10,6 +10,8 @@
 - `rainbow.html` — 凸轴对称水滴彩虹（平行日光、有限太阳圆面、可编辑水滴种群与光线预算（默认 300M）、光滑馒头形预设、光源 9 波段光谱、内反射至 20 阶、2048 分辨率、主题可折叠参数栏、GPU/CPU 同源内核）
 - `.nojekyll` — 关闭 Jekyll，避免下划线开头的文件被忽略
 
+`rainbow.html` 默认预设：太阳高度 25°、太阳圆面直径 0.53°；相机视轴高度 0°、方位 180°（相对太阳方位 0° 的反日方向）、FOV 135°、等距鱼眼；水滴种群为球形权重 2、椭球半轴比 1.02 权重 1、椭球半轴比 0.98 权重 1；内反射显示 0–6 阶；光线预算 300M；自动曝光目标相对早期版本降低 1 档（默认曝光偏移仍为 0）。分辨率在 1024–2048 之间提供 1024、1280、1536、1792、2048 档位。
+
 ## 新增一篇随笔
 
 1. 把 `xxx.html` 放到仓库根目录（或子目录）；
@@ -67,7 +69,7 @@ node tools/rb-parity.mjs       # CPU/GPU 逐光线对拍（球/椭球/自定义�
 node tools/rb-parity-high.mjs  # 最高 20 次内反射的 CPU/GPU 21 槽位对拍
 node tools/rb-physics.mjs      # 9 波段主副虹角 vs 解析解；太阳高度无关性；太阳圆面平滑；球形极限
 node tools/rb-symmetry.mjs     # 镜像对称与太阳在 90° 轴向的旋转对称
-node tools/rb-ui.mjs           # 自定义 2D 截面拖动、GPU 渲染、剖面视图
+node tools/rb-ui.mjs           # 自定义 2D 截面拖动与 GPU 渲染
 node tools/rb-spectrum.mjs     # 光源光谱编辑（色温/取色器/9 波段）与折叠面板
 node tools/rb-orders.mjs       # 数字内反射阶次输入、0–20 校验与高阶 GPU 渲染
 node tools/rb-pop-ui.mjs       # 水滴种群列表、权重归一、逐光线分类采样与多类渲染

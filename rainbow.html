@@ -35,7 +35,6 @@ button.primary{border-color:#347b74;background:#123a37;color:#bff6e9}
 .checks{display:flex;flex-wrap:wrap;gap:10px;margin:5px 0}
 .checks label{display:flex;align-items:center;gap:4px;color:#a9bccb}
 #shapePrev{display:block;width:100%;height:150px;background:#081119;border:1px solid #263b4d;border-radius:7px;cursor:crosshair}
-#profile{display:block;width:100%;height:132px;background:#081119;border:1px solid #263b4d;border-radius:7px}
 details.sec>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-size:11px;color:var(--accent);letter-spacing:1px;text-transform:uppercase;font-weight:600;user-select:none}
 details.sec>summary::-webkit-details-marker{display:none}
 details.sec>summary::before{content:'▸';font-size:10px;width:10px;color:var(--dim);transition:transform .15s}
@@ -79,10 +78,10 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
   <div class="sub">可编辑水滴种群与光谱 · 平行光 · 有限太阳圆面 · 默认 300M 预算 · 内反射至 20 阶</div>
 
   <details class="sec" open>
-    <summary>太阳 <span class="sumv" id="sumSun">20.0° · 0.53°</span></summary>
+    <summary>太阳 <span class="sumv" id="sumSun">25.0° · 0.53°</span></summary>
     <div class="secBody">
-    <div class="row"><label>太阳高度</label><span class="val" id="vAlt">20.0°</span></div>
-    <input type="range" id="alt" min="0" max="90" step="0.1" value="20">
+    <div class="row"><label>太阳高度</label><span class="val" id="vAlt">25.0°</span></div>
+    <input type="range" id="alt" min="0" max="90" step="0.1" value="25">
     <div class="row"><label>太阳圆面直径</label><span class="val" id="vDia">0.53°</span></div>
     <input type="range" id="dia" min="0" max="3" step="0.01" value="0.53">
     <div class="hint">0° = 点光源；默认 0.53° 对应真实太阳视直径。</div>
@@ -110,7 +109,7 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
   </details>
 
   <details class="sec" open>
-    <summary>水滴种群 <span class="sumv" id="sumPop">1 类</span></summary>
+    <summary>水滴种群 <span class="sumv" id="sumPop">3 类</span></summary>
     <div class="secBody">
     <div id="popList" class="popList"></div>
     <div class="btns popBtns">
@@ -149,19 +148,27 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
   <details class="sec fold">
     <summary>详细参数 <span class="sumv" id="sumView">300M · 512</span></summary>
     <div class="secBody">
-    <div class="row"><label>视场角</label><span class="val" id="vFov">120°</span></div>
-    <input type="range" id="fov" min="30" max="170" step="1" value="120">
+    <div class="row"><label>视场角</label><span class="val" id="vFov">135°</span></div>
+    <input type="range" id="fov" min="30" max="170" step="1" value="135">
     <div class="row"><label>投影</label><select id="lens">
       <option value="0">等积鱼眼</option>
       <option value="1" selected>等距鱼眼</option>
       <option value="2">直线投影</option>
     </select></div>
+    <div class="row"><label>相机高度</label><span class="val" id="vCamAlt">0.0°</span></div>
+    <input type="range" id="camAlt" min="-90" max="90" step="0.5" value="0">
+    <div class="row"><label>相机方位</label><span class="val" id="vCamAz">180°</span></div>
+    <input type="range" id="camAz" min="0" max="360" step="1" value="180">
+    <div class="hint">相机高度/方位为视轴方向；方位以太阳方位为 0°，反日方向为 180°。预设：高度 0°、方位 180°、FOV 135°、等距鱼眼。</div>
     <div class="row"><label>分辨率</label><select id="res">
       <option value="256">256</option>
       <option value="384">384</option>
       <option value="512" selected>512</option>
       <option value="768">768</option>
       <option value="1024">1024</option>
+      <option value="1280">1280</option>
+      <option value="1536">1536</option>
+      <option value="1792">1792</option>
       <option value="2048">2048</option>
     </select></div>
     <div class="row"><label>光线预算</label><span class="val" id="vBudget">300M</span></div>
@@ -174,13 +181,6 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
     <div class="row"><label>曝光</label><input type="checkbox" id="autoExp" checked style="width:auto"></div>
     <div class="row"><label>曝光偏移</label><span class="val" id="vExp">0.0 EV</span></div>
     <input type="range" id="exp" min="-6" max="6" step="0.1" value="0">
-    <div class="btns"><button id="btnProfile">散射角剖面</button></div>
-    </div>
-
-    <div class="sec" id="profileSec" style="display:none">
-      <h2>散射角剖面</h2>
-      <canvas id="profile" width="300" height="132"></canvas>
-      <div class="hint" id="profileHint">球形：从当前二维散射图做径向平均（已含太阳圆面与色散）；受自动曝光影响，显示相对亮度。</div>
     </div>
   </details>
   </div>
@@ -802,13 +802,15 @@ function orderMask(){
 }
 function orderDepth(){ return clampOrder(state.orderMax) + 1; } // 输出槽数：0..max
 const state = {
-  alt: 20, dia: 0.53,
-  orderMin: 0, orderMax: 6, rayBudgetM: 300, fov: 120, lens: 1, res: 512, mode: 'gpu',
+  alt: 25, dia: 0.53, camAlt: 0, camAz: 180,
+  orderMin: 0, orderMax: 6, rayBudgetM: 300, fov: 135, lens: 1, res: 512, mode: 'gpu',
   spec: spectrumWeights(5800), sel: 0,
   seed: 12345, autoExp: true, expBias: 0, running: false
 };
 state.pop = [
-  {type:0, aspect:0.9, weight:1, profilePts:DEFAULT_PROFILE.map(p=>({...p}))}
+  {type:0, aspect:0.9,    weight:2, profilePts:DEFAULT_PROFILE.map(p=>({...p}))},
+  {type:1, aspect:1.02,   weight:1, profilePts:DEFAULT_PROFILE.map(p=>({...p}))},
+  {type:1, aspect:0.98,   weight:1, profilePts:DEFAULT_PROFILE.map(p=>({...p}))}
 ];
 function curPop(){ return state.pop[Math.max(0, Math.min(state.pop.length-1, state.sel|0))]; }
 // 保留原来的单数形式字段，供形状编辑器与既有测试读写“当前选中类”。
@@ -831,7 +833,6 @@ function popShares(){
   const total = ws.reduce((a,b)=>a+b, 0);
   return { total, shares: total > 0 ? ws.map(w=>w/total) : ws.map(()=>1/Math.max(1, ws.length)) };
 }
-function popIsSphereOnly(){ return state.pop.length > 0 && state.pop.every(c=>c.type === 0); }
 
 // 将 9 波段光谱权重写入 CPU/GPU 共享的颜色表；亮度按 CIE-Y 归一，色温/形状变化
 // 不会让画面整体忽明忽暗（曝光仍由自动曝光细调）。
@@ -1017,7 +1018,7 @@ function getPopClasses(){
   return popCache;
 }
 
-// 相机：默认看向反日点（太阳光传播方向）；alt=-太阳高度，az=180°
+// 相机视轴：预设高度 0°、方位 180°（相对太阳方位 0° 的反日方向），可单独调整。
 function cameraMatrix(altDeg, azDeg){
   const a = altDeg*DEG, z = (azDeg||0)*DEG;
   const f = [Math.cos(a)*Math.cos(z), Math.cos(a)*Math.sin(z), Math.sin(a)];
@@ -1058,8 +1059,8 @@ const WORKER_SRC = document.getElementById('workerSrc').textContent;
 
 function buildConfig(){
   const alt = state.alt*DEG;
-  const sun = [-Math.cos(alt), 0, -Math.sin(alt)]; // 光传播方向；反日点观察方向
-  const cam = cameraMatrix(-state.alt, 180);
+  const sun = [-Math.cos(alt), 0, -Math.sin(alt)]; // 光传播方向；反日点在相反天区
+  const cam = cameraMatrix(state.camAlt, state.camAz);
   const pc = getPopClasses();
   const classes = pc.classes.map(cl=>({
     type: cl.type, a: cl.a, c: cl.c, cdf: cl.cdf,
@@ -1118,7 +1119,7 @@ function onFrame(m){
     }
     if(cnt > 0 && m.rays > 20000){
       const mean = (sum/Math.max(cnt,1))/Math.max(m.rays,1);
-      const ev = Math.max(-20, Math.min(60, Math.log2(0.35/Math.max(mean,1e-30))));
+      const ev = Math.max(-20, Math.min(60, Math.log2(0.175/Math.max(mean,1e-30))));
       if(!evInitialized){ autoEV = ev; evInitialized = true; }
       else {
         const d = Math.max(-1, Math.min(1, ev - autoEV));
@@ -1623,7 +1624,7 @@ function setGPUCommonUniforms(){
   gl.bindTexture(gl.TEXTURE_2D, bandTex);
   gl.uniform1i(gpuTraceU.uBandTex, 0);
   gl.useProgram(gpuSplatProg);
-  gl.uniformMatrix3fv(gpuSplatU.uCam, false, new Float32Array(cameraMatrix(-state.alt, 180)));
+  gl.uniformMatrix3fv(gpuSplatU.uCam, false, new Float32Array(cameraMatrix(state.camAlt, state.camAz)));
   const thmax = state.fov*DEG*0.5;
   gl.uniform1f(gpuSplatU.uFov, 2.0*thmax);
   gl.uniform1f(gpuSplatU.uCosMax, Math.cos(thmax));
@@ -1654,7 +1655,7 @@ function gpuAutoExpose(){
   }
   if(cnt > 0 && gpuSamples > 20000){
     const mean = (sum/Math.max(cnt,1))/Math.max(gpuSamples,1);
-    const ev = Math.max(-20, Math.min(60, Math.log2(0.35/Math.max(mean,1e-30))));
+    const ev = Math.max(-20, Math.min(60, Math.log2(0.175/Math.max(mean,1e-30))));
     if(!evInitialized){ autoEV = ev; evInitialized = true; }
     else { const d = Math.max(-1, Math.min(1, ev - autoEV)); autoEV += d*0.4; }
   }
@@ -1926,6 +1927,8 @@ bindRange('dia','dia', v=>v.toFixed(2)+'°', ()=>{ updateSunSummary(); scheduleR
 bindRange('aspect','aspect', v=>v.toFixed(2), ()=>{ updatePopLabels(); drawShapePreview(); scheduleRestart(); });
 bindRange('budget','rayBudgetM', v=>v.toFixed(0)+'M', ()=>{ updateViewSummary(); });
 bindRange('fov','fov', v=>v.toFixed(0)+'°', ()=>{ scheduleRestart(); });
+bindRange('camAlt','camAlt', v=>v.toFixed(1)+'°', ()=>{ scheduleRestart(); });
+bindRange('camAz','camAz', v=>v.toFixed(0)+'°', ()=>{ scheduleRestart(); });
 bindRange('exp','expBias', v=>v.toFixed(1)+' EV', ()=>{});
 
 function popKindLabel(c){
@@ -2098,85 +2101,6 @@ $('btnResetShape').addEventListener('click', ()=>{
 });
 renderPopList();
 syncPopEditor();
-
-// 球形径向（散射角）剖面：从当前二维散射图按镜头投影反算角度并做径向平均。
-function drawScatteringProfile(){
-  const sec = $('profileSec'); sec.style.display = '';
-  const cv = $('profile'), g = cv.getContext('2d');
-  const w = cv.width, h = cv.height;
-  g.clearRect(0,0,w,h);
-  g.fillStyle='#081119'; g.fillRect(0,0,w,h);
-  if(!popIsSphereOnly()){
-    g.fillStyle='#9db3c4'; g.font='11px ui-monospace,monospace';
-    g.fillText('1D 径向剖面仅用于全部水滴为球形；当前为混合/非球形，请看二维散射图。', 12, 58);
-    return;
-  }
-  const W = canvas.width, H = canvas.height;
-  const d = ctx2d.getImageData(0,0,W,H).data;
-  const R = Math.min(W,H)*0.5;
-  const fovHalf = state.fov*DEG*0.5;
-  const cosHalf = Math.cos(fovHalf), tanHalf = Math.max(Math.tan(fovHalf),1e-6);
-  const bins = 180;
-  const sum = new Float64Array(bins), cnt = new Float64Array(bins);
-  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
-    const dx=(x+0.5-W*0.5)/R, dy=(y+0.5-H*0.5)/R;
-    const r = Math.hypot(dx,dy);
-    if(r > 1.0001) continue;
-    let th;
-    if(state.lens === 0){
-      th = Math.acos(Math.max(-1, Math.min(1, 1 - r*r*(1-cosHalf))));
-    } else if(state.lens === 1){
-      th = r*fovHalf;
-    } else {
-      th = Math.atan(r*tanHalf);
-    }
-    if(th > fovHalf + 1e-6) continue;
-    const b = Math.max(0, Math.min(bins-1, Math.floor(th/fovHalf*bins)));
-    const o=(y*W+x)*4;
-    sum[b] += (d[o]+d[o+1]+d[o+2])/765;
-    cnt[b]++;
-  }
-  let maxV = 0;
-  for(let b=0;b<bins;b++){ if(cnt[b]>0){ sum[b]/=cnt[b]; if(sum[b]>maxV) maxV=sum[b]; } }
-  if(!(maxV>0)){ g.fillStyle='#7890a4'; g.fillText('等待采样…',12,58); return; }
-  // 绘图区
-  const L=36, Rt=w-10, T=10, B=h-22;
-  g.strokeStyle='#1c3040'; g.lineWidth=1;
-  for(let k=0;k<=4;k++){
-    const yy = T + (B-T)*k/4;
-    g.beginPath(); g.moveTo(L,yy); g.lineTo(Rt,yy); g.stroke();
-  }
-  g.beginPath(); g.moveTo(L,T); g.lineTo(L,B); g.lineTo(Rt,B); g.stroke();
-  // 42°/51° 参考线
-  g.strokeStyle='rgba(255,179,92,.38)'; g.setLineDash([3,3]);
-  for(const deg of [42,51]){
-    const ang=deg*DEG;
-    if(ang<=fovHalf+1e-6){
-      const xx=L+(Rt-L)*(ang/fovHalf);
-      g.beginPath(); g.moveTo(xx,T); g.lineTo(xx,B); g.stroke();
-    }
-  }
-  g.setLineDash([]);
-  g.strokeStyle='#5fd3c4'; g.lineWidth=1.5;
-  g.beginPath();
-  let first=true;
-  for(let b=0;b<bins;b++){
-    if(!(cnt[b]>0)) continue;
-    const xx = L + (Rt-L)*((b+0.5)/bins);
-    const yy = B - (B-T)*(sum[b]/maxV);
-    if(first){ g.moveTo(xx,yy); first=false; } else g.lineTo(xx,yy);
-  }
-  g.stroke();
-  g.fillStyle='#7890a4'; g.font='10px ui-monospace,monospace';
-  g.fillText('0°', L-2, h-7); g.fillText((state.fov*0.5).toFixed(0)+'°', Rt-18, h-7);
-  g.fillText('I', 8, T+10);
-  $('profileHint').textContent = '球形：从当前二维散射图做径向平均（已含太阳圆面与色散）；受自动曝光影响，显示相对亮度。';
-}
-$('btnProfile').addEventListener('click', ()=>{
-  const det = $('profileSec').closest('details'); if(det) det.open = true;
-  $('profileSec').style.display = '';
-  drawScatteringProfile();
-});
 
 // ---------- 参考灯光源：9 波段光谱编辑 ----------
 let specBandInputs = [];
