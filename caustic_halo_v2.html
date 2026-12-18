@@ -1037,19 +1037,22 @@ function traceCaustic2D(pint,man){
   if(pint.rankZero){
     return {curves:[{kind:'kCollapsed2D',segments:[{kind:'kPointImage',pts:[sunDirVec()],qs:[]}],events:[],
       closed:false,coverage:{nodes:1,scanSamples:0,budgetHit:false,bisectionIters:LU2D.bisectionIters}}],
-      scanSamples:0,nodeCount:1,boundaryCount:0,budgetHit:false,preset:state.preset,pathStd:pint.std.slice()};
+      scanSamples:0,nodeCount:1,boundaryCount:0,boundaries:[],budgetHit:false,preset:state.preset,pathStd:pint.std.slice()};
   }
 
   const size=cntA*cntB;
   const F=new Float64Array(size).fill(NaN), U=new Float64Array(size*3).fill(NaN);
+  const H=new Float64Array(size).fill(NaN), Ap=new Float64Array(size).fill(NaN);
   let rankValid=0,rankMaxRatio=0,rankMaxS1=0,rankFirstSky=null;
   for(let j=0;j<cntB;j++) for(let i=0;i<cntA;i++){
     const a=aAt(i),b=bAt(j),id=j*cntA+i;
     const pd=poseDerivs(man,[a,b]);
     const tr=traceRayAD(crystal,pint.idx,n,k,pd.R,pd.first[0],pd.first[1]);
-    if(!tr.ok||tr.tir) continue;
+    if(!tr.ok) continue;
     const ap=aperture(crystal,pint.idx,tr.segs);
-    if(!(ap.area>0)) continue;
+    Ap[id]=ap.area;
+    H[id]=n*n*(1-tr.ci*tr.ci)-1;
+    if(tr.tir||!(ap.area>0)) continue;
     const u=tr.u;
     const ua=[u[3],u[4],u[5]],ub=[u[6],u[7],u[8]];
     const J=u[0]*(u[4]*u[8]-u[5]*u[7])+u[1]*(u[5]*u[6]-u[3]*u[8])+u[2]*(u[3]*u[7]-u[4]*u[6]);
@@ -1062,14 +1065,35 @@ function traceCaustic2D(pint,man){
     if(s1>1e-10) rankMaxRatio=Math.max(rankMaxRatio,s2/s1);
     if(!rankFirstSky) rankFirstSky=[u[0],u[1],u[2]];
   }
+  const epsA=Math.max(1e-12,1e-4*(crystal.faces[pint.idx[0]].area||1e-6));
+  const skyAt2=(a,b)=>{ const pd=poseDerivs(man,[a,b]); const tr=traceRay(crystal,pint.idx,n,k,pd.R); return tr.ok?tr.u:null; };
+  // Domain-boundary curves from the grid: exit-Snell TIR (H=0) and aperture cutoff (A=epsA).
+  // (Internal-TIR kink curves are not yet exposed by the chain diagnostics — later P2 item.)
+  const boundaryCurves=(field,level,cause)=>{
+    const out=[]; if(!field) return out;
+    const polys=chainSegs(contourSegs(field,cntA,cntB,perA,perB,aAt,bAt,level));
+    for(const poly of polys){
+      const sk=poly.pts.map(p=>skyAt2(p[0],p[1]));
+      if(poly.closed && sk.every(u=>u)){ out.push({kind:'kDomainBoundary',cause,pts:sk,closed:true}); }
+      else{
+        let cur=null;
+        for(let i=0;i<sk.length;i++){
+          if(sk[i]){ if(!cur){cur=[];out.push({kind:'kDomainBoundary',cause,pts:cur,closed:false});} cur.push(sk[i]); }
+          else cur=null;
+        }
+      }
+    }
+    return out.filter(b=>b.pts.length>=2);
+  };
+  const boundaries=[].concat(rankValid>0?boundaryCurves(H,0,'exitTIR'):[],rankValid>0?boundaryCurves(Ap,epsA,'aperture'):[]);
   if(rankValid===0){
     return {curves:[],scanSamples:N,nodeCount:0,boundaryCount:0,budgetHit:false,preset:state.preset,pathStd:pint.std.slice(),
-      note:'no valid grid pose (domain empty at this sampling)'};
+      boundaries:[], note:'no valid grid pose (domain empty at this sampling)'};
   }
   if(rankMaxS1<=1e-7){
     return {curves:[{kind:'kCollapsed2D',segments:[{kind:'kPointImage',pts:[rankFirstSky],qs:[]}],events:[],
       closed:false,coverage:{nodes:1,scanSamples:N,budgetHit:false,bisectionIters:LU2D.bisectionIters}}],
-      scanSamples:N,nodeCount:1,boundaryCount:0,budgetHit:false,preset:state.preset,pathStd:pint.std.slice()};
+      scanSamples:N,nodeCount:1,boundaryCount:boundaries.length,boundaries,budgetHit:false,preset:state.preset,pathStd:pint.std.slice()};
   }
 
   // rank-one collapse: image built from the grid's valid U, per base; the v1 helper
@@ -1080,7 +1104,7 @@ function traceCaustic2D(pint,man){
     const runs=collapsedImageFromGrid(U,cntA,cntB,perA,perB,{a0:loA,a1:hiA,b0:loB,b1:hiB,sky:colSky});
     const curves=runs.map(r=>({kind:'kCollapsed2D',segments:[{kind:'kArc',pts:r.pts,qs:[]}],events:[],
       closed:!!r.closed,coverage:{nodes:r.pts.length,scanSamples:N,budgetHit:false,bisectionIters:LU2D.bisectionIters}}));
-    return {curves,scanSamples:N,nodeCount:curves.reduce((s,c)=>s+c.segments[0].pts.length,0),boundaryCount:0,
+    return {curves,scanSamples:N,nodeCount:curves.reduce((s,c)=>s+c.segments[0].pts.length,0),boundaryCount:boundaries.length,boundaries,
       budgetHit:false,preset:state.preset,pathStd:pint.std.slice(),note:runs.length?'':'rank-1 collapse: no axis-aligned base image'};
   }
 
@@ -1294,7 +1318,7 @@ function traceCaustic2D(pint,man){
     curves.push({kind:'kCaustic2D',segments:[{kind:'kArc',pts:skys,qs:[]}],events:evs,closed:ch.closed,coverage});
   }
   return {curves,scanSamples:N,nodeCount:curves.reduce((s,c)=>s+c.segments.reduce((t,g)=>t+g.pts.length,0),0),
-    boundaryCount:0,budgetHit,preset:state.preset,pathStd:pint.std.slice()};
+    boundaryCount:boundaries.length,boundaries,budgetHit,preset:state.preset,pathStd:pint.std.slice()};
 }
 
 // ---------------- UI helpers ----------------
@@ -1354,6 +1378,12 @@ function updateInspector(){
     if(Object.keys(evc).length) h+='<div class="cvrow">events: '+Object.keys(evc).map(k=>k+' ×'+evc[k]).join(' · ')+'</div>';
     h+='<div class="cvrow dim">coverage: nodes '+c.coverage.nodes+' · scan '+c.coverage.scanSamples+' · bisection '+c.coverage.bisectionIters+' · budgetHit '+c.coverage.budgetHit+'</div>';
     h+='</div>';
+  }
+  if(results.boundaries && results.boundaries.length){
+    const bc={}; for(const b of results.boundaries) bc[b.cause]=(bc[b.cause]||0)+1;
+    h+='<div class="cv"><div class="cvhead"><b>kDomainBoundary</b> <span>'+results.boundaries.length+' curve(s)</span></div>'+
+       '<div class="cvrow">'+Object.keys(bc).map(k=>k+' ×'+bc[k]).join(' · ')+'</div>'+
+       '<div class="cvrow dim">由出口 Snell TIR 与口径 cutoff 的网格等值线得到；尚无边界 walker / 事件细化的严格闭合与角点状态</div></div>';
   }
   el.innerHTML=h||'<div class="hint">没有曲线</div>';
 }
@@ -1434,6 +1464,12 @@ function draw(){
       for(const ev of c.events){
         if(ev.kind==='kCusp' && state.show.cusp) dotSky(ev.sky,COL.cusp,3.6);
         if(ev.kind==='kDomainBoundary' && state.show.boundary && ev.sky){ const p=skyProj(ev.sky); if(p){ ctx.beginPath(); ctx.arc(p[0],p[1],4.5,0,TAU); ctx.strokeStyle=COL.boundary; ctx.lineWidth=1.4; ctx.stroke(); } }
+      }
+    }
+    if(results.boundaries){
+      for(const b of results.boundaries){
+        if(!state.show.boundary) break;
+        strokeSky(b.pts,COL.boundary,1.25,b.cause==='exitTIR'?[6,4]:[2,4]);
       }
     }
   }
