@@ -74,7 +74,13 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
 .orderInputs{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:11px;margin:5px 0}
 .orderInputs input[type=number]{width:64px;padding:3px 4px;text-align:center}
 .sec h2 .h2v{float:right;color:var(--dim);font:10px ui-monospace,monospace;letter-spacing:0;text-transform:none;font-weight:400}
-.popList{display:flex;flex-direction:column;gap:4px;margin:5px 0 4px}
+.popListFold{margin:5px 0 4px;border:1px solid #1c3040;border-radius:6px;background:#08121a}
+.popListFold>summary{display:flex;align-items:center;gap:7px;cursor:pointer;list-style:none;padding:5px 7px;color:#a9ccd9;font-size:11px;user-select:none}
+.popListFold>summary::-webkit-details-marker{display:none}
+.popListFold>summary::before{content:'▾';color:var(--accent);font-size:10px;flex:none}
+.popListFold:not([open])>summary::before{content:'▸'}
+.popListFold>summary .sumv{margin-left:auto;color:var(--dim);font:10px ui-monospace,monospace}
+.popList{display:flex;flex-direction:column;gap:4px;margin:0;padding:0 6px 6px}
 .popRow{display:grid;grid-template-columns:minmax(0,1fr) 58px 48px 22px;align-items:center;gap:5px;padding:3px 4px;border:1px solid #223a4b;border-radius:5px;background:#09131c}
 .popRow.sel{border-color:#347b74;background:#0e2224}
 .popRow .popPick{flex:none;width:auto;min-width:0;text-align:left;background:none;border:none;padding:2px 2px;color:#b9ccd9;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -132,7 +138,10 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
   <details class="sec" open>
     <summary>水滴种群 <span class="sumv" id="sumPop">3 类</span></summary>
     <div class="secBody">
-    <div id="popList" class="popList"></div>
+    <details id="popListFold" class="popListFold" open>
+      <summary>类别列表 <span id="sumPopFold" class="sumv">3 类</span></summary>
+      <div id="popList" class="popList"></div>
+    </details>
     <div class="btns popBtns">
       <button type="button" id="btnAddPop">＋ 添加一类</button>
       <button type="button" id="btnDupPop">复制当前</button>
@@ -2783,6 +2792,7 @@ function renderPopList(){
     box.append(row);
   });
   $('sumPop').textContent = state.pop.length + ' 类';
+  if($('sumPopFold')) $('sumPopFold').textContent = state.pop.length + ' 类';
   $('btnAddPop').disabled = state.pop.length >= MAX_CLASSES;
   $('btnDupPop').disabled = state.pop.length >= MAX_CLASSES;
   updatePopShares();
