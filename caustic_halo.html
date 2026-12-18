@@ -182,6 +182,29 @@ function Rz(a){const c=Math.cos(a),s=Math.sin(a);return [c,-s,0, s,c,0, 0,0,1];}
 function Ry(a){const c=Math.cos(a),s=Math.sin(a);return [c,0,s, 0,1,0, -s,0,c];}
 function mulM(A,B){const o=new Array(9);for(let i=0;i<3;i++)for(let j=0;j<3;j++)o[i*3+j]=A[i*3]*B[j]+A[i*3+1]*B[3+j]+A[i*3+2]*B[6+j];return o;}
 function orientR(theta,phi,psi){return mulM(mulM(Rz(phi-Math.PI),Ry(-theta)),Rz(psi));}
+// R 对参数 (a,b) 的解析一/二阶导数（compute2D 的 column / lowitz；其它回退 FD）
+function orientDerivs(preset,a,b){
+  const R=PRESETS[preset].R(a,b);
+  const JZ=[0,-1,0, 1,0,0, 0,0,0], JZ2=[-1,0,0, 0,-1,0, 0,0,0];
+  const JY=[0,0,1, 0,0,0, -1,0,0], JY2=[-1,0,0, 0,0,0, 0,0,-1];
+  const neg=M=>M.map(x=>-x);
+  if(preset==='column'){
+    return {R, dRa:mulM(JZ,R), dRb:mulM(R,JZ), dRaa:mulM(JZ2,R), dRab:mulM(mulM(JZ,R),JZ), dRbb:mulM(R,JZ2)};
+  }
+  if(preset==='lowitz'){
+    return {R, dRa:neg(mulM(R,JY)), dRb:mulM(JZ,R), dRaa:mulM(R,JY2), dRab:neg(mulM(mulM(JZ,R),JY)), dRbb:mulM(JZ2,R)};
+  }
+  const h=1e-4, Q=PRESETS[preset];
+  const Rap=Q.R(a+h,b), Ram=Q.R(a-h,b), Rbp=Q.R(a,b+h), Rbm=Q.R(a,b-h);
+  const Rapp=Q.R(a+h,b+h), Rapm=Q.R(a+h,b-h), Ramp=Q.R(a-h,b+h), Ramm=Q.R(a-h,b-h);
+  const dRa=new Array(9), dRb=new Array(9), dRaa=new Array(9), dRab=new Array(9), dRbb=new Array(9);
+  for(let i=0;i<9;i++){
+    dRa[i]=(Rap[i]-Ram[i])/(2*h); dRb[i]=(Rbp[i]-Rbm[i])/(2*h);
+    dRaa[i]=(Rap[i]-2*R[i]+Ram[i])/(h*h); dRbb[i]=(Rbp[i]-2*R[i]+Rbm[i])/(h*h);
+    dRab[i]=(Rapp[i]-Rapm[i]-Ramp[i]+Ramm[i])/(4*h*h);
+  }
+  return {R,dRa,dRb,dRaa,dRab,dRbb};
+}
 function mvec(M,v){return [M[0]*v[0]+M[1]*v[1]+M[2]*v[2], M[3]*v[0]+M[4]*v[1]+M[5]*v[2], M[6]*v[0]+M[7]*v[1]+M[8]*v[2]];}
 function mtvec(M,v){return [M[0]*v[0]+M[3]*v[1]+M[6]*v[2], M[1]*v[0]+M[4]*v[1]+M[7]*v[2], M[2]*v[0]+M[5]*v[1]+M[8]*v[2]];}
 
@@ -359,7 +382,7 @@ function traceRayAD(cr,path,n,k,R,dRa,dRb){
     const ctv=Math.sqrt(Math.max(0,1-st2));
     const dv=vnorm([n*d[0]+(ctv-n*ci[0])*nm[0], n*d[1]+(ctv-n*ci[0])*nm[1], n*d[2]+(ctv-n*ci[0])*nm[2]]);
     const dOutW=mvec(R,dv);
-    return {ok:true,tir:true,ci:ci[0],segs,u:[-dOutW[0],-dOutW[1],-dOutW[2],0,0,0,0,0,0]};
+    return {ok:true,tir:true,ci:ci[0],segs,u:[-dOutW[0],-dOutW[1],-dOutW[2],0,0,0,0,0,0],entryDisc:1-eta*eta*(1-c0[0]*c0[0]),exitDisc:1-st2};
   }
   const ct=jsSqrt(jsSub([1,0,0], jsScale(jsSub([1,0,0],jsMul(ci,ci)),n*n)));
   const dif2=jsSub(ct,jsScale(ci,n));
@@ -370,7 +393,116 @@ function traceRayAD(cr,path,n,k,R,dRa,dRb){
   const u=[-va[0],-va[1],-va[2],
            -(aa[0]+ra[0]),-(aa[1]+ra[1]),-(aa[2]+ra[2]),
            -(bb[0]+rb[0]),-(bb[1]+rb[1]),-(bb[2]+rb[2])];
-  return {ok:true,tir:false,ci:ci[0],segs,u};
+  return {ok:true,tir:false,ci:ci[0],segs,u,entryDisc:1-eta*eta*(1-c0[0]*c0[0]),exitDisc:1-st2};
+}
+
+// ===== 二阶前向 AD（Jet2，2 个切向）=====
+// 标量：[v,a,b,aa,ab,bb]；三维向量：3 个分量各 6 个 = 18
+const j2sAdd=(p,q)=>[p[0]+q[0],p[1]+q[1],p[2]+q[2],p[3]+q[3],p[4]+q[4],p[5]+q[5]];
+const j2sSub=(p,q)=>[p[0]-q[0],p[1]-q[1],p[2]-q[2],p[3]-q[3],p[4]-q[4],p[5]-q[5]];
+const j2sScale=(p,c)=>[p[0]*c,p[1]*c,p[2]*c,p[3]*c,p[4]*c,p[5]*c];
+const j2sMul=(p,q)=>[
+  p[0]*q[0],
+  p[1]*q[0]+p[0]*q[1],
+  p[2]*q[0]+p[0]*q[2],
+  p[3]*q[0]+2*p[1]*q[1]+p[0]*q[3],
+  p[4]*q[0]+p[1]*q[2]+p[2]*q[1]+p[0]*q[4],
+  p[5]*q[0]+2*p[2]*q[2]+p[0]*q[5]
+];
+const j2sSqrt=(p)=>{
+  const v=p[0]; if(!(v>0)) return [0,NaN,NaN,NaN,NaN,NaN];
+  const s=Math.sqrt(v), s3=1/(s*s*s);
+  return [s,p[1]/(2*s),p[2]/(2*s),p[3]/(2*s)-p[1]*p[1]*s3/4,p[4]/(2*s)-p[1]*p[2]*s3/4,p[5]/(2*s)-p[2]*p[2]*s3/4];
+};
+const j2sInv=(p)=>{
+  const v=p[0], v2=v*v, v3=v2*v;
+  return [1/v,-p[1]/v2,-p[2]/v2,2*p[1]*p[1]/v3-p[3]/v2,2*p[1]*p[2]/v3-p[4]/v2,2*p[2]*p[2]/v3-p[5]/v2];
+};
+const j2vAdd=(A,B)=>{ const o=new Array(18); for(let i=0;i<18;i++) o[i]=A[i]+B[i]; return o; };
+const j2vSub=(A,B)=>{ const o=new Array(18); for(let i=0;i<18;i++) o[i]=A[i]-B[i]; return o; };
+const j2vScaleN=(A,c)=>{ const o=new Array(18); for(let i=0;i<18;i++) o[i]=A[i]*c; return o; };
+const j2vScaleS=(A,S)=>{
+  const o=new Array(18);
+  for(let i=0;i<3;i++){
+    const p=[A[6*i],A[6*i+1],A[6*i+2],A[6*i+3],A[6*i+4],A[6*i+5]];
+    const r=j2sMul(p,S);
+    for(let k=0;k<6;k++) o[6*i+k]=r[k];
+  }
+  return o;
+};
+const j2vDot=(A,B)=>{
+  const o=[0,0,0,0,0,0];
+  for(let i=0;i<3;i++){
+    const p=[A[6*i],A[6*i+1],A[6*i+2],A[6*i+3],A[6*i+4],A[6*i+5]];
+    const q=[B[6*i],B[6*i+1],B[6*i+2],B[6*i+3],B[6*i+4],B[6*i+5]];
+    const r=j2sMul(p,q);
+    for(let k=0;k<6;k++) o[k]+=r[k];
+  }
+  return o;
+};
+const j2vNorm=(A)=>{
+  const n2=j2vDot(A,A); const L=j2sSqrt(n2); const inv=j2sInv(L);
+  return j2vScaleS(A,inv);
+};
+const j2vConst=(v)=>{
+  const o=new Array(18);
+  for(let i=0;i<3;i++){ o[6*i]=v[i]; for(let k=1;k<6;k++) o[6*i+k]=0; }
+  return o;
+};
+function j2Transform(R,dRa,dRb,dRaa,dRab,dRbb,V){
+  const out=new Array(18);
+  for(let i=0;i<3;i++){
+    let v=0,a=0,b=0,aa=0,ab=0,bb=0;
+    for(let j=0;j<3;j++){
+      const k=3*i+j;
+      const r=R[k], ra=dRa[k], rb=dRb[k], raa=dRaa[k], rab=dRab[k], rbb=dRbb[k];
+      const p0=V[6*j],p1=V[6*j+1],p2=V[6*j+2],p3=V[6*j+3],p4=V[6*j+4],p5=V[6*j+5];
+      v+=r*p0;
+      a+=r*p1+ra*p0;
+      b+=r*p2+rb*p0;
+      aa+=r*p3+2*ra*p1+raa*p0;
+      ab+=r*p4+ra*p2+rb*p1+rab*p0;
+      bb+=r*p5+2*rb*p2+rbb*p0;
+    }
+    out[6*i]=v; out[6*i+1]=a; out[6*i+2]=b; out[6*i+3]=aa; out[6*i+4]=ab; out[6*i+5]=bb;
+  }
+  return out;
+}
+// 二阶 AD 版 traceRay；返回 u(18) 与 entry/exit 的 c0/ci 标量 Jet2（供 J_reg 的 w 与 ∂w 用）
+function traceRayAD2(cr,path,n,k,R,dRa,dRb,dRaa,dRab,dRbb){
+  const kv=mtvec(R,k), ka=mtvec(dRa,k), kb=mtvec(dRb,k), kaa=mtvec(dRaa,k), kab=mtvec(dRab,k), kbb=mtvec(dRbb,k);
+  const kc=new Array(18);
+  for(let i=0;i<3;i++){ kc[6*i]=kv[i]; kc[6*i+1]=ka[i]; kc[6*i+2]=kb[i]; kc[6*i+3]=kaa[i]; kc[6*i+4]=kab[i]; kc[6*i+5]=kbb[i]; }
+  const n0=cr.faces[path[0]].n, n0j=j2vConst(n0);
+  let c0=j2vDot(kc,n0j); c0=[-c0[0],-c0[1],-c0[2],-c0[3],-c0[4],-c0[5]];
+  if(!(c0[0]>1e-6)) return {ok:false};
+  const eta=1/n;
+  const one=[1,0,0,0,0,0];
+  const s2=j2sScale(j2sSub(one,j2sMul(c0,c0)),eta*eta);
+  const ct0=j2sSqrt(j2sSub(one,s2));
+  const dif=j2sSub(j2sScale(c0,eta),ct0);
+  let d=j2vNorm(j2vAdd(j2vScaleN(kc,eta), j2vScaleS(n0j,dif)));
+  const segs=[[kv[0],kv[1],kv[2]],[d[0],d[6],d[12]]];
+  const L=path.length;
+  for(let j=1;j<L-1;j++){
+    const nj=cr.faces[path[j]].n, njj=j2vConst(nj);
+    const c=j2vDot(d,njj);
+    if(!(c[0]>1e-6)) return {ok:false,segs};
+    d=j2vNorm(j2vSub(d, j2vScaleS(njj, j2sScale(c,2))));
+    segs.push([d[0],d[6],d[12]]);
+  }
+  const nm=cr.faces[path[L-1]].n, nmj=j2vConst(nm);
+  const ci=j2vDot(d,nmj);
+  if(!(ci[0]>1e-6)) return {ok:false,segs};
+  const st2=n*n*(1-ci[0]*ci[0]);
+  if(!(st2<1)) return {ok:true,tir:true,ci:ci[0],segs,entryDisc:1-eta*eta*(1-c0[0]*c0[0]),exitDisc:1-st2};
+  const ct=j2sSqrt(j2sSub(one, j2sScale(j2sSub(one,j2sMul(ci,ci)),n*n)));
+  const dif2=j2sSub(ct,j2sScale(ci,n));
+  let dOutC=j2vNorm(j2vAdd(j2vScaleN(d,n), j2vScaleS(nmj,dif2)));
+  const dOutW=j2Transform(R,dRa,dRb,dRaa,dRab,dRbb,dOutC);
+  const u=new Array(18);
+  for(let i=0;i<18;i++) u[i]=-dOutW[i];
+  return {ok:true,tir:false,ci:ci[0],segs,u,c0j:c0,cij:ci,entryDisc:1-eta*eta*(1-c0[0]*c0[0]),exitDisc:1-st2};
 }
 
 function clipConvex(sub,clip){
@@ -730,6 +862,7 @@ function foldContinuation(o){
     return Math.hypot(da,db);
   };
   const hg=o.gradStep||2e-5;
+  const resTol=o.residualTol||1e-10;
   const gradF=(a,b)=>{
     const f=evalF(a,b); if(!isFinite(f)) return null;
     const ap=evalF(a+hg,b), am=evalF(a-hg,b), bp=evalF(a,b+hg), bm=evalF(a,b-hg);
@@ -744,20 +877,37 @@ function foldContinuation(o){
     if(gb==null) return null;
     return [ga,gb];
   };
+  const jTol=o.rawJTol||1e-8;
+  const evalField=(a,b)=>{
+    if(o.foldData){ const r=o.foldData(a,b); return r?{v:r.v,g:r.g,j:r.j}:null; }
+    const v=evalF(a,b); if(!isFinite(v)) return null;
+    const g=gradF(a,b); if(!g) return null;
+    return {v,g,j:undefined};
+  };
+  const acceptable=(fld,g2)=>{
+    if(!fld) return false;
+    if(!(Math.abs(fld.v)/Math.sqrt(g2) < resTol)) return false;
+    if(fld.j!==undefined && !(Math.abs(fld.j) < jTol)) return false;
+    return true;
+  };
   const project=(p)=>{
     let q=wrap(p);
+    let fld=evalField(q[0],q[1]);
     for(let it=0;it<8;it++){
-      const f=evalF(q[0],q[1]); if(!isFinite(f)) return null;
-      const g=gradF(q[0],q[1]); if(!g) return null;
-      const g2=g[0]*g[0]+g[1]*g[1]; if(!(g2>1e-18)) return null;
+      if(!fld) return null;
+      const g=fld.g, g2=g[0]*g[0]+g[1]*g[1]; if(!(g2>1e-18)) return null;
+      if(acceptable(fld,g2)) break;
+      const f=fld.v;
       let st=[-f*g[0]/g2,-f*g[1]/g2];
       const sl=Math.hypot(st[0],st[1]), maxSt=0.25;
       if(sl>maxSt){ st=[st[0]*maxSt/sl, st[1]*maxSt/sl]; }
       q=wrap([q[0]+st[0], q[1]+st[1]]);
       if(!inRange(q)) return null;
-      if(Math.abs(f)<1e-9) break;
+      fld=evalField(q[0],q[1]);
     }
-    const f=evalF(q[0],q[1]); if(!isFinite(f)||Math.abs(f)>1e-6) return null;
+    if(!fld) return null;
+    const g=fld.g, g2=g[0]*g[0]+g[1]*g[1]; if(!(g2>1e-18)) return null;
+    if(!acceptable(fld,g2)) return null;
     return q;
   };
   const maxStep=o.maxFoldSteps||30000;
@@ -769,16 +919,21 @@ function foldContinuation(o){
       for(let attempt=0;attempt<8;attempt++){
         const pred=wrap([p[0]+ds*t[0], p[1]+ds*t[1]]);
         if(!inRange(pred)) break;
-        let q=pred.slice(), good=false;
-        for(let it=0;it<8;it++){
-          const f=evalF(q[0],q[1]); if(!isFinite(f)) break;
-          const g=gradF(q[0],q[1]); if(!g) break;
-          const g2=g[0]*g[0]+g[1]*g[1]; if(!(g2>1e-18)) break;
-          q=wrap([q[0]-f*g[0]/g2, q[1]-f*g[1]/g2]);
-          if(Math.abs(f)<1e-9){ good=true; break; }
+        let q=pred.slice(), good=false, gfld=null;
+        {
+          let fld=evalField(q[0],q[1]);
+          for(let it=0;it<8;it++){
+            if(!fld) break;
+            const g=fld.g, g2=g[0]*g[0]+g[1]*g[1]; if(!(g2>1e-18)) break;
+            if(acceptable(fld,g2)){ good=true; gfld=fld; break; }
+            const f=fld.v;
+            q=wrap([q[0]-f*g[0]/g2, q[1]-f*g[1]/g2]);
+            fld=evalField(q[0],q[1]);
+          }
+          if(!good && fld){ const g=fld.g, g2=g[0]*g[0]+g[1]*g[1]; if(g2>1e-18 && acceptable(fld,g2)){ good=true; gfld=fld; } }
         }
         if(good){
-          const g=gradF(q[0],q[1]); if(!g) break;
+          const g=gfld.g;
           let tn=[g[1],-g[0]]; const tl=Math.hypot(tn[0],tn[1]); if(!(tl>1e-12)) break;
           tn=[tn[0]/tl, tn[1]/tl];
           if(tn[0]*t[0]+tn[1]*t[1]<0) tn=[-tn[0],-tn[1]];
@@ -820,11 +975,31 @@ function foldContinuation(o){
     chains.push({pts:chainPts, closed:fw.closed});
     for(const p of chainPts) visited.push(p);
   }
-  return chains;
+  // 同一条真曲线可能被多条粗链的种子各追踪一次：按参数空间重叠过滤
+  const kept2=[];
+  const tolOv=o.overlapTol||0.02;
+  for(const ch of chains){
+    let dup=false;
+    if(kept2.length){
+      const stride=Math.max(1,Math.floor(ch.pts.length/10));
+      let cnt=0, near=0;
+      for(let i=0;i<ch.pts.length;i+=stride){
+        cnt++;
+        let md=Infinity;
+        for(const k of kept2){
+          for(const q of k.pts){ const dd=dist(ch.pts[i],q); if(dd<md) md=dd; if(md<tolOv) break; }
+        }
+        if(md<tolOv) near++;
+      }
+      dup = (near/cnt)>=0.7;
+    }
+    if(!dup) kept2.push(ch);
+  }
+  return kept2;
 }
 
 function processFields2D(o){
-  const curves=[]; const pts=[]; const stat={fold:0,cusp:0,tir:0,ap:0};
+  const curves=[]; const pts=[]; const stat={fold:0,cusp:0,tir:0,ap:0,pointImage:0};
   const jobs=[['fold',o.F,0,o.evalF,true],['tir',o.H,0,o.evalH,true],['ap',o.Ap,o.epsA,o.evalAp,o.refineAp!==false]];
   for(const [style,field,level,fn,doRefine] of jobs){
     let polys=null, refine=doRefine;
@@ -860,9 +1035,68 @@ function processFields2D(o){
         const rsky=run.closed?run.sky.concat([run.sky[0]]):run.sky;
         curves.push({pts:rsky,style,closed:run.closed,param:run.pp});
         stat[style]++;
-        if(style!=='fold') continue;
         const p2=run.pp, n=p2.length;
         if(n<3) continue;
+        if(o.jacAt && o.gradAt){
+          // Lumice sky_speed 判据：s = e_sky·(dF·τ)，e_sky 为 dF 的主左奇异向量、τ 为临界集切向
+          const ratTol=1e-7, movTol=1e-6;   // 相对 σ1：静止 / 移动门限
+          const vert=new Array(n);
+          for(let k=0;k<n;k++){
+            const J=o.jacAt(p2[k][0],p2[k][1]); if(!J){ vert[k]=null; continue; }
+            const ua=J[0], ub=J[1];
+            const A=vdot(ua,ua), B=vdot(ua,ub), C=vdot(ub,ub);
+            const disc=Math.sqrt(Math.max(0,((A-C)/2)**2+B*B));
+            const l1=(A+C)/2+disc, l2=(A+C)/2-disc;
+            const s1=Math.sqrt(Math.max(0,l1)), s2=Math.sqrt(Math.max(0,l2));
+            let r0,r1;
+            if(Math.abs(B)>1e-15){ r0=B; r1=l1-A; } else if(A>=C){ r0=1; r1=0; } else { r0=0; r1=1; }
+            const rl=Math.hypot(r0,r1)||1; r0/=rl; r1/=rl;
+            let e=[ua[0]*r0+ub[0]*r1, ua[1]*r0+ub[1]*r1, ua[2]*r0+ub[2]*r1];
+            const el=Math.hypot(e[0],e[1],e[2]);
+            if(!(el>1e-12)){ vert[k]=null; continue; }
+            e=[e[0]/el,e[1]/el,e[2]/el];
+            const g=o.gradAt(p2[k][0],p2[k][1]);
+            let t=null;
+            if(g){ const gl=Math.hypot(g[0],g[1]); if(gl>1e-12) t=[-g[1]/gl,g[0]/gl]; }
+            if(!t){
+              if(run.closed){ const p0=p2[(k-1+n)%n], p1=p2[(k+1)%n]; t=[p1[0]-p0[0],p1[1]-p0[1]]; }
+              else{ const p0=p2[Math.max(0,k-1)], p1=p2[Math.min(n-1,k+1)]; t=[p1[0]-p0[0],p1[1]-p0[1]]; }
+              const tl=Math.hypot(t[0],t[1]); if(!(tl>1e-12)){ vert[k]=null; continue; } t=[t[0]/tl,t[1]/tl];
+            }
+            const v=[ua[0]*t[0]+ub[0]*t[1], ua[1]*t[0]+ub[1]*t[1], ua[2]*t[0]+ub[2]*t[1]];
+            const speed=Math.hypot(v[0],v[1],v[2]);
+            vert[k]={e,v,speed,s1,s2,ss:0};
+          }
+          // 奇异向量符号连续化（相邻顶点对齐）
+          let prevE=null;
+          for(let k=0;k<n;k++){
+            const V=vert[k]; if(!V){ prevE=null; continue; }
+            if(prevE && vdot(V.e,prevE)<0) V.e=[-V.e[0],-V.e[1],-V.e[2]];
+            V.ss=vdot(V.e,V.v); prevE=V.e;
+          }
+          const isMoving=(V)=>V && V.speed>movTol*V.s1;
+          // cusp：s_sky 在相邻移动顶点间变号，且 e_sky 对齐（二分/线性插值）
+          const edges=run.closed?n:n-1;
+          for(let k=0;k<edges;k++){
+            const k2=(k+1)%n; const V0=vert[k], V1=vert[k2];
+            if(!V0||!V1||!isMoving(V0)||!isMoving(V1)) continue;
+            if(!(V0.ss*V1.ss<0)) continue;
+            if(vdot(V0.e,V1.e)<0.5) continue;
+            const tt=V0.ss/(V0.ss-V1.ss);
+            const a=p2[k][0]+tt*(p2[k2][0]-p2[k][0]), b=p2[k][1]+tt*(p2[k2][1]-p2[k][1]);
+            const uc=o.skyAt(a,b,false);
+            if(uc) pts.push({u:uc,style:'cusp'});
+          }
+          // point-image：连续静止顶点段（speed/σ1 很小）
+          const statFlag=vert.map(V=>!!V && V.speed<=ratTol*V.s1);
+          if(statFlag.every(Boolean)){
+            stat.pointImage=(stat.pointImage||0)+1;
+            const u=run.sky[Math.floor(n/2)]||run.sky[0];
+            if(u) pts.push({u,style:'point'});
+          }
+          continue;
+        }
+        // 回退（点光源，无 jac/grad）：零化方向 × 切向的符号变化
         const sarr=new Array(n), Timg=new Array(n);
         for(let k=0;k<n;k++){
           let t;
@@ -874,16 +1108,18 @@ function processFields2D(o){
           sarr[k]=(v&&(t[0]||t[1]))?(v[0]*t[1]-v[1]*t[0]):null;
           Timg[k]=(J&&(t[0]||t[1]))?[J[0][0]*t[0]+J[1][0]*t[1], J[0][1]*t[0]+J[1][1]*t[1], J[0][2]*t[0]+J[1][2]*t[1]]:null;
         }
-        const edges=run.closed?n:n-1;
-        for(let k=0;k<edges;k++){
-          const k2=(k+1)%n; const s0=sarr[k], s1=sarr[k2];
-          if(s0==null||s1==null) continue;
-          if(!(s0*s1<0)) continue;
-          if(Timg[k]&&Timg[k2]&&vdot(Timg[k],Timg[k2])>=0) continue;
-          const tt=s0/(s0-s1);
-          const a=p2[k][0]+tt*(p2[k2][0]-p2[k][0]), b=p2[k][1]+tt*(p2[k2][1]-p2[k][1]);
-          const uc=o.skyAt(a,b,false);
-          if(uc) pts.push({u:uc,style:'cusp'});
+        {
+          const edges=run.closed?n:n-1;
+          for(let k=0;k<edges;k++){
+            const k2=(k+1)%n; const s0=sarr[k], s1=sarr[k2];
+            if(s0==null||s1==null) continue;
+            if(!(s0*s1<0)) continue;
+            if(Timg[k]&&Timg[k2]&&vdot(Timg[k],Timg[k2])>=0) continue;
+            const tt=s0/(s0-s1);
+            const a=p2[k][0]+tt*(p2[k2][0]-p2[k][0]), b=p2[k][1]+tt*(p2[k2][1]-p2[k][1]);
+            const uc=o.skyAt(a,b,false);
+            if(uc) pts.push({u:uc,style:'cusp'});
+          }
         }
       }
     }
@@ -891,13 +1127,13 @@ function processFields2D(o){
   {
     const keep=[];
     for(const p of pts){
-      if(p.style!=='cusp'){ keep.push(p); continue; }
-      if(keep.some(q=>q.style==='cusp'&&Math.acos(clamp(vdot(q.u,p.u),-1,1))<0.02)) continue;
+      if(p.style!=='cusp' && p.style!=='point'){ keep.push(p); continue; }
+      if(keep.some(q=>q.style===p.style&&Math.acos(clamp(vdot(q.u,p.u),-1,1))<0.02)) continue;
       keep.push(p);
     }
     pts.length=0; for(const p of keep) pts.push(p);
   }
-  stat.cusp=pts.length;
+  stat.cusp=pts.filter(p=>p.style==='cusp').length;
   return {curves,pts,stat};
 }
 
@@ -913,12 +1149,33 @@ function compute2D(){
   const n=state.shape.n, k=lightDir();
   // AD：R 及其对 (a,b) 的导数用中心差分（R 很小），方向导数走 traceRayAD
   const adAt=(a,b)=>{
-    const h=1e-6;
-    const R=P.R(a,b);
-    const Ra=P.R(a+h,b), Rb=P.R(a-h,b), Rc=P.R(a,b+h), Rd=P.R(a,b-h);
-    const dRa=new Array(9), dRb=new Array(9);
-    for(let i=0;i<9;i++){ dRa[i]=(Ra[i]-Rb[i])/(2*h); dRb[i]=(Rc[i]-Rd[i])/(2*h); }
-    return traceRayAD(crystal,pathIdx,n,k,R,dRa,dRb);
+    const d=orientDerivs(state.preset,a,b);
+    return traceRayAD(crystal,pathIdx,n,k,d.R,d.dRa,d.dRb);
+  };
+  // 二阶 AD：R 的一/二阶导数用中心差分（R 很小），方向导数/二阶导走 traceRayAD2
+  const ad2At=(a,b)=>{
+    const d=orientDerivs(state.preset,a,b);
+    return traceRayAD2(crystal,pathIdx,n,k,d.R,d.dRa,d.dRb,d.dRaa,d.dRab,d.dRbb);
+  };
+  // J_reg = entry_disc * exit_disc * J（Snell 去奇异）；返回 {v,ga,gb,J,w,ua,ub,u0}
+  const foldReg=(a,b)=>{
+    const e=ad2At(a,b);
+    if(!e.ok||e.tir) return null;
+    if(!(aperture(crystal,pathIdx,e.segs).area>0)) return null;
+    const u=e.u;
+    const u0=[u[0],u[6],u[12]], ua=[u[1],u[7],u[13]], ub=[u[2],u[8],u[14]];
+    const uaa=[u[3],u[9],u[15]], uab=[u[4],u[10],u[16]], ubb=[u[5],u[11],u[17]];
+    const J=vdot(u0,vcross(ua,ub));
+    const Ja=vdot(u0,vcross(uaa,ub))+vdot(u0,vcross(ua,uab));
+    const Jb=vdot(u0,vcross(uab,ub))+vdot(u0,vcross(ua,ubb));
+    const n2=n*n, eta2=1/n2;
+    const c0=e.c0j, ci=e.cij;
+    const ent=1-eta2*(1-c0[0]*c0[0]);
+    const ex=1-n2*(1-ci[0]*ci[0]);
+    const w=ent*ex;
+    const entA=2*eta2*c0[0]*c0[1], entB=2*eta2*c0[0]*c0[2];
+    const exA=2*n2*ci[0]*ci[1], exB=2*n2*ci[0]*ci[2];
+    return {v:w*J, ga:w*Ja+J*(entA*ex+ent*exA), gb:w*Jb+J*(entB*ex+ent*exB), ja:Ja, jb:Jb, J, w, ua, ub, u0};
   };
   const size=cntA*cntB;
   const F=new Float64Array(size).fill(NaN);
@@ -937,20 +1194,15 @@ function compute2D(){
     if(ad.tir) continue;
     const u=ad.u;
     U[id*3]=u[0]; U[id*3+1]=u[1]; U[id*3+2]=u[2];
-    F[id]=u[0]*(u[4]*u[8]-u[5]*u[7])+u[1]*(u[5]*u[6]-u[3]*u[8])+u[2]*(u[3]*u[7]-u[4]*u[6]);
+    F[id]=(ad.entryDisc*ad.exitDisc)*(u[0]*(u[4]*u[8]-u[5]*u[7])+u[1]*(u[5]*u[6]-u[3]*u[8])+u[2]*(u[3]*u[7]-u[4]*u[6]));
   }
   const entryArea=crystal.faces[pathIdx[0]].area||1e-6;
   const epsA=Math.max(1e-12, 1e-4*entryArea);
   const dots=[];
   for(let j=0;j<cntB;j++) for(let i=0;i<cntA;i++){ const id=j*cntA+i; if(isFinite(U[id*3])) dots.push([U[id*3],U[id*3+1],U[id*3+2]]); }
   // 任意参数点的场（等值线顶点 Newton 修正用）
-  const foldEval=(a,b)=>{
-    const ad=adAt(a,b);
-    if(!ad.ok||ad.tir) return NaN;
-    if(!(aperture(crystal,pathIdx,ad.segs).area>0)) return NaN;
-    const u=ad.u;
-    return u[0]*(u[4]*u[8]-u[5]*u[7])+u[1]*(u[5]*u[6]-u[3]*u[8])+u[2]*(u[3]*u[7]-u[4]*u[6]);
-  };
+  const foldEval=(a,b)=>{ const r=foldReg(a,b); return r?r.v:NaN; };
+  const gradAtAD=(a,b)=>{ const r=foldReg(a,b); return r?[r.ga,r.gb]:null; };
   const jacAtAD=(a,b)=>{
     const ad=adAt(a,b);
     if(!ad.ok||ad.tir) return null;
@@ -969,7 +1221,8 @@ function compute2D(){
     return aperture(crystal,pathIdx,tr.segs).area;
   };
   const r=processFields2D({F,H,Ap,epsA,cntA,cntB,perA,perB,aAt,bAt,evalF:foldEval,evalH:hEval,evalAp:apEval,
-    skyAt:(a,b,allow)=>dirAt(a,b,allow), nullAt:(a,b)=>nullVecAt(a,b), jacAt:jacAtAD, refineAp:true,
+    skyAt:(a,b,allow)=>dirAt(a,b,allow), nullAt:(a,b)=>nullVecAt(a,b), jacAt:jacAtAD, gradAt:gradAtAD,
+    foldData:(a,b)=>{ const r=foldReg(a,b); return r?{v:r.v,g:[r.ga,r.gb],j:r.J}:null; }, refineAp:true,
     foldContinue:true, range:[[a0,a1],[b0,b1]], gridStep:[da,db]});
   results={kind:'2d', segs:[], pts:r.pts, dots, curves:r.curves, annuli:[], stats:r.stat, dims:2};
 }
@@ -1382,6 +1635,7 @@ function updateStat(){
     s+='\n口径截断像：'+ann('ap');
   }else{
     s+=' · fold 段 '+r.stats.fold+' · cusp '+r.stats.cusp+' · TIR 段 '+r.stats.tir+' · 口径段 '+r.stats.ap;
+    if(r.stats.pointImage) s+=' · point-image '+r.stats.pointImage;
     if(r.surface) s+='\n3D 焦散面：'+r.surface.sheets[0].length+'/'+r.surface.sheets[1].length+' 点（两叶）· t ∈ ['+(isFinite(r.surface.tLo)?r.surface.tLo.toFixed(2):'—')+', '+(isFinite(r.surface.tHi)?r.surface.tHi.toFixed(2):'—')+']';
     if(r.kind==='1d') s+='（1D：整条像曲线为焦散线，cusp 为驻点）';
   }
@@ -1569,10 +1823,11 @@ function draw(){
     if(res.pts){
       for(const p of res.pts){
         if(p.style==='cusp'&&!state.show.cusp) continue;
+        if(p.style==='point'&&!state.show.fold) continue;
         if(p.style==='tir'&&!state.show.tir) continue;
         if(p.style==='ap'&&!state.show.ap) continue;
-        const col=p.style==='cusp'?COL.cusp:p.style==='tir'?COL.tir:COL.ap;
-        dotSky(p.u,col,p.style==='cusp'?3.4:2.4);
+        const col=p.style==='cusp'?COL.cusp:p.style==='point'?COL.fold:p.style==='tir'?COL.tir:COL.ap;
+        dotSky(p.u,col,p.style==='cusp'?3.4:p.style==='point'?2.4:2.4);
       }
     }
   }
@@ -1752,7 +2007,7 @@ function reducePathsByP(paths){
 function mergeResults(list){
   if(!list.length) return null;
   const r0=list[0];
-  const out={kind:r0.kind, segs:[], pts:[], dots:[], curves:[], annuli:[], stats:{fold:0,cusp:0,tir:0,ap:0}, dims:r0.dims, ms:0};
+  const out={kind:r0.kind, segs:[], pts:[], dots:[], curves:[], annuli:[], stats:{fold:0,cusp:0,tir:0,ap:0,pointImage:0}, dims:r0.dims, ms:0};
   for(const r of list){
     for(const c of r.curves) out.curves.push(c);
     for(const p of r.pts) out.pts.push(p);
@@ -1770,13 +2025,14 @@ function mergeResults(list){
   {
     const keep=[];
     for(const p of out.pts){
-      if(p.style!=='cusp'){ keep.push(p); continue; }
-      if(keep.some(q=>q.style==='cusp'&&Math.acos(clamp(vdot(q.u,p.u),-1,1))<0.02)) continue;
+      if(p.style!=='cusp' && p.style!=='point'){ keep.push(p); continue; }
+      if(keep.some(q=>q.style===p.style&&Math.acos(clamp(vdot(q.u,p.u),-1,1))<0.02)) continue;
       keep.push(p);
     }
     out.pts=keep;
   }
   out.stats.cusp=out.pts.filter(p=>p.style==='cusp').length;
+  out.stats.pointImage=out.stats.pointImage||0;
   return out;
 }
 function updateSymAvailability(){
