@@ -68,6 +68,8 @@ button:hover{background:#192f40}
   <canvas id="view"></canvas>
   <div id="hud">冰晶焦散 v2</div>
   <div id="legend">一维像 kFamily1D ── 浅蓝
+fold 焦散 kCaustic2D ── 金黄
+塌缩 kCollapsed2D ┈┈ 紫
 尖点 kCusp ● 红
 点像 kPointImage ◆ 品红
 域边界 kDomainBoundary ○ 青
@@ -79,7 +81,7 @@ button:hover{background:#192f40}
       <h1>冰晶焦散 <span>v2 · Analyze 风格</span></h1>
       <a class="back" href="index.html">← 随笔</a>
     </header>
-    <div class="sub">几何内核：PathIntrinsic (M, n_a, Mᵀn_b) → 姿态流形 → Jet AD → 曲线分类。<br>当前阶段：只做 <b>1D 取向族（plate / parry）</b>；2D fold / collapse 属于下一阶段，未实现。</div>
+    <div class="sub">几何内核：PathIntrinsic (M, n_a, Mᵀn_b) → 姿态流形 → Jet AD → 曲线分类。<br>当前：1D 家族 <b>plate / parry</b>；2D <b>column / lowitz</b> 的 fold + 轴对齐 collapse（P2 草稿；边界/TIR kink 尚未接入）。</div>
 
     <details class="sec" open>
       <summary>冰晶 <span class="sumv" id="sumShape"></span></summary>
@@ -128,6 +130,7 @@ button:hover{background:#192f40}
       <div class="secBody">
         <div class="checks">
           <label><input type="checkbox" id="showArc" checked>一维像曲线</label>
+          <label><input type="checkbox" id="showFold" checked>2D fold / collapse</label>
           <label><input type="checkbox" id="showCusp" checked>cusp</label>
           <label><input type="checkbox" id="showPoint" checked>point image</label>
           <label><input type="checkbox" id="showBoundary" checked>域边界</label>
@@ -551,6 +554,125 @@ function parsePath(text,cr){
 // ---------------- 对称性（P/B/D → D6h 等价） ----------------
 
 
+function contourSegs(field,cntA,cntB,perA,perB,aAt,bAt,level){
+  const segs=[]; const idx=(i,j)=>j*cntA+i;
+  const wA=i=>perA?((i%cntA)+cntA)%cntA:i;
+  const wB=j=>perB?((j%cntB)+cntB)%cntB:j;
+  const iaMax=perA?cntA:cntA-1, ibMax=perB?cntB:cntB-1;
+  for(let j=0;j<ibMax;j++) for(let i=0;i<iaMax;i++){
+    const I0=i, I1=wA(i+1), J0=j, J1=wB(j+1);
+    const v00=field[idx(I0,J0)], v10=field[idx(I1,J0)], v11=field[idx(I1,J1)], v01=field[idx(I0,J1)];
+    if(!(isFinite(v00)&&isFinite(v10)&&isFinite(v11)&&isFinite(v01))) continue;
+    const b00=v00>=level, b10=v10>=level, b11=v11>=level, b01=v01>=level;
+    if(b00&&b10&&b11&&b01) continue;
+    if(!b00&&!b10&&!b11&&!b01) continue;
+    const P00=[aAt(i),bAt(j)], P10=[aAt(i+1),bAt(j)], P11=[aAt(i+1),bAt(j+1)], P01=[aAt(i),bAt(j+1)];
+    const ec=[];
+    const addEdge=(pa,va,pb,vb,key)=>{ if((va>=level)===(vb>=level)) return; const t=(level-va)/(vb-va); ec.push({p:[pa[0]+t*(pb[0]-pa[0]), pa[1]+t*(pb[1]-pa[1])],k:key}); };
+    addEdge(P00,v00,P10,v10,'h'+wA(i)+','+j);
+    addEdge(P10,v10,P11,v11,'v'+wA(i+1)+','+j);
+    addEdge(P11,v11,P01,v01,'h'+wA(i)+','+wB(j+1));
+    addEdge(P01,v01,P00,v00,'v'+wA(i)+','+j);
+    if(ec.length===2) segs.push({a:ec[0],b:ec[1]});
+    else if(ec.length===4){
+      if(b00&&b11){ segs.push({a:ec[0],b:ec[3]}); segs.push({a:ec[1],b:ec[2]}); }
+      else { segs.push({a:ec[0],b:ec[1]}); segs.push({a:ec[2],b:ec[3]}); }
+    }
+  }
+  return segs;
+}
+// 把线段按端点边键串成折线（并按需闭合）
+function chainSegs(segs){
+  const byKey=new Map();
+  segs.forEach((s,i)=>{ for(const e of [s.a,s.b]){ let ar=byKey.get(e.k); if(!ar){ar=[];byKey.set(e.k,ar);} ar.push(i); } });
+  const used=new Uint8Array(segs.length); const polys=[];
+  const pick=(key)=>{ const ar=byKey.get(key); if(!ar) return -1; for(const k of ar) if(!used[k]) return k; return -1; };
+  for(let i=0;i<segs.length;i++){
+    if(used[i]) continue;
+    used[i]=1;
+    const pts=[segs[i].a.p.slice(), segs[i].b.p.slice()];
+    let closed=false;
+    let key=segs[i].b.k, guard=0;
+    while(guard++<1e6){
+      const nxt=pick(key); if(nxt<0){ if(key===segs[i].a.k) closed=true; break; }
+      used[nxt]=1;
+      const e=segs[nxt].a.k===key?segs[nxt].b:segs[nxt].a;
+      pts.push(e.p.slice()); key=e.k;
+    }
+    if(!closed){
+      key=segs[i].a.k; guard=0;
+      while(guard++<1e6){
+        const nxt=pick(key); if(nxt<0) break;
+        used[nxt]=1;
+        const e=segs[nxt].a.k===key?segs[nxt].b:segs[nxt].a;
+        pts.unshift(e.p.slice()); key=e.k;
+      }
+    }
+    polys.push({pts,closed});
+  }
+  return polys;
+}
+// 把折线顶点投影到 f=0（几步牛顿），减少折线锯齿
+
+function collapsedImageFromGrid(U,cntA,cntB,perA,perB,aux){
+  const skyAt=(i,j)=>{ const k=(j*cntA+i)*3; return isFinite(U[k])?[U[k],U[k+1],U[k+2]]:null; };
+  const tol=1e-5;
+  const runsFrom=(samples,per)=>{
+    const NB=samples.length; const runs=[];
+    if(!per){
+      let cur=null;
+      for(let i=0;i<NB;i++){ if(samples[i]){ if(!cur){cur=[]; runs.push({pts:cur,closed:false});} cur.push(samples[i]); } else cur=null; }
+    } else {
+      const gap=samples.indexOf(null);
+      if(gap<0) runs.push({pts:samples.slice(),closed:true});
+      else { let cur=null; for(let k=0;k<NB;k++){ const i=(gap+1+k)%NB; if(samples[i]){ if(!cur){cur=[]; runs.push({pts:cur,closed:false});} cur.push(samples[i]); } else cur=null; } }
+    }
+    return runs.filter(r=>r.pts.length>=2).map(r=>({pts:r.pts,style:'collapse',closed:r.closed}));
+  };
+  // 网格 fiber 采样会漏掉边界处很窄的合法 ψ 区间（例如 1-3-2-4-1 的两端）：对与合法 base 相邻的
+  // 空 base 用 720 点细纤维扫描再补；连续补若干轮直到边界不再增长。
+  const extend=(samples,baseIsA)=>{
+    if(!aux||!aux.sky) return;
+    const per=baseIsA?perA:perB, cnt=baseIsA?cntA:cntB;
+    const lo=baseIsA?aux.a0:aux.b0, hi=baseIsA?aux.a1:aux.b1;
+    const flo=baseIsA?aux.b0:aux.a0, fhi=baseIsA?aux.b1:aux.a1;
+    for(let pass=0;pass<8;pass++){
+      let changed=false;
+      for(let i=0;i<cnt;i++){
+        if(samples[i]) continue;
+        const pv=per?samples[(i-1+cnt)%cnt]:samples[i-1];
+        const nx=per?samples[(i+1)%cnt]:samples[i+1];
+        if(!pv&&!nx) continue;
+        const base=lo+(hi-lo)*i/(per?cnt:cnt-1);
+        let found=null;
+        for(let j=0;j<720;j++){
+          const fb=flo+(fhi-flo)*j/720;
+          const u=baseIsA?aux.sky(base,fb):aux.sky(fb,base);
+          if(u){ found=u; break; }
+        }
+        if(found){ samples[i]=found; changed=true; }
+      }
+      if(!changed) break;
+    }
+  };
+  const tryA=()=>{
+    const samples=new Array(cntA).fill(null);
+    for(let i=0;i<cntA;i++){ let f=null; for(let j=0;j<cntB;j++){ const u=skyAt(i,j); if(!u) continue; if(!f) f=u; else if(Math.acos(clamp(vdot(f,u),-1,1))>tol) return null; } samples[i]=f; }
+    extend(samples,true);
+    return runsFrom(samples,perA);
+  };
+  const tryB=()=>{
+    const samples=new Array(cntB).fill(null);
+    for(let j=0;j<cntB;j++){ let f=null; for(let i=0;i<cntA;i++){ const u=skyAt(i,j); if(!u) continue; if(!f) f=u; else if(Math.acos(clamp(vdot(f,u),-1,1))>tol) return null; } samples[j]=f; }
+    extend(samples,false);
+    return runsFrom(samples,perB);
+  };
+  const a=tryA(); if(a&&a.length) return a;
+  const b=tryB(); if(b&&b.length) return b;
+  return [];
+}
+
+
 // =====================================================================
 //  V2 kernel/app — Lumice Analyze v2 style, geometry only, P0/P1
 //  Reused low-level geometry, ray trace and Jet/Jet2 AD from v1 above.
@@ -569,17 +691,17 @@ const MANIFOLDS={
   parry:{label:'parry',dim:1,
     free:[{name:'az',lo:0,hi:TAU,periodic:true}],fixed:{az:0,zen:Math.PI/2,roll:0},
     info:'c 轴水平，一个侧面水平（θ=90°, ψ=0）。az∈[0,2π) 自由。'},
-  column:{label:'column 柱状 (P2 未实现)',dim:2,
+  column:{label:'column 柱状',dim:2,
     free:[{name:'az',lo:0,hi:TAU,periodic:true},{name:'roll',lo:0,hi:TAU,periodic:true}],fixed:{zen:Math.PI/2},
-    info:'c 轴水平（θ=90°），az 与 roll 都满周。P2 的 2D fold kernel 还未接入本页。'},
-  lowitz:{label:'lowitz 整圈 torus (P2 未实现)',dim:2,
+    info:'c 轴水平（θ=90°），az 与 roll 都满周。2D fold / collapse 内核（P2 草稿）。'},
+  lowitz:{label:'lowitz 整圈 torus',dim:2,
     free:[{name:'az',lo:0,hi:TAU,periodic:true},{name:'zen',lo:-Math.PI,hi:Math.PI,periodic:true}],fixed:{roll:0},
-    info:'Lumice PR #732 的整圈 zenith torus：roll=0，az∈[0,2π)，zen∈[-π,π) 都周期。P2 未接入。'}
+    info:'Lumice PR #732 的整圈 zenith torus：roll=0，az∈[0,2π)，zen∈[-π,π) 都周期。2D fold / collapse 内核（P2 草稿）。'}
 };
 
 const SHAPE0={type:0,height:1.2,upper:0.3,lower:0.3,wedge:28,n:1.31};
 const state={shape:Object.assign({},SHAPE0),pathText:'3-5',preset:'plate',sunAlt:20,
-  show:{arc:true,cusp:true,pointimage:true,boundary:true,rings:true}};
+  show:{arc:true,fold:true,cusp:true,pointimage:true,boundary:true,rings:true}};
 let crystal=null,pint=null,parsed=null,err='',results=null;
 const view={W:0,H:0,dpr:1,cx:0,cy:0,R:0};
 
@@ -859,6 +981,288 @@ function traceFamily1D(pint,man){
     preset:state.preset, pathStd:pint.std.slice()};
 }
 
+// ================= P2: 2D fold / collapsed (column, lowitz) =================
+const LU2D={gridN:180,rankTol:1e-7,residualTol:1e-12,gradTol:1e-9,speedTol:1e-9,
+  initialStep:0.02,minStep:1e-6,maxStep:0.04,maxTurningAngle:0.15,maxNewtonIters:12,
+  maxStepsPerBranch:8000,maxCurves:64,dedupTol:0.04,closureTol:0.05,bisectionIters:52};
+COL.fold='#ffcf5c'; COL.collapse='#b388ff';
+
+// J_reg = entry_disc*exit_disc*J, exact grad from Jet2 (component-major 18-array)
+function evalFold2D(pint,man,a,b){
+  const n=state.shape.n,k=lightDirVec();
+  const pd=poseDerivs(man,[a,b]);
+  const tr=traceRayAD2(crystal,pint.idx,n,k,pd.R,pd.first[0],pd.first[1],pd.second[0],pd.second[1],pd.second[2]);
+  if(!tr||!tr.ok||tr.tir) return null;
+  const ap=aperture(crystal,pint.idx,tr.segs);
+  if(!(ap.area>0)) return null;
+  const u=tr.u;
+  const u0=[u[0],u[6],u[12]],ua=[u[1],u[7],u[13]],ub=[u[2],u[8],u[14]];
+  const uaa=[u[3],u[9],u[15]],uab=[u[4],u[10],u[16]],ubb=[u[5],u[11],u[17]];
+  const J=vdot(u0,vcross(ua,ub));
+  const Ja=vdot(u0,vcross(uaa,ub))+vdot(u0,vcross(ua,uab));
+  const Jb=vdot(u0,vcross(uab,ub))+vdot(u0,vcross(ua,ubb));
+  const n2=n*n,eta2=1/n2;
+  const c0=tr.c0j,ci=tr.cij;
+  const ent=1-eta2*(1-c0[0]*c0[0]), ex=1-n2*(1-ci[0]*ci[0]);
+  const w=ent*ex;
+  const entA=2*eta2*c0[0]*c0[1],entB=2*eta2*c0[0]*c0[2];
+  const exA=2*n2*ci[0]*ci[1],exB=2*n2*ci[0]*ci[2];
+  return {v:w*J,ga:w*Ja+J*(entA*ex+ent*exA),gb:w*Jb+J*(entB*ex+ent*exB),
+    J,w,ua,ub,u0,ci:tr.ci};
+}
+
+function traceCaustic2D(pint,man){
+  const n=state.shape.n,k=lightDirVec();
+  const fr=man.free; if(fr.length!==2) throw new Error('2D kernel needs 2 free axes');
+  const fa=fr[0],fb=fr[1];
+  const loA=fa.lo,hiA=fa.hi,loB=fb.lo,hiB=fb.hi,perA=fa.periodic,perB=fb.periodic;
+  const N=LU2D.gridN, da=(hiA-loA)/N, db=(hiB-loB)/N;
+  const cntA=perA?N:N+1, cntB=perB?N:N+1;
+  const aAt=i=>loA+i*da, bAt=j=>loB+j*db;
+  const norm2=(p)=>{
+    const q=[p[0],p[1]];
+    if(perA){ const L=hiA-loA; q[0]=loA+(((q[0]-loA)%L)+L)%L; }
+    if(perB){ const L=hiB-loB; q[1]=loB+(((q[1]-loB)%L)+L)%L; }
+    return q;
+  };
+  const dist2=(p,q)=>{
+    let da0=p[0]-q[0],db0=p[1]-q[1];
+    if(perA){ const L=hiA-loA; da0=((da0%L)+L)%L; if(da0>L/2)da0-=L; }
+    if(perB){ const L=hiB-loB; db0=((db0%L)+L)%L; if(db0>L/2)db0-=L; }
+    return Math.hypot(da0,db0);
+  };
+  const inRange=(p)=> (perA||(p[0]>=loA-1e-12&&p[0]<=hiA+1e-12)) && (perB||(p[1]>=loB-1e-12&&p[1]<=hiB+1e-12));
+
+  // global rank-0: M=I and n_a ∥ −Mᵀ n_b -> point image at the sun
+  if(pint.rankZero){
+    return {curves:[{kind:'kCollapsed2D',segments:[{kind:'kPointImage',pts:[sunDirVec()],qs:[]}],events:[],
+      closed:false,coverage:{nodes:1,scanSamples:0,budgetHit:false,bisectionIters:LU2D.bisectionIters}}],
+      scanSamples:0,nodeCount:1,boundaryCount:0,budgetHit:false,preset:state.preset,pathStd:pint.std.slice()};
+  }
+
+  const size=cntA*cntB;
+  const F=new Float64Array(size).fill(NaN), U=new Float64Array(size*3).fill(NaN);
+  let rankValid=0,rankMaxRatio=0,rankMaxS1=0,rankFirstSky=null;
+  for(let j=0;j<cntB;j++) for(let i=0;i<cntA;i++){
+    const a=aAt(i),b=bAt(j),id=j*cntA+i;
+    const pd=poseDerivs(man,[a,b]);
+    const tr=traceRayAD(crystal,pint.idx,n,k,pd.R,pd.first[0],pd.first[1]);
+    if(!tr.ok||tr.tir) continue;
+    const ap=aperture(crystal,pint.idx,tr.segs);
+    if(!(ap.area>0)) continue;
+    const u=tr.u;
+    const ua=[u[3],u[4],u[5]],ub=[u[6],u[7],u[8]];
+    const J=u[0]*(u[4]*u[8]-u[5]*u[7])+u[1]*(u[5]*u[6]-u[3]*u[8])+u[2]*(u[3]*u[7]-u[4]*u[6]);
+    F[id]=(tr.entryDisc*tr.exitDisc)*J;
+    U[id*3]=u[0];U[id*3+1]=u[1];U[id*3+2]=u[2];
+    const A=vdot(ua,ua),B=vdot(ua,ub),C=vdot(ub,ub);
+    const disc=Math.sqrt(Math.max(0,((A-C)/2)**2+B*B));
+    const s1=Math.sqrt(Math.max(0,(A+C)/2+disc)),s2=Math.sqrt(Math.max(0,(A+C)/2-disc));
+    rankValid++; if(s1>rankMaxS1)rankMaxS1=s1;
+    if(s1>1e-10) rankMaxRatio=Math.max(rankMaxRatio,s2/s1);
+    if(!rankFirstSky) rankFirstSky=[u[0],u[1],u[2]];
+  }
+  if(rankValid===0){
+    return {curves:[],scanSamples:N,nodeCount:0,boundaryCount:0,budgetHit:false,preset:state.preset,pathStd:pint.std.slice(),
+      note:'no valid grid pose (domain empty at this sampling)'};
+  }
+  if(rankMaxS1<=1e-7){
+    return {curves:[{kind:'kCollapsed2D',segments:[{kind:'kPointImage',pts:[rankFirstSky],qs:[]}],events:[],
+      closed:false,coverage:{nodes:1,scanSamples:N,budgetHit:false,bisectionIters:LU2D.bisectionIters}}],
+      scanSamples:N,nodeCount:1,boundaryCount:0,budgetHit:false,preset:state.preset,pathStd:pint.std.slice()};
+  }
+
+  // rank-one collapse: image built from the grid's valid U, per base; the v1 helper
+  // (already used for 1-3-2-4-1) extends thin boundary fibers with a 720-point scan.
+  if(rankMaxRatio<LU2D.rankTol){
+    const colSky=(a,b)=>{ const pd=poseDerivs(man,[a,b]); const tr=traceRay(crystal,pint.idx,n,k,pd.R);
+      if(!tr.ok||tr.tir) return null; const ap=aperture(crystal,pint.idx,tr.segs); if(!(ap.area>0)) return null; return tr.u; };
+    const runs=collapsedImageFromGrid(U,cntA,cntB,perA,perB,{a0:loA,a1:hiA,b0:loB,b1:hiB,sky:colSky});
+    const curves=runs.map(r=>({kind:'kCollapsed2D',segments:[{kind:'kArc',pts:r.pts,qs:[]}],events:[],
+      closed:!!r.closed,coverage:{nodes:r.pts.length,scanSamples:N,budgetHit:false,bisectionIters:LU2D.bisectionIters}}));
+    return {curves,scanSamples:N,nodeCount:curves.reduce((s,c)=>s+c.segments[0].pts.length,0),boundaryCount:0,
+      budgetHit:false,preset:state.preset,pathStd:pint.std.slice(),note:runs.length?'':'rank-1 collapse: no axis-aligned base image'};
+  }
+
+  // ---------- generic rank-2 family: fold locus J_reg=0 ----------
+  const gradTol2=LU2D.gradTol*LU2D.gradTol;
+  const fcache=new Map();
+  const foldAt=(a,b)=>{
+    const ka=Math.round(a*1e9),kb=Math.round(b*1e9),key=ka+','+kb;
+    if(fcache.has(key)) return fcache.get(key);
+    const r=evalFold2D(pint,man,a,b); fcache.set(key,r); return r;
+  };
+  const acceptable=(f,g2)=> f && g2>gradTol2 && Math.abs(f.v)/Math.sqrt(g2)<=LU2D.residualTol && Math.abs(f.J)<=1e-8;
+
+  // seeds: one seed per marching-squares coarse chain (Lumice-style coarse pre-scan;
+  // our main grid is 180 because the simplified seed discovery loses branches at 36).
+  const mSegs=contourSegs(F,cntA,cntB,perA,perB,aAt,bAt,0);
+  const mPolys=chainSegs(mSegs);
+  const seeds=mPolys.map(m=>{ const p=m.pts[Math.floor(m.pts.length/2)]; return [p[0],p[1]]; });
+
+  const project=(p)=>{
+    let q=norm2(p.slice());
+    let f=foldAt(q[0],q[1]);
+    for(let it=0;it<LU2D.maxNewtonIters;it++){
+      if(!f) return null;
+      const g2=f.ga*f.ga+f.gb*f.gb; if(!(g2>gradTol2)) return null;
+      if(acceptable(f,g2)) return q;
+      let st=[-f.v*f.ga/g2,-f.v*f.gb/g2];
+      const sl=Math.hypot(st[0],st[1]),mx=0.25; if(sl>mx){ st=[st[0]*mx/sl,st[1]*mx/sl]; }
+      q=norm2([q[0]+st[0],q[1]+st[1]]);
+      if(!inRange(q)) return null;
+      f=foldAt(q[0],q[1]);
+    }
+    return f && acceptable(f,f.ga*f.ga+f.gb*f.gb) ? q : null;
+  };
+
+  let budgetHit=false;
+  const trace=(p0,t0)=>{
+    const pts=[p0.slice()];
+    let p=p0.slice(),t=t0.slice(),ds=LU2D.initialStep,closed=false;
+    const tStart=t0.slice();
+    for(let step=0;step<LU2D.maxStepsPerBranch;step++){
+      let ok=false;
+      for(let attempt=0;attempt<24;attempt++){
+        const pred=norm2([p[0]+ds*t[0],p[1]+ds*t[1]]);
+        if(!inRange(pred)) break;
+        let q=pred.slice(), f=foldAt(q[0],q[1]), good=false;
+        for(let it=0;it<LU2D.maxNewtonIters;it++){
+          if(!f) break;
+          const g2=f.ga*f.ga+f.gb*f.gb; if(!(g2>gradTol2)) break;
+          if(acceptable(f,g2)){ good=true; break; }
+          q=norm2([q[0]-f.v*f.ga/g2,q[1]-f.v*f.gb/g2]);
+          if(!inRange(q)) break;
+          f=foldAt(q[0],q[1]);
+        }
+        if(!good && f){ const g2=f.ga*f.ga+f.gb*f.gb; if(acceptable(f,g2)) good=true; }
+        if(good){
+          const g=[f.ga,f.gb]; let tn=[g[1],-g[0]];
+          const tl=Math.hypot(tn[0],tn[1]);
+          if(!(tl>1e-12)) good=false;
+          else{
+            tn=[tn[0]/tl,tn[1]/tl];
+            if(tn[0]*t[0]+tn[1]*t[1]<0) tn=[-tn[0],-tn[1]];
+            const turn=Math.acos(clamp(tn[0]*t[0]+tn[1]*t[1],-1,1));
+            if(turn>LU2D.maxTurningAngle) good=false;
+            else{
+              p=q; t=tn; pts.push(p.slice());
+              if(step>4 && dist2(p,pts[0])<LU2D.closureTol && (t[0]*tStart[0]+t[1]*tStart[1])>0.7){ closed=true; break; }
+              if(attempt===0) ds=Math.min(ds*1.5,LU2D.maxStep);
+              ok=true; break;
+            }
+          }
+        }
+        if(!good){ ds*=0.5; if(ds<LU2D.minStep) break; }
+      }
+      if(closed||!ok) break;
+    }
+    return {pts,closed};
+  };
+
+  const visited=[];
+  const nearVisited=(p)=>{ for(const q of visited){ if(dist2(p,q)<LU2D.dedupTol) return true; } return false; };
+  let chains=[];
+  for(const sd of seeds){
+    if(nearVisited(sd)) continue;
+    if(chains.length>=LU2D.maxCurves){ budgetHit=true; break; }
+    const p0=project(sd); if(!p0||nearVisited(p0)) continue;
+    const f0=foldAt(p0[0],p0[1]); if(!f0) continue;
+    let t0=[f0.gb,-f0.ga]; const tl=Math.hypot(t0[0],t0[1]); if(!(tl>1e-12)) continue;
+    t0=[t0[0]/tl,t0[1]/tl];
+    const fw=trace(p0,t0);
+    let chain;
+    if(fw.closed) chain={pts:fw.pts,closed:true};
+    else{
+      const bw=trace(p0,[-t0[0],-t0[1]]);
+      chain={pts:bw.pts.slice().reverse().concat(fw.pts.slice(1)),closed:false};
+    }
+    if(chain.pts.length<2) continue;
+    chains.push(chain);
+    for(const p of chain.pts) visited.push(p);
+  }
+  // drop chains that mostly re-trace an already-kept chain (different seeds on one true curve)
+  chains.sort((a,b)=>b.pts.length-a.pts.length);
+  {
+    const keptChains=[];
+    for(const ch of chains){
+      let dup=false;
+      if(keptChains.length){
+        const stride=Math.max(1,Math.floor(ch.pts.length/10));
+        let cnt=0,near=0;
+        for(let i=0;i<ch.pts.length;i+=stride){
+          cnt++;
+          let md=Infinity;
+          for(const k of keptChains){ for(const q of k.pts){ const d=dist2(ch.pts[i],q); if(d<md)md=d; if(md<LU2D.dedupTol) break; } }
+          if(md<LU2D.dedupTol) near++;
+        }
+        if(near/cnt>=0.7) dup=true;
+      }
+      if(!dup) keptChains.push(ch);
+    }
+    chains=keptChains;
+  }
+
+  const curves=[];
+  for(const ch of chains){
+    const np=ch.pts.length;
+    const fs=[]; const skys=[];
+    for(const p of ch.pts){ const f=foldAt(p[0],p[1]); fs.push(f); skys.push(f?f.u0:null); }
+    if(fs.some(f=>!f)) continue;
+    let spread=0; for(const u of skys) spread=Math.max(spread,angSky(u,skys[0]));
+    const coverage={nodes:np,scanSamples:N,budgetHit,bisectionIters:LU2D.bisectionIters};
+    if(spread<1e-7){
+      curves.push({kind:'kCaustic2D',segments:[{kind:'kPointImage',pts:skys,qs:[]}],events:[],closed:ch.closed,coverage});
+      continue;
+    }
+    // cusp candidates: s_sky = e_sky · (dF·τ), sign change between moving neighbours
+    const V=new Array(np);
+    for(let i=0;i<np;i++){
+      const f=fs[i]; if(!f){ V[i]=null; continue; }
+      const ua=f.ua,ub=f.ub;
+      const A=vdot(ua,ua),B=vdot(ua,ub),C=vdot(ub,ub);
+      const disc=Math.sqrt(Math.max(0,((A-C)/2)**2+B*B));
+      const l1=(A+C)/2+disc,s1=Math.sqrt(Math.max(0,l1));
+      let r0,r1; if(Math.abs(B)>1e-15){ r0=B; r1=l1-A; } else if(A>=C){ r0=1;r1=0; } else { r0=0;r1=1; }
+      const rl=Math.hypot(r0,r1)||1; r0/=rl; r1/=rl;
+      let e=[ua[0]*r0+ub[0]*r1,ua[1]*r0+ub[1]*r1,ua[2]*r0+ub[2]*r1];
+      const el=Math.hypot(e[0],e[1],e[2]); if(!(el>1e-12)){ V[i]=null; continue; }
+      e=[e[0]/el,e[1]/el,e[2]/el];
+      const gl=Math.hypot(f.ga,f.gb); if(!(gl>1e-12)){ V[i]=null; continue; }
+      const t=[-f.gb/gl,f.ga/gl];
+      const v=[ua[0]*t[0]+ub[0]*t[1],ua[1]*t[0]+ub[1]*t[1],ua[2]*t[0]+ub[2]*t[1]];
+      const speed=Math.hypot(v[0],v[1],v[2]);
+      V[i]={e,v,speed,s1,ss:0};
+    }
+    let prevE=null;
+    for(let i=0;i<np;i++){
+      const w=V[i]; if(!w){ prevE=null; continue; }
+      if(prevE && vdot(w.e,prevE)<0) w.e=[-w.e[0],-w.e[1],-w.e[2]];
+      w.ss=vdot(w.e,w.v); prevE=w.e;
+    }
+    const evs=[];
+    const edges=ch.closed?np:np-1;
+    const mv=(w)=>w && w.speed>LU2D.speedTol*w.s1;
+    for(let i=0;i<edges;i++){
+      const j=(i+1)%np; const A0=V[i],B0=V[j];
+      if(!A0||!B0||!mv(A0)||!mv(B0)) continue;
+      if(!(A0.ss*B0.ss<0) || vdot(A0.e,B0.e)<0.5) continue;
+      const tt=A0.ss/(A0.ss-B0.ss);
+      const qa=ch.pts[i],qb=ch.pts[j];
+      let qm;
+      if(perA && Math.abs(qb[0]-qa[0])>Math.abs(hiA-loA)/2) qm=[qa[0]+tt*((qb[0]-qa[0])+(qb[0]<qa[0]?hiA-loA:-(hiA-loA))),qa[1]+tt*(qb[1]-qa[1])];
+      else if(perB && Math.abs(qb[1]-qa[1])>Math.abs(hiB-loB)/2) qm=[qa[0]+tt*(qb[0]-qa[0]),qa[1]+tt*((qb[1]-qa[1])+(qb[1]<qa[1]?hiB-loB:-(hiB-loB)))];
+      else qm=[qa[0]+tt*(qb[0]-qa[0]),qa[1]+tt*(qb[1]-qa[1])];
+      qm=norm2(qm);
+      const f=foldAt(qm[0],qm[1]); const sky=f?f.u0:null;
+      if(sky) evs.push({kind:'kCusp',q:qm,sky});
+    }
+    curves.push({kind:'kCaustic2D',segments:[{kind:'kArc',pts:skys,qs:[]}],events:evs,closed:ch.closed,coverage});
+  }
+  return {curves,scanSamples:N,nodeCount:curves.reduce((s,c)=>s+c.segments.reduce((t,g)=>t+g.pts.length,0),0),
+    boundaryCount:0,budgetHit,preset:state.preset,pathStd:pint.std.slice()};
+}
+
 // ---------------- UI helpers ----------------
 function readUI(){
   state.shape={type:parseInt($('shapeType').value,10),height:parseFloat($('height').value),
@@ -867,7 +1271,7 @@ function readUI(){
   state.pathText=$('pathText').value;
   state.preset=$('preset').value;
   state.sunAlt=parseFloat($('sunAlt').value);
-  state.show={arc:$('showArc').checked,cusp:$('showCusp').checked,pointimage:$('showPoint').checked,
+  state.show={arc:$('showArc').checked,fold:$('showFold').checked,cusp:$('showCusp').checked,pointimage:$('showPoint').checked,
     boundary:$('showBoundary').checked,rings:$('showRings').checked};
 }
 function syncUI(){
@@ -926,12 +1330,10 @@ function compute(){
   results=null;
   if(err){ setStat('光路无效：'+err); updateInspector(); draw(); return; }
   const man=MANIFOLDS[state.preset];
-  if(man.dim!==1){
-    setStat('当前 v2 阶段只实现了 1D 姿态族 (plate/parry)。\n'+man.label+' 的 2D kernel 属于 P2，尚未实现（不会用近似冒充）。');
-    updateInspector(); draw(); return;
-  }
   const t0=performance.now();
-  results=traceFamily1D(pint,man);
+  if(man.dim===1) results=traceFamily1D(pint,man);
+  else if(man.dim===2) results=traceCaustic2D(pint,man);
+  else { setStat('unsupported pose dimension '+man.dim); updateInspector(); draw(); return; }
   results.ms=performance.now()-t0;
   let evc={}; let segc={};
   for(const c of results.curves){ for(const s of c.segments) segc[s.kind]=(segc[s.kind]||0)+1; for(const e of c.events) evc[e.kind]=(evc[e.kind]||0)+1; }
@@ -985,7 +1387,11 @@ function draw(){
   if(results){
     for(const c of results.curves){
       for(const seg of c.segments){
-        if(seg.kind==='kArc' && state.show.arc) strokeSky(seg.pts,COL.arc,1.4,[]);
+        if(seg.kind==='kArc'){
+          if(c.kind==='kCaustic2D'){ if(state.show.fold) strokeSky(seg.pts,COL.fold,1.6,[]); }
+          else if(c.kind==='kCollapsed2D'){ if(state.show.fold) strokeSky(seg.pts,COL.collapse,1.8,[5,3]); }
+          else if(state.show.arc) strokeSky(seg.pts,COL.arc,1.4,[]);
+        }
         if(seg.kind==='kPointImage' && state.show.pointimage){
           for(let i=0;i<seg.pts.length;i+=Math.max(1,Math.floor(seg.pts.length/8))) dotSky(seg.pts[i],COL.pointimage,3.2);
           dotSky(seg.pts[Math.floor(seg.pts.length/2)],COL.pointimage,4.2);
@@ -1012,7 +1418,7 @@ function bind(){
   $('shapeType').addEventListener('change',adj);
   $('preset').addEventListener('change',adj);
   $('pathText').addEventListener('input',adj);
-  for(const id of ['showArc','showCusp','showPoint','showBoundary','showRings']) $(id).addEventListener('change',()=>{ readUI(); draw(); });
+  for(const id of ['showArc','showFold','showCusp','showPoint','showBoundary','showRings']) $(id).addEventListener('change',()=>{ readUI(); draw(); });
   $('btnRecompute').addEventListener('click',adj);
   window.addEventListener('resize',()=>{ resizeCanvas(); draw(); });
 }
