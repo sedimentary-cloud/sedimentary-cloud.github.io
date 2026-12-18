@@ -56,6 +56,14 @@ textarea{width:100%;box-sizing:border-box;background:#101b26;color:var(--text);b
 body.shape-zoom #shapeZoomBackdrop{display:block}
 body.shape-zoom #shapeZoomBar{display:flex}
 body.shape-zoom #shapePrev{position:fixed;left:50%;top:47%;width:min(86vw,74vh);height:min(86vw,74vh);transform:translate(-50%,-50%);z-index:2001;border-color:#3d7c76;border-radius:10px;background:#081119;box-shadow:0 12px 48px rgba(0,0,0,.55);cursor:grab}
+#dsdZoomBackdrop{display:none;position:fixed;inset:0;z-index:2100;background:rgba(3,8,12,.86)}
+#dsdZoomBar{display:none;position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2102;max-width:96vw;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:7px 10px;background:#0c141d;border:1px solid #2a4357;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+#dsdZoomBar .dsdZoomTitle{color:#a9bccb;font-size:11px;margin-right:4px}
+#dsdZoomBar button{flex:none;padding:5px 9px;font-size:11px}
+body.dsd-zoom #dsdZoomBackdrop{display:block}
+body.dsd-zoom #dsdZoomBar{display:flex}
+body.dsd-zoom #dsdChart{position:fixed;left:50%;top:46%;width:min(88vw,120vh);height:auto;transform:translate(-50%,-50%);z-index:2101;border-color:#3d7c76;border-radius:10px;background:#081119;box-shadow:0 12px 48px rgba(0,0,0,.55);cursor:crosshair}
+body.dsd-zoom #dsdChart:focus{outline:0}
 details.sec>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-size:11px;color:var(--accent);letter-spacing:1px;text-transform:uppercase;font-weight:600;user-select:none}
 details.sec>summary::-webkit-details-marker{display:none}
 details.sec>summary::before{content:'▸';font-size:10px;width:10px;color:var(--dim);transition:transform .15s}
@@ -209,8 +217,9 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
           <button type="button" id="btnDsdAdd" title="在选中点右侧（或最长 D 段）添加一个谱点">＋ 加点</button>
           <button type="button" id="btnDsdDel" title="删除选中的谱点（至少保留 2 个）">－ 删点</button>
           <button type="button" id="btnDsdReset">默认谱</button>
+          <button type="button" id="btnDsdZoom">放大编辑</button>
         </div>
-        <div class="hint" id="dsdPointInfo">拖动控制点；Y 轴为 log10 N(D)（1e−6…1e6），最底部为 0；选中后可滚轮/方向键微调。</div>
+        <div class="hint" id="dsdPointInfo">拖动控制点；Y 轴为 log10 N(D)（m⁻³·mm⁻¹，1e−6…1e6），最底部为 0；滚轮缩放 Y 轴，双击复位；选中后用方向键微调。</div>
       </div>
       <div class="dsdGrid">
         <label>Dmin (mm)<input type="number" id="dsdDmin" min="0.05" max="6" step="0.05" value="0.10"></label>
@@ -294,6 +303,15 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
   <button type="button" id="btnZoomReset">重置预设</button>
   <button type="button" id="btnZoomClose">关闭</button>
   <span class="shapeZoomGuide">虚线 = 单位球参考 r²+z²=1</span>
+</div>
+<div id="dsdZoomBackdrop"></div>
+<div id="dsdZoomBar">
+  <span class="dsdZoomTitle" id="dsdZoomInfo">N(D) 谱图放大编辑 · 滚轮缩放 Y 轴</span>
+  <button type="button" id="btnDsdZoomAdd">＋ 加点</button>
+  <button type="button" id="btnDsdZoomDel">－ 删点</button>
+  <button type="button" id="btnDsdZoomResetPoints">默认谱</button>
+  <button type="button" id="btnDsdZoomResetY">Y 轴复位</button>
+  <button type="button" id="btnDsdZoomClose">关闭</button>
 </div>
 
 <!-- 共享追踪内核：同一份源转译成 CPU worker JS 与 GPU GLSL -->
@@ -2274,6 +2292,8 @@ const DSD_DEFAULT_POINTS = [
 ];
 let dsdPoints = DSD_DEFAULT_POINTS.map(p=>({...p}));
 let dsdSel = -1, dsdDrag = -1;
+let dsdViewLo = DSD_LOG_MIN, dsdViewHi = DSD_LOG_MAX;
+let dsdZoomed = false;
 function dsdPointsFunction(){
   const pts = dsdPoints.slice().sort((a,b)=>a.d-b.d);
   return d=>{
@@ -2295,12 +2315,12 @@ function dsdChartX(d,g){ return g.left+(d-DSD_X_MIN)/(DSD_X_MAX-DSD_X_MIN)*(g.ri
 function dsdChartD(x,g){ return Math.max(DSD_X_MIN, Math.min(DSD_X_MAX, DSD_X_MIN+(x-g.left)/(g.right-g.left)*(DSD_X_MAX-DSD_X_MIN))); }
 function dsdChartY(n,g){
   if(!(n>0)) return g.zeroY;
-  const l=Math.max(DSD_LOG_MIN, Math.min(DSD_LOG_MAX, Math.log10(n)));
-  return g.posBottom-(l-DSD_LOG_MIN)/(DSD_LOG_MAX-DSD_LOG_MIN)*(g.posBottom-g.top);
+  const l=Math.max(dsdViewLo, Math.min(dsdViewHi, Math.log10(n)));
+  return g.posBottom-(l-dsdViewLo)/(dsdViewHi-dsdViewLo)*(g.posBottom-g.top);
 }
 function dsdChartN(y,g){
   if(y >= g.posBottom) return 0;
-  const l=DSD_LOG_MIN+(g.posBottom-y)/(g.posBottom-g.top)*(DSD_LOG_MAX-DSD_LOG_MIN);
+  const l=dsdViewLo+(g.posBottom-y)/(g.posBottom-g.top)*(dsdViewHi-dsdViewLo);
   return Math.pow(10, Math.max(DSD_LOG_MIN, Math.min(DSD_LOG_MAX, l)));
 }
 function dsdFmtN(n){
@@ -2316,7 +2336,7 @@ function updateDsdPointInfo(){
     const p=dsdPoints[dsdSel];
     info.textContent=`选中点 ${dsdSel+1}/${dsdPoints.length} · D_eq=${p.d.toFixed(2)} mm · N(D)=${dsdFmtN(p.n)} m⁻³·mm⁻¹`;
   } else {
-    info.textContent='拖动控制点；Y 轴为 log10 N(D)（m⁻³·mm⁻¹，1e−6…1e6），最底部为 0；选中后可滚轮/方向键微调。';
+    info.textContent='拖动控制点；Y 轴为 log10 N(D)（m⁻³·mm⁻¹，1e−6…1e6），最底部为 0；滚轮缩放 Y 轴，双击复位；选中后用方向键微调。';
   }
 }
 function drawDsdChart(){
@@ -2327,17 +2347,24 @@ function drawDsdChart(){
   ctx.fillStyle='#081119'; ctx.fillRect(0,0,w,h);
   ctx.font=Math.round(10*k)+'px ui-monospace,monospace';
   ctx.textBaseline='middle';
-  // y 网格：每个数量级一条淡线；标签每 3 个数量级
-  for(let e=DSD_LOG_MIN;e<=DSD_LOG_MAX;e++){
+  // y 网格：按当前 Y 轴缩放范围选择刻度步长
+  const span=dsdViewHi-dsdViewLo;
+  const step=span>6?3:span>2.4?1:span>0.8?0.2:span>0.3?0.1:0.05;
+  const firstE=Math.ceil((dsdViewLo-1e-9)/step)*step;
+  for(let i=0; firstE+i*step<=dsdViewHi+1e-9; i++){
+    const e=firstE+i*step;
+    if(e<dsdViewLo-1e-9 || e>dsdViewHi+1e-9) continue;
     const y=dsdChartY(Math.pow(10,e),G);
-    ctx.strokeStyle=(e===0)?'rgba(95,211,196,.24)':'rgba(59,88,109,.30)';
+    ctx.strokeStyle=(Math.abs(e)<1e-9)?'rgba(95,211,196,.24)':'rgba(59,88,109,.30)';
     ctx.lineWidth=Math.max(1,k*0.55);
     ctx.beginPath(); ctx.moveTo(left,y); ctx.lineTo(right,y); ctx.stroke();
-    if(e % 3 === 0){
-      ctx.fillStyle='#7890a4'; ctx.textAlign='right';
-      ctx.fillText(e===0?'1':('1e'+(e>0?'':'')+e), left-4*k, y);
-    }
+    ctx.fillStyle='#7890a4'; ctx.textAlign='right';
+    const label=(Math.abs(e-Math.round(e))<1e-6)
+      ? (Math.round(e)===0?'1':'1e'+Math.round(e))
+      : dsdFmtN(Math.pow(10,e));
+    ctx.fillText(label, left-4*k, y);
   }
+  if($('dsdZoomInfo')) $('dsdZoomInfo').textContent=`N(D) 放大编辑 · Y 1e${dsdViewLo.toFixed(2)}…1e${dsdViewHi.toFixed(2)} · 滚轮缩放 Y 轴`;
   ctx.strokeStyle='rgba(255,179,92,.6)'; ctx.lineWidth=Math.max(1,k*0.7);
   ctx.beginPath(); ctx.moveTo(left,zeroY); ctx.lineTo(right,zeroY); ctx.stroke();
   ctx.fillStyle='#ffb35c'; ctx.textAlign='right'; ctx.fillText('0', left-4*k, zeroY);
@@ -2415,7 +2442,20 @@ function deleteDsdPoint(){
 }
 function resetDsdPoints(){
   dsdPoints=DSD_DEFAULT_POINTS.map(p=>({...p}));
-  dsdSel=-1; dsdDrag=-1; drawDsdChart();
+  dsdSel=-1; dsdDrag=-1;
+  dsdViewLo=DSD_LOG_MIN; dsdViewHi=DSD_LOG_MAX;
+  drawDsdChart();
+}
+function resetDsdYView(){
+  dsdViewLo=DSD_LOG_MIN; dsdViewHi=DSD_LOG_MAX;
+  drawDsdChart();
+}
+function setDsdZoom(on){
+  if(on && $('dsdMode').value !== 'table') return;
+  if(on && shapeZoomed) setShapeZoom(false);
+  dsdZoomed=!!on;
+  document.body.classList.toggle('dsd-zoom', dsdZoomed);
+  drawDsdChart();
 }
 function dsdNudge(key){
   if(dsdSel<0 || !dsdPoints[dsdSel]) return false;
@@ -2919,12 +2959,20 @@ $('dsdMode').addEventListener('change', ()=>{
   const tableMode = $('dsdMode').value === 'table';
   $('dsdGammaBox').style.display = tableMode ? 'none' : '';
   $('dsdTableBox').style.display = tableMode ? '' : 'none';
+  if(!tableMode && dsdZoomed) setDsdZoom(false);
   if(tableMode) drawDsdChart();
 });
 $('btnMakeDsd').addEventListener('click', makeDsdPopulation);
 $('btnDsdAdd').addEventListener('click', addDsdPoint);
 $('btnDsdDel').addEventListener('click', deleteDsdPoint);
 $('btnDsdReset').addEventListener('click', resetDsdPoints);
+$('btnDsdZoom').addEventListener('click', ()=>setDsdZoom(true));
+$('btnDsdZoomAdd').addEventListener('click', addDsdPoint);
+$('btnDsdZoomDel').addEventListener('click', deleteDsdPoint);
+$('btnDsdZoomResetPoints').addEventListener('click', resetDsdPoints);
+$('btnDsdZoomResetY').addEventListener('click', resetDsdYView);
+$('btnDsdZoomClose').addEventListener('click', ()=>setDsdZoom(false));
+$('dsdZoomBackdrop').addEventListener('click', ()=>setDsdZoom(false));
 $('dsdChart').addEventListener('pointerdown', e=>{
   const best=dsdPickPoint(e);
   if(best<0){ if(dsdSel!==-1){ dsdSel=-1; dsdDrag=-1; drawDsdChart(); } return; }
@@ -2946,13 +2994,19 @@ function endDsdDrag(){ if(dsdDrag>=0){ dsdDrag=-1; drawDsdChart(); } }
 $('dsdChart').addEventListener('pointerup', endDsdDrag);
 $('dsdChart').addEventListener('pointercancel', endDsdDrag);
 $('dsdChart').addEventListener('wheel', e=>{
-  if(dsdSel<0) return;
   e.preventDefault();
-  const p=dsdPoints[dsdSel];
-  const l=Math.log10(Math.max(p.n>0?p.n:1e-6,1e-6));
-  p.n=Math.pow(10, Math.max(DSD_LOG_MIN, Math.min(DSD_LOG_MAX, l+(e.deltaY<0?0.05:-0.05))));
-  drawDsdChart();
+  const p=dsdCanvasPoint(e), G=dsdChartGeom();
+  const oldSpan=dsdViewHi-dsdViewLo;
+  const newSpan=Math.max(0.2, Math.min(DSD_LOG_MAX-DSD_LOG_MIN, oldSpan*Math.exp(e.deltaY*0.002)));
+  if(Math.abs(newSpan-oldSpan)<1e-9) return;
+  let anchor=(dsdViewLo+dsdViewHi)/2;
+  if(p.y>=G.top && p.y<=G.posBottom) anchor=dsdViewLo+(G.posBottom-p.y)/(G.posBottom-G.top)*(dsdViewHi-dsdViewLo);
+  let lo=anchor-(anchor-dsdViewLo)*(newSpan/oldSpan), hi=lo+newSpan;
+  if(lo<DSD_LOG_MIN){ lo=DSD_LOG_MIN; hi=lo+newSpan; }
+  if(hi>DSD_LOG_MAX){ hi=DSD_LOG_MAX; lo=hi-newSpan; }
+  dsdViewLo=lo; dsdViewHi=hi; drawDsdChart();
 }, {passive:false});
+$('dsdChart').addEventListener('dblclick', e=>{ e.preventDefault(); resetDsdYView(); });
 $('dsdChart').addEventListener('keydown', e=>{
   if(e.key==='Delete' || e.key==='Backspace'){ deleteDsdPoint(); e.preventDefault(); }
   else if(dsdNudge(e.key)){ drawDsdChart(); e.preventDefault(); }
@@ -2975,6 +3029,7 @@ $('popImportFile').addEventListener('change', async e=>{
 });
 document.addEventListener('keydown', e=>{
   if(shapeZoomed && (e.key === 'Escape' || e.key === 'Esc')){ e.preventDefault(); setShapeZoom(false); }
+  else if(dsdZoomed && (e.key === 'Escape' || e.key === 'Esc')){ e.preventDefault(); setDsdZoom(false); }
 });
 drawDsdChart();
 renderPopList();
