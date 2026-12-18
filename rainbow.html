@@ -1526,6 +1526,8 @@ function initGPU(){
     gl = glCanvas.getContext('webgl2', {antialias:false, depth:false, stencil:false, preserveDrawingBuffer:false, powerPreference:'high-performance'});
     if(!gl){ gpuError = 'WebGL2 unavailable'; return false; }
     if(!gl.getExtension('EXT_color_buffer_float')){ gpuError = 'EXT_color_buffer_float unavailable'; return false; }
+    // RGBA32F 累加纹理必须启用浮点混合；缺失时直接回退 CPU，避免用低精度混合伪造累计结果。
+    if(!gl.getExtension('EXT_float_blend')){ gpuError = 'EXT_float_blend unavailable'; return false; }
     const tf4 = ['v0','v1','v2','v3'];
     const tf21 = Array.from({length:GPU_MAXK}, (_,i)=>'v'+i);
     gpuTraceProgLow = gpuProgram(TRACE_VS_LOW, TRACE_FS, tf4, 'trace4');
