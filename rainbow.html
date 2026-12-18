@@ -50,6 +50,8 @@ textarea{width:100%;box-sizing:border-box;background:#101b26;color:var(--text);b
 .dsdGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:7px 0}
 .dsdGrid label{display:flex;flex-direction:column;gap:3px;color:var(--dim);font-size:10px}
 .dsdGrid input{width:100%;box-sizing:border-box;padding:3px 4px;font-size:11px}
+#dsdChart{display:block;width:100%;height:auto;margin-top:5px;background:#081119;border:1px solid #263b4d;border-radius:7px;cursor:crosshair;touch-action:none}
+#dsdChart:focus{outline:1px solid #3d7c76;outline-offset:1px}
 #shapeZoomBar button{flex:none;padding:5px 9px;font-size:11px}
 body.shape-zoom #shapeZoomBackdrop{display:block}
 body.shape-zoom #shapeZoomBar{display:flex}
@@ -186,20 +188,20 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
     <div class="secBody">
       <div class="row"><label for="dsdMode">谱输入</label><select id="dsdMode">
         <option value="gamma">Gamma 参数</option>
-        <option value="table">直接输入谱表</option>
+        <option value="table">谱图编辑 N(D)</option>
       </select></div>
       <div id="dsdGammaBox">
         <div class="row"><label for="dsdMu">形状参数 μ</label><input type="number" id="dsdMu" min="-2" max="10" step="0.1" value="0"></div>
         <div class="row"><label for="dsdLambda">斜率 Λ (mm⁻¹)</label><input type="number" id="dsdLambda" min="0.1" max="20" step="0.1" value="4.1"></div>
       </div>
       <div id="dsdTableBox" style="display:none">
-        <textarea id="dsdTable" rows="5" spellcheck="false" aria-label="直接输入谱表">0.1 100
-0.5 80
-1.0 30
-2.0 10
-3.0 3
-3.5 1.2</textarea>
-                <div class="hint">每行：D_eq (mm) 和 N(D) (m⁻³·mm⁻¹)，谱值线性插值，范围外为 0；3.5–6 mm 的雨滴形状用同轴比椭球近似。</div>
+        <canvas id="dsdChart" width="600" height="360" tabindex="0" aria-label="雨滴谱 N(D) 折线图编辑器"></canvas>
+        <div class="btns">
+          <button type="button" id="btnDsdAdd" title="在选中点右侧（或最长 D 段）添加一个谱点">＋ 加点</button>
+          <button type="button" id="btnDsdDel" title="删除选中的谱点（至少保留 2 个）">－ 删点</button>
+          <button type="button" id="btnDsdReset">默认谱</button>
+        </div>
+        <div class="hint" id="dsdPointInfo">拖动控制点；Y 轴为 log10 N(D)（1e−6…1e6），最底部为 0；选中后可滚轮/方向键微调。</div>
       </div>
       <div class="dsdGrid">
         <label>Dmin (mm)<input type="number" id="dsdDmin" min="0.05" max="6" step="0.05" value="0.10"></label>
@@ -2254,35 +2256,173 @@ function rainProjectedArea(d){
 function dsdGammaFunction(mu, lambda){
   return d => d > 0 ? Math.pow(d, mu)*Math.exp(-lambda*d) : 0;
 }
-// 直接谱表：每行 D_eq(mm)  N(D)(m⁻³·mm⁻¹)，相邻行线性插值，范围外为 0。
-function parseDsdTable(text){
-  const raw = [];
-  const lines = (text || '').split(/\r?\n/);
-  for(let li=0; li<lines.length; li++){
-    const clean = lines[li].replace(/#.*$/, '').trim();
-    if(!clean) continue;
-    const parts = clean.split(/[\s,;]+/).filter(Boolean).map(Number);
-    if(parts.length < 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1]) || parts[0] <= 0 || parts[1] < 0){
-      throw new Error(`第 ${li+1} 行需要：D_eq(mm) N(D)(m⁻³·mm⁻¹)，且 D>0、N≥0`);
-    }
-    raw.push([parts[0], parts[1]]);
-  }
-  if(raw.length < 2) throw new Error('谱表至少需要两行（D, N）');
-  raw.sort((a,b)=>a[0]-b[0]);
-  const pts = [];
-  for(const p of raw){
-    if(pts.length && Math.abs(pts[pts.length-1][0]-p[0]) < 1e-12){
-      pts[pts.length-1][1] = 0.5*(pts[pts.length-1][1]+p[1]);
-    } else pts.push([p[0],p[1]]);
-  }
+// ---------- N(D) 对数谱图编辑器 ----------
+const DSD_X_MIN = 0.05, DSD_X_MAX = 6.0;
+const DSD_LOG_MIN = -6, DSD_LOG_MAX = 6; // 1e-6 … 1e6，另在底部保留 0
+const DSD_DEFAULT_POINTS = [
+  {d:0.1,n:100}, {d:0.5,n:80}, {d:1,n:30}, {d:2,n:10},
+  {d:3,n:3}, {d:4,n:0.8}, {d:5,n:0.15}, {d:6,n:0.02}
+];
+let dsdPoints = DSD_DEFAULT_POINTS.map(p=>({...p}));
+let dsdSel = -1, dsdDrag = -1;
+function dsdPointsFunction(){
+  const pts = dsdPoints.slice().sort((a,b)=>a.d-b.d);
   return d=>{
-    if(d < pts[0][0] || d > pts[pts.length-1][0]) return 0;
+    if(d < pts[0].d || d > pts[pts.length-1].d) return 0;
     let lo = 0, hi = pts.length-1;
-    while(hi-lo > 1){ const mid = (lo+hi)>>1; if(pts[mid][0] <= d) lo = mid; else hi = mid; }
-    const a = pts[lo], b = pts[hi];
-    const f = (d-a[0])/(b[0]-a[0]);
-    return a[1]*(1-f) + b[1]*f;
+    while(hi-lo > 1){ const mid=(lo+hi)>>1; if(pts[mid].d <= d) lo=mid; else hi=mid; }
+    const a=pts[lo], b=pts[hi];
+    if(b.d-a.d <= 1e-12) return a.n;
+    const f=(d-a.d)/(b.d-a.d);
+    return a.n*(1-f)+b.n*f;
   };
+}
+function dsdChartGeom(){
+  const c=$('dsdChart'), w=c.width, h=c.height, k=w/300;
+  const left=43*k, right=w-8*k, top=10*k, zeroY=h-24*k, posBottom=zeroY-18*k;
+  return {w,h,k,left,right,top,zeroY,posBottom};
+}
+function dsdChartX(d,g){ return g.left+(d-DSD_X_MIN)/(DSD_X_MAX-DSD_X_MIN)*(g.right-g.left); }
+function dsdChartD(x,g){ return Math.max(DSD_X_MIN, Math.min(DSD_X_MAX, DSD_X_MIN+(x-g.left)/(g.right-g.left)*(DSD_X_MAX-DSD_X_MIN))); }
+function dsdChartY(n,g){
+  if(!(n>0)) return g.zeroY;
+  const l=Math.max(DSD_LOG_MIN, Math.min(DSD_LOG_MAX, Math.log10(n)));
+  return g.posBottom-(l-DSD_LOG_MIN)/(DSD_LOG_MAX-DSD_LOG_MIN)*(g.posBottom-g.top);
+}
+function dsdChartN(y,g){
+  if(y >= g.posBottom) return 0;
+  const l=DSD_LOG_MIN+(g.posBottom-y)/(g.posBottom-g.top)*(DSD_LOG_MAX-DSD_LOG_MIN);
+  return Math.pow(10, Math.max(DSD_LOG_MIN, Math.min(DSD_LOG_MAX, l)));
+}
+function dsdFmtN(n){
+  if(!(n>0)) return '0';
+  if(n >= 1e4 || n < 1e-2) return n.toExponential(2);
+  if(n >= 100) return n.toFixed(0);
+  if(n >= 1) return n.toFixed(2);
+  return n.toFixed(3);
+}
+function updateDsdPointInfo(){
+  const info=$('dsdPointInfo'); if(!info) return;
+  if(dsdSel >= 0 && dsdPoints[dsdSel]){
+    const p=dsdPoints[dsdSel];
+    info.textContent=`选中点 ${dsdSel+1}/${dsdPoints.length} · D_eq=${p.d.toFixed(2)} mm · N(D)=${dsdFmtN(p.n)} m⁻³·mm⁻¹`;
+  } else {
+    info.textContent='拖动控制点；Y 轴为 log10 N(D)（m⁻³·mm⁻¹，1e−6…1e6），最底部为 0；选中后可滚轮/方向键微调。';
+  }
+}
+function drawDsdChart(){
+  const c=$('dsdChart'); if(!c) return;
+  const ctx=c.getContext('2d'), G=dsdChartGeom();
+  const {w,h,k,left,right,top,zeroY,posBottom}=G;
+  ctx.clearRect(0,0,w,h);
+  ctx.fillStyle='#081119'; ctx.fillRect(0,0,w,h);
+  ctx.font=Math.round(10*k)+'px ui-monospace,monospace';
+  ctx.textBaseline='middle';
+  // y 网格：每个数量级一条淡线；标签每 3 个数量级
+  for(let e=DSD_LOG_MIN;e<=DSD_LOG_MAX;e++){
+    const y=dsdChartY(Math.pow(10,e),G);
+    ctx.strokeStyle=(e===0)?'rgba(95,211,196,.24)':'rgba(59,88,109,.30)';
+    ctx.lineWidth=Math.max(1,k*0.55);
+    ctx.beginPath(); ctx.moveTo(left,y); ctx.lineTo(right,y); ctx.stroke();
+    if(e % 3 === 0){
+      ctx.fillStyle='#7890a4'; ctx.textAlign='right';
+      ctx.fillText(e===0?'1':('1e'+(e>0?'':'')+e), left-4*k, y);
+    }
+  }
+  ctx.strokeStyle='rgba(255,179,92,.6)'; ctx.lineWidth=Math.max(1,k*0.7);
+  ctx.beginPath(); ctx.moveTo(left,zeroY); ctx.lineTo(right,zeroY); ctx.stroke();
+  ctx.fillStyle='#ffb35c'; ctx.textAlign='right'; ctx.fillText('0', left-4*k, zeroY);
+  // x 轴
+  for(let d=1;d<=6;d++){
+    const x=dsdChartX(d,G);
+    ctx.strokeStyle='rgba(59,88,109,.30)'; ctx.lineWidth=Math.max(1,k*0.55);
+    ctx.beginPath(); ctx.moveTo(x,top); ctx.lineTo(x,zeroY); ctx.stroke();
+    ctx.fillStyle='#7890a4'; ctx.textAlign='center';
+    ctx.fillText(String(d), x, h-9*k);
+  }
+  // 折线：在 log 坐标里按线性 N(D) 插值画出每段的真实形状
+  const pts=dsdPoints;
+  ctx.strokeStyle='#5fd3c4'; ctx.lineWidth=Math.max(1.5,k*1.05);
+  ctx.beginPath();
+  let started=false;
+  for(let i=0;i<pts.length-1;i++){
+    const a=pts[i], b=pts[i+1];
+    const SUB=12;
+    for(let st=0;st<=(i===pts.length-2?SUB:SUB-1);st++){
+      const f=st/SUB, d=a.d+(b.d-a.d)*f, n=a.n+(b.n-a.n)*f;
+      const x=dsdChartX(d,G), y=dsdChartY(n,G);
+      if(!started){ ctx.moveTo(x,y); started=true; } else ctx.lineTo(x,y);
+    }
+  }
+  if(started) ctx.stroke();
+  // 控制点
+  pts.forEach((p,i)=>{
+    const x=dsdChartX(p.d,G), y=dsdChartY(p.n,G);
+    const selected=i===dsdSel, dragging=i===dsdDrag;
+    const rad=(selected?5.2:4.0)*k;
+    ctx.beginPath(); ctx.arc(x,y,rad,0,TAU);
+    ctx.fillStyle=dragging?'#ffb35c':selected?'#284649':'#0c141d'; ctx.fill();
+    ctx.strokeStyle=dragging?'#ffb35c':selected?'#ffd08a':'#8de9dd';
+    ctx.lineWidth=Math.max(2,(selected||dragging?1.6:1.2)*k); ctx.stroke();
+  });
+  updateDsdPointInfo();
+}
+function dsdCanvasPoint(e){
+  const c=$('dsdChart'), r=c.getBoundingClientRect();
+  return {x:(e.clientX-r.left)*c.width/Math.max(r.width,1), y:(e.clientY-r.top)*c.height/Math.max(r.height,1)};
+}
+function dsdPickPoint(e){
+  const p=dsdCanvasPoint(e), G=dsdChartGeom();
+  let best=-1, bd=1e9;
+  dsdPoints.forEach((q,i)=>{
+    const dx=dsdChartX(q.d,G)-p.x, dy=dsdChartY(q.n,G)-p.y, dd=dx*dx+dy*dy;
+    if(dd<bd){ bd=dd; best=i; }
+  });
+  return bd <= (14*G.k)*(14*G.k) ? best : -1;
+}
+function addDsdPoint(){
+  const pts=dsdPoints;
+  if(pts.length >= 64) return;
+  let seg=-1;
+  if(dsdSel >= 0 && dsdSel < pts.length-1 && pts[dsdSel+1].d-pts[dsdSel].d >= 0.01) seg=dsdSel;
+  else if(dsdSel === pts.length-1 && pts[dsdSel].d-pts[dsdSel-1].d >= 0.01) seg=dsdSel-1;
+  else {
+    let bestGap=-1;
+    for(let i=0;i<pts.length-1;i++){
+      const gap=pts[i+1].d-pts[i].d;
+      if(gap>bestGap){ bestGap=gap; seg=i; }
+    }
+    if(bestGap < 0.01) return;
+  }
+  if(seg<0 || seg>=pts.length-1) return;
+  const a=pts[seg], b=pts[seg+1];
+  pts.splice(seg+1,0,{d:Math.round((a.d+b.d)*500)/1000, n:(a.n+b.n)/2});
+  dsdSel=seg+1; dsdDrag=-1; drawDsdChart();
+}
+function deleteDsdPoint(){
+  if(dsdSel<0 || dsdPoints.length<=2) return;
+  dsdPoints.splice(dsdSel,1);
+  dsdSel=Math.min(dsdSel,dsdPoints.length-1); dsdDrag=-1; drawDsdChart();
+}
+function resetDsdPoints(){
+  dsdPoints=DSD_DEFAULT_POINTS.map(p=>({...p}));
+  dsdSel=-1; dsdDrag=-1; drawDsdChart();
+}
+function dsdNudge(key){
+  if(dsdSel<0 || !dsdPoints[dsdSel]) return false;
+  const p=dsdPoints[dsdSel];
+  if(key==='ArrowUp' || key==='ArrowDown'){
+    const l=Math.log10(Math.max(p.n>0?p.n:1e-6,1e-6));
+    const nl=Math.max(DSD_LOG_MIN, Math.min(DSD_LOG_MAX, l+(key==='ArrowUp'?-0.05:0.05)));
+    p.n=Math.pow(10,nl); return true;
+  }
+  if(key==='ArrowLeft' || key==='ArrowRight'){
+    const lo=dsdSel>0?dsdPoints[dsdSel-1].d+0.002:DSD_X_MIN;
+    const hi=dsdSel<dsdPoints.length-1?dsdPoints[dsdSel+1].d-0.002:DSD_X_MAX;
+    p.d=Math.max(lo,Math.min(hi,Math.round((p.d+(key==='ArrowRight'?0.01:-0.01))*1000)/1000));
+    return true;
+  }
+  return false;
 }
 // Simpson 积分：返回一个 D 档的数量浓度 ∫N(D)dD 和按数量加权的平均 D。
 function integrateDsdBin(fn, lo, hi){
@@ -2306,7 +2446,7 @@ function makeDsdPopulation(){
       if(!Number.isFinite(mu) || !Number.isFinite(lam) || !(lam > 0)) throw new Error('Gamma：μ 必须为数值，Λ 必须 >0');
       fn = dsdGammaFunction(mu, lam); label = 'Gamma';
     } else {
-      fn = parseDsdTable($('dsdTable').value); label = '谱表';
+      fn = dsdPointsFunction(); label = '谱图';
     }
     let dmin = parseFloat($('dsdDmin').value), dmax = parseFloat($('dsdDmax').value);
     let nbin = Math.round(parseFloat($('dsdBins').value));
@@ -2769,8 +2909,44 @@ $('dsdMode').addEventListener('change', ()=>{
   const tableMode = $('dsdMode').value === 'table';
   $('dsdGammaBox').style.display = tableMode ? 'none' : '';
   $('dsdTableBox').style.display = tableMode ? '' : 'none';
+  if(tableMode) drawDsdChart();
 });
 $('btnMakeDsd').addEventListener('click', makeDsdPopulation);
+$('btnDsdAdd').addEventListener('click', addDsdPoint);
+$('btnDsdDel').addEventListener('click', deleteDsdPoint);
+$('btnDsdReset').addEventListener('click', resetDsdPoints);
+$('dsdChart').addEventListener('pointerdown', e=>{
+  const best=dsdPickPoint(e);
+  if(best<0){ if(dsdSel!==-1){ dsdSel=-1; dsdDrag=-1; drawDsdChart(); } return; }
+  dsdSel=best; dsdDrag=best;
+  try{ $('dsdChart').setPointerCapture(e.pointerId); }catch(_){}
+  $('dsdChart').focus(); drawDsdChart(); e.preventDefault();
+});
+$('dsdChart').addEventListener('pointermove', e=>{
+  if(dsdDrag<0) return;
+  const p=dsdCanvasPoint(e), G=dsdChartGeom(), pts=dsdPoints, i=dsdDrag;
+  const lo=i>0?pts[i-1].d+0.0001:DSD_X_MIN;
+  const hi=i<pts.length-1?pts[i+1].d-0.0001:DSD_X_MAX;
+  if(hi<lo) return;
+  pts[i].d=Math.round(Math.max(lo, Math.min(hi, dsdChartD(p.x,G)))*10000)/10000;
+  pts[i].n=dsdChartN(p.y,G);
+  drawDsdChart(); e.preventDefault();
+});
+function endDsdDrag(){ if(dsdDrag>=0){ dsdDrag=-1; drawDsdChart(); } }
+$('dsdChart').addEventListener('pointerup', endDsdDrag);
+$('dsdChart').addEventListener('pointercancel', endDsdDrag);
+$('dsdChart').addEventListener('wheel', e=>{
+  if(dsdSel<0) return;
+  e.preventDefault();
+  const p=dsdPoints[dsdSel];
+  const l=Math.log10(Math.max(p.n>0?p.n:1e-6,1e-6));
+  p.n=Math.pow(10, Math.max(DSD_LOG_MIN, Math.min(DSD_LOG_MAX, l+(e.deltaY<0?0.05:-0.05))));
+  drawDsdChart();
+}, {passive:false});
+$('dsdChart').addEventListener('keydown', e=>{
+  if(e.key==='Delete' || e.key==='Backspace'){ deleteDsdPoint(); e.preventDefault(); }
+  else if(dsdNudge(e.key)){ drawDsdChart(); e.preventDefault(); }
+});
 $('btnLoadPopPreset').addEventListener('click', ()=>loadPopulationPreset($('popPresetSel').value));
 $('btnExportPop').addEventListener('click', exportPopulationPreset);
 $('btnImportPop').addEventListener('click', ()=>$('popImportFile').click());
@@ -2790,6 +2966,7 @@ $('popImportFile').addEventListener('change', async e=>{
 document.addEventListener('keydown', e=>{
   if(shapeZoomed && (e.key === 'Escape' || e.key === 'Esc')){ e.preventDefault(); setShapeZoom(false); }
 });
+drawDsdChart();
 renderPopList();
 syncPopEditor();
 
