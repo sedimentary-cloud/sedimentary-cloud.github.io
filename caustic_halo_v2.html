@@ -1637,7 +1637,7 @@ function syncUI(){
   $('hud').textContent='冰晶焦散 v2 · '+MANIFOLDS[state.preset].label+' · 太阳高度 '+state.sunAlt.toFixed(1)+'°';
 }
 
-let pathListV2=[], renderListV2=[], mirrorWordV2=null; let symSummaryV2='';
+let pathListV2=[], renderListV2=[], mirrorWordsV2=[], mirrorWordV2=null; let symSummaryV2='';
 // Physical P/B/D retention for the v2 manifolds (Lumice analysis-list semantics).
 // lowitz is the full-circle torus: P/B off (roll pinned), D on; same table as the docs.
 function v2RetainedBooleans(preset){
@@ -1647,7 +1647,7 @@ function v2RetainedBooleans(preset){
   return {P:t[0]&&state.sym.P,B:t[1]&&allowB&&state.sym.B,D:t[2]&&state.sym.D};
 }
 function buildPathListV2(){
-  pathListV2=[]; renderListV2=[]; mirrorWordV2=null; symSummaryV2='';
+  pathListV2=[]; renderListV2=[]; mirrorWordsV2=[]; mirrorWordV2=null; symSummaryV2='';
   if(err||!parsed||!parsed.std||!crystal) return;
   const {P,B,D}=v2RetainedBooleans(state.preset);
   const perms=symPerms(crystal,P,B,D);
@@ -1686,21 +1686,37 @@ function buildPathListV2(){
   // image (render one representative); the improper orbit is ONE mirrored partner (render its
   // representative unless it equals the proper word). Operator-new words are extra sky classes.
   const typedKeyInv=parsed.std.join('-');
-  if(proper.has(typedKeyInv)) renderListV2.push(parsed.std.slice());   // choose the typed literal word as proper-class representative
+  const firstOutside=(lst,set)=>{ for(const w of lst){ if(!set.has(w.join('-'))) return w.slice(); } return null; };
+  if(proper.has(typedKeyInv)) renderListV2.push(parsed.std.slice());
   else if(properList.length) renderListV2.push(properList[0].slice());
-  if(improperList.length){
-    const k=improperList[0].join('-');
-    // if this improper word also belongs to the proper orbit, its image is already that sky class;
-    // otherwise its sky image is the mirror of the proper class and is reused (not re-traced).
-    if(!proper.has(k)) mirrorWordV2=improperList[0].slice();
+  {
+    const mw=firstOutside(improperList,proper);
+    mirrorWordsV2.push(mw); if(mw && !mirrorWordV2) mirrorWordV2=mw;
   }
-  for(const w of opNewWords){ const k=w.join('-'); if(!renderListV2.some(x=>x.join('-')===k)) renderListV2.push(w.slice()); }
+  // operator-new words are extra sky classes; dedupe THEM by their own proper orbit and
+  // give each class at most one mirrored improper partner (mirror reused, not re-traced).
+  const seenOrbitKeys=new Set([properList.map(w=>w.join('-')).sort().join('|')]);
+  for(const w of opNewWords){
+    if(renderListV2.some(x=>x.join('-')===w.join('-'))) continue;
+    const widx=w.map(s=>idxOfStd(crystal,s)); if(widx.some(i=>i<0)) continue;
+    const wp=new Map(),wi=new Map();
+    for(const perm of perms){
+      const img=widx.map(i=>stdOfIdx(crystal,perm[i])); const key=img.join('-');
+      const info=elementInfo(crystal,perm); const mp=info.proper?wp:wi;
+      if(!mp.has(key)) mp.set(key,img);
+    }
+    const wpList=[...wp.values()].sort(cmpStdPath),wiList=[...wi.values()].sort(cmpStdPath);
+    const okey=wpList.map(x=>x.join('-')).join('|'); if(seenOrbitKeys.has(okey)) continue; seenOrbitKeys.add(okey);
+    renderListV2.push(w.slice());
+    const wset=new Set(wpList.map(x=>x.join('-'))),mw=firstOutside(wiList,wset);
+    mirrorWordsV2.push(mw); if(mw && !mirrorWordV2) mirrorWordV2=mw;
+  }
   symSummaryV2='物理保留：P'+(P?'✓':'×')+' B'+(B?'✓':'×')+' D'+(D?'✓':'×')+
     ' → 元素 '+perms.length+' 个；同类(proper) '+properList.length+' 条 · 镜像伙伴(improper) '+improperList.length+' 条 · PBD 并集 '+
     [...union.values()].length+' 条'+
     '\n算符等价 L1-a/b：'+(opFlags?(op.valid?('共 '+opAll+' 个不同 word（'+opCovered+' 个已被 PBD 轨道覆盖）· 新增渲染 '+opNew+' 条'+(opOverflow?' · OVERFLOW':'') ):(opErr)):'关闭')+
-    '\n最终 pathList '+pathListV2.length+' 条 → 实际渲染 '+(renderListV2.length+(mirrorWordV2?1:0))+' 条（proper 1 条代表（取输入 word）+ 算符新增 '+Math.max(0,renderListV2.length-1)+' 条'+(mirrorWordV2?(' + improper 镜像复用 1 条（'+mirrorWordV2.join('-')+'，不重 trace）'):'')+'）';
-  window.__v2Sym={properList,improperList,pathList:pathListV2,renderList:renderListV2,mirrorWord:mirrorWordV2,perms:perms.length,opAll,opCovered,opNew,opOverflow};
+    '\n最终 pathList '+pathListV2.length+' 条 → 实际渲染 '+(renderListV2.length+mirrorWordsV2.filter(Boolean).length)+' 条（typed proper 类 1 条代表 + 算符新增 '+Math.max(0,renderListV2.length-1)+' 个 proper 类 + 镜像复用 '+mirrorWordsV2.filter(Boolean).length+' 条，不重 trace）';
+  window.__v2Sym={properList,improperList,pathList:pathListV2,renderList:renderListV2,mirrorWord:mirrorWordV2,mirrorWords:mirrorWordsV2,perms:perms.length,opAll,opCovered,opNew,opOverflow};
 }
 function mergeV2Results(list){
   const out={curves:[],boundaries:[],kinks:[],scanSamples:0,nodeCount:0,boundaryCount:0,budgetHit:false,ms:0};
@@ -1782,7 +1798,7 @@ function compute(){
   const man=MANIFOLDS[state.preset];
   const t0=performance.now();
   const list=renderListV2.length?renderListV2:[parsed.std];
-  const keepPint=pint; const rs=[]; let properRes=null;
+  const keepPint=pint; const rs=[]; let mirrorCount=0;
   for(let ti=0;ti<list.length;ti++){
     const stdList=list[ti];
     const pp=makePathIntrinsic(crystal,stdList,state.shape.n); if(!pp) continue;
@@ -1795,16 +1811,16 @@ function compute(){
       if(r.boundaries) for(const b of r.boundaries) b.pathStd=label;
       if(r.kinks) for(const k of r.kinks) k.pathStd=label;
       rs.push(r);
-      if(ti===0) properRes=r;
+      const mw=mirrorWordsV2[ti];
+      if(mw){ rs.push(mirrorResultV2(r,mw.join('-'))); mirrorCount++; }
     }
   }
-  if(mirrorWordV2 && properRes) rs.push(mirrorResultV2(properRes,mirrorWordV2.join('-')));
   pint=keepPint;
   results=mergeV2Results(rs);
   results.ms=performance.now()-t0;
   let evc={}; let segc={};
   for(const c of results.curves){ for(const s of c.segments) segc[s.kind]=(segc[s.kind]||0)+1; for(const e of c.events) evc[e.kind]=(evc[e.kind]||0)+1; }
-  const nRendered=list.length+(mirrorWordV2&&properRes?1:0);
+  const nRendered=list.length+mirrorCount;
   let s='完成 '+results.ms.toFixed(0)+' ms · '+man.label+' · paths '+nRendered+'\ncurves '+results.curves.length+' · '+Object.keys(segc).map(k=>k+' ×'+segc[k]).join(' · ');
   if(!Object.keys(segc).length) s+='（无）';
   if(Object.keys(evc).length) s+='\nevents: '+Object.keys(evc).map(k=>k+' ×'+evc[k]).join(' · ');

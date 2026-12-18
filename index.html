@@ -52,10 +52,10 @@
 // 新增一篇随笔：把 html 放进这个仓库，然后在下面加一条即可。
 const NOTES = [
   {
-    title: '冰晶焦散',
-    en: 'Caustics',
-    desc: '给定冰晶形状（六角棱柱/锥面）、光路（标准面号序列，可含内反射）、P/B/D 对称性与取向流形（片状/柱状/Parry/Lowitz/随机），在天球上求 fold 焦散线、cusp 点、TIR 边界与口径截断；P/B/D 对称按形状与取向流形做物理保留（proper 同类 / improper 镜像伙伴）并合并渲染等价光路；另做 L1-a/L1-b 算符等价（同一内部反射矩阵 M）展开，补 PBD 之外的路径；支持点光源（发散光）：以入射点为参数并给出 3D 焦散面（像散两叶），纯前端 2D/3D 画布。',
-    href: 'caustic_halo.html',
+    title: '冰晶焦散 · v2',
+    en: 'Caustics v2',
+    desc: '按 Lumice Analyze v2 的层次重写：PathIntrinsic (M, n_a, Mᵀn_b)、Jet/Jet2 精确 AD、PoseManifold（Plate/Parry 1D；Column/Lowitz 整圈 torus 2D）、J_reg 延拓与 52 次 cusp 二分；按 kind 呈现 kCaustic2D / kCollapsed2D / kPointImage / kDomainBoundary / kTirKink，并带 segments / events / coverage inspector。含 P/B/D 物理保留、proper 同类合并、improper 镜像复用、L1-a/L1-b 算符展开与开关。v2 为当前重构版：random/SO(3) 与点光源不做；2D 边界/TIR kink 仍是网格等值线，尚无 Hessian X 交叉与一般曲线 fiber。旧版 caustic_halo.html 留作对照。',
+    href: 'caustic_halo_v2.html',
     date: '2026-12',
     tags: ['optics', 'halo', 'caustics']
   },
