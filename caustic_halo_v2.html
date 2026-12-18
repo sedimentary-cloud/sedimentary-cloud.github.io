@@ -2185,7 +2185,6 @@ function draw(){
         strokeSky(b.pts,COL.boundary,1.25,b.cause==='exitTIR'?[6,4]:[2,4]);
       }
     }
-    if(results.corners && state.show.boundary){ for(const c of results.corners){ if(c.sky) dotSky(c.sky,'#ffffff',2.2); } }
     if(results.junctions && state.show.fold){ for(const j of results.junctions){ if(j.sky){ dotSky(j.sky,'#ffffff',3.2); dotSky(j.sky,'#ff8a65',1.5); } } }
     if(results.kinks){
       for(const b of results.kinks){ if(!state.show.kink) break; strokeSky(b.pts,COL.kink,1.2,[1,2]); }
