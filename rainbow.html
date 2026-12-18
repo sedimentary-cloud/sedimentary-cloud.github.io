@@ -40,6 +40,10 @@ button.primary{border-color:#347b74;background:#123a37;color:#bff6e9}
 #shapeZoomBar{display:none;position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:2002;max-width:96vw;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:7px 10px;background:#0c141d;border:1px solid #2a4357;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
 #shapeZoomBar .shapeZoomTitle{color:var(--dim);font-size:11px;margin-right:4px}
 #shapeZoomBar .shapeZoomGuide{color:#8fa8bd;font-size:10px;margin-left:4px;white-space:nowrap}
+.rainPresetBox{margin-top:9px;padding-top:7px;border-top:1px dashed #1d3141}
+.rainPresetTitle{color:#a9bccb;font-size:11px}
+.rainPresetBtns{gap:4px;margin-top:5px}
+.rainPresetBtns button{flex:1;padding:5px 2px;font-size:11px}
 #shapeZoomBar button{flex:none;padding:5px 9px;font-size:11px}
 body.shape-zoom #shapeZoomBackdrop{display:block}
 body.shape-zoom #shapeZoomBar{display:flex}
@@ -145,6 +149,17 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
       <div class="btns">
         <button type="button" id="btnZoomShape">放大编辑</button>
         <button type="button" id="btnResetShape">重置光滑馒头形</button>
+      </div>
+      <div class="rainPresetBox">
+        <div class="rainPresetTitle">雨滴预设 · 体积等效直径 D<sub>eq</sub>（mm）</div>
+        <div class="btns rainPresetBtns" id="rainPresetBtns">
+          <button type="button" data-rain="1.0" title="载入 1.0 mm 雨滴平衡形状">1.0</button>
+          <button type="button" data-rain="1.5" title="载入 1.5 mm 雨滴平衡形状">1.5</button>
+          <button type="button" data-rain="2.0" title="载入 2.0 mm 雨滴平衡形状">2.0</button>
+          <button type="button" data-rain="2.5" title="载入 2.5 mm 雨滴平衡形状">2.5</button>
+          <button type="button" data-rain="3.0" title="载入 3.0 mm 雨滴平衡形状">3.0</button>
+        </div>
+        <div class="hint" id="rainHint">Beard–Chuang 平衡形状（1 bar，收尾速度）；载入后可继续编辑。</div>
       </div>
     </div>
     <div class="hint" id="shapeHint">水滴轴固定竖直；不采样水滴取向。</div>
@@ -851,6 +866,20 @@ const DEFAULT_PROFILE = [
   {r:0.18, z: 0.97},
   {r:0.00, z: 0.97},
 ];
+// 雨滴终端速度平衡形状预设（1 bar 标准空气，Beard–Chuang 平衡雨滴模型）。
+// 采用余弦级数 r(θ)=a[1+Σ c_n cos(nθ)]（a 为等体积球半径，表值 a=0.5/1.0/1.5 mm
+// 对应 D_eq=1/2/3 mm；1.5/2.5 mm 的系数取相邻两行线性插值；系数表见 IOP Conf. Ser.
+// 2034 (2021) 012015 表1 / Beard & Chuang 1987）。a 是半径，不是直径。
+// 下方每个预设是 13 个满足凸性、落在单位圆盘内的 B 样条控制点，由该平衡形状
+// 约束拟合后整体轻度缩放得到（轴比不变，最大控制点半径=1）；r 为赤道方向半径、z 为对称轴。
+const RAIN_SHAPE_PRESETS = {
+  '1.0': [[0.000000,-0.962340], [0.102171,-0.962330], [0.306486,-0.931342], [0.585240,-0.795422], [0.809016,-0.580272], [0.952454,-0.304679], [0.999708,0.002248], [0.948353,0.308302], [0.804993,0.583504], [0.583755,0.801042], [0.306486,0.940225], [0.102167,0.972113], [0.000000,0.972123]],
+  '1.5': [[0.000000,-0.928288], [0.100651,-0.928278], [0.302099,-0.899110], [0.579396,-0.772048], [0.808202,-0.568831], [0.954368,-0.298631], [0.996065,0.004913], [0.942277,0.305740], [0.797086,0.575128], [0.576029,0.786188], [0.301937,0.921229], [0.100708,0.952788], [0.000000,0.952798]],
+  '2.0': [[0.000000,-0.894968], [0.099222,-0.894958], [0.297945,-0.867696], [0.574094,-0.749936], [0.807671,-0.558543], [0.956044,-0.293219], [0.992553,0.007039], [0.936548,0.302920], [0.789667,0.566778], [0.568756,0.771620], [0.297637,0.902649], [0.099332,0.933916], [0.000000,0.933925]],
+  '2.5': [[0.000000,-0.843606], [0.096932,-0.843447], [0.291450,-0.819879], [0.564697,-0.713874], [0.801938,-0.538675], [0.958574,-0.284839], [0.992116,0.010233], [0.930211,0.298053], [0.779374,0.551777], [0.559170,0.747339], [0.291024,0.868754], [0.097099,0.896992], [0.000000,0.897101]],
+  '3.0': [[0.000000,-0.793786], [0.094821,-0.793400], [0.285511,-0.774066], [0.556271,-0.680242], [0.797000,-0.521156], [0.960619,-0.277866], [0.991407,0.012456], [0.924362,0.292766], [0.769982,0.537005], [0.550387,0.723809], [0.284987,0.836051], [0.095031,0.861027], [0.000000,0.861326]],
+};
+const RAIN_HINT_DEFAULT = 'Beard–Chuang 平衡形状（1 bar，收尾速度）；载入后可继续编辑。';
 const MAX_ORDER = 20;
 const MAX_CLASSES = 16;
 const PROFILE_N = 257;
@@ -2027,7 +2056,27 @@ function setShapeZoom(on){
 function resetShapeProfile(){
   state.profilePts = DEFAULT_PROFILE.map(p=>({...p}));
   shapeSel = -1; shapeDrag = -1;
+  if($('rainHint')) $('rainHint').textContent = RAIN_HINT_DEFAULT;
   drawShapePreview(); scheduleRestart();
+}
+// 载入 Beard–Chuang 平衡雨滴控制点；仍作为普通自定义凸旋转体，可继续增删/拖动。
+function applyRainPreset(d){
+  if(state.shape !== 2) return;
+  const raw = RAIN_SHAPE_PRESETS[(+d).toFixed(1)];
+  if(!raw) return;
+  const pts = raw.map(([r,z])=>({
+    r: Math.min(r, Math.sqrt(Math.max(0, 1-z*z))),
+    z
+  }));
+  if(!profileControlConvex(pts)){
+    $('rainHint').textContent = '雨滴预设有误：控制点不满足凸性。';
+    return;
+  }
+  state.profilePts = pts;
+  shapeSel = -1; shapeDrag = -1;
+  drawShapePreview();
+  if($('rainHint')) $('rainHint').textContent = `已载入 D_eq=${(+d).toFixed(1)} mm · Beard–Chuang 平衡形状（1 bar）；可继续编辑。`;
+  scheduleRestart();
 }
 function addShapePoint(){
   if(state.shape !== 2) return;
@@ -2185,6 +2234,7 @@ function syncPopEditor(){
   const c = curPop();
   shapeSel = -1; shapeDrag = -1;
   if(shapeZoomed) setShapeZoom(false);
+  if($('rainHint')) $('rainHint').textContent = RAIN_HINT_DEFAULT;
   $('shape').value = String(c.type);
   $('aspect').value = String(+c.aspect || 0.9);
   $('vAspect').textContent = (+c.aspect || 0.9).toFixed(2);
@@ -2286,6 +2336,9 @@ $('btnZoomDel').addEventListener('click', deleteShapePoint);
 $('btnZoomShape').addEventListener('click', ()=>setShapeZoom(true));
 $('btnZoomClose').addEventListener('click', ()=>setShapeZoom(false));
 $('shapeZoomBackdrop').addEventListener('click', ()=>setShapeZoom(false));
+document.querySelectorAll('#rainPresetBtns button').forEach(btn=>{
+  btn.addEventListener('click', ()=>applyRainPreset(parseFloat(btn.dataset.rain)));
+});
 document.addEventListener('keydown', e=>{
   if(shapeZoomed && (e.key === 'Escape' || e.key === 'Esc')){ e.preventDefault(); setShapeZoom(false); }
 });
