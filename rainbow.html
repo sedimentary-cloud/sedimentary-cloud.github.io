@@ -894,6 +894,9 @@ function applySpectrum(w, restart=true, tempDisplay=null){
 
 let worker = null, workerURL = null;
 let acc = null, W = 512, H = 512, lastRays = 0, autoEV = 10, lastEvAt = 0, evInitialized = false;
+// 与 divergent_halo 相同的自动曝光锚定：全图均值（含零像素）∝ 光线数，
+// EV = log2(target·rays / (mean·ANCHOR))，因此换预算/继续累加不会改变曝光。
+const AUTOEV_TARGET = 0.85, AUTOEV_ANCHOR = 4.5;
 let lastFrameAt = 0, rateRays0 = 0, rateT0 = 0, rate = 0;
 const profileCacheMap = new Map();
 let popCacheKey = '', popCache = null;
@@ -1152,19 +1155,17 @@ function onFrame(m){
   const now = performance.now();
   if(state.autoExp && now - lastEvAt > 300){
     lastEvAt = now;
+    const step = Math.max(1, Math.floor(n/20000));
     let sum = 0, cnt = 0;
-    for(let i=0;i<n;i++){
+    for(let i=0;i<n;i+=step){
       const o=i*3, v=buf[o]+buf[o+1]+buf[o+2];
-      if(v > 1e-20){ sum += v; cnt++; }
+      sum += v; cnt++;
     }
-    if(cnt > 0 && m.rays > 20000){
-      const mean = (sum/Math.max(cnt,1))/Math.max(m.rays,1);
-      const ev = Math.max(-20, Math.min(60, Math.log2(0.175/Math.max(mean,1e-30))));
-      if(!evInitialized){ autoEV = ev; evInitialized = true; }
-      else {
-        const d = Math.max(-1, Math.min(1, ev - autoEV));
-        autoEV += d*0.4;
-      }
+    if(cnt > 0){
+      const mean = sum/cnt;
+      const anchor = Math.max(mean*AUTOEV_ANCHOR, 1e-30);
+      autoEV = Math.max(-8, Math.min(55, Math.log2(AUTOEV_TARGET*Math.max(m.rays,1)/anchor)));
+      evInitialized = true;
     }
   }
   const scale = Math.pow(2, autoEV + state.expBias) / Math.max(m.rays, 1);
@@ -1690,16 +1691,17 @@ function gpuAutoExpose(){
   const px = new Float32Array(gpuW*gpuH*4);
   gl.readPixels(0, 0, gpuW, gpuH, gl.RGBA, gl.FLOAT, px);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const n = gpuW*gpuH, step = Math.max(1, Math.floor(n/20000));
   let sum = 0, cnt = 0;
-  for(let i=0;i<gpuW*gpuH;i++){
+  for(let i=0;i<n;i+=step){
     const o=i*4, v=px[o]+px[o+1]+px[o+2];
-    if(v > 1e-20){ sum += v; cnt++; }
+    sum += v; cnt++;
   }
-  if(cnt > 0 && gpuSamples > 20000){
-    const mean = (sum/Math.max(cnt,1))/Math.max(gpuSamples,1);
-    const ev = Math.max(-20, Math.min(60, Math.log2(0.175/Math.max(mean,1e-30))));
-    if(!evInitialized){ autoEV = ev; evInitialized = true; }
-    else { const d = Math.max(-1, Math.min(1, ev - autoEV)); autoEV += d*0.4; }
+  if(cnt > 0){
+    const mean = sum/cnt;
+    const anchor = Math.max(mean*AUTOEV_ANCHOR, 1e-30);
+    autoEV = Math.max(-8, Math.min(55, Math.log2(AUTOEV_TARGET*Math.max(gpuSamples,1)/anchor)));
+    evInitialized = true;
   }
 }
 function renderGPUBatch(n){

@@ -14,7 +14,7 @@
 - `caustic_halo.html` — 冰晶焦散：给定形状（棱柱/锥面）、光路（标准面号序列）、对称性（P/B/D）与取向流形（片状/柱状/Parry/Lowitz/随机），在天球上求 fold 焦散线、cusp 点、TIR 边界与口径截断（取向→天空方向映射的临界集 / 定义域边界）；等值线串链后用牛顿法把顶点投回零集并以 Catmull-Rom 平滑；导数在邻点 TIR/失效时退化为单边差分，等值线在失效点截断并丢弃碎片，fold/cusp 的判据与数值按 Lumice Analyze v2 对齐：定义函数用 Snell 去奇异的 J_reg = entry_disc·exit_disc·J（零集不变、接近 grazing 时 |∇J_reg| 仍 O(1)），J/∇J 由二阶前向 AD（Jet2，到二阶导）精确计算；fold 曲线从粗网格种子沿 J_reg=0 做 predictor–corrector 弧长延拓（O(1) 残差 |J_reg|/‖∇J_reg‖ 加 raw J 门限、自适应步长），不再依赖网格连通性；cusp 由 sky_speed = |dF·τ| 在相邻顶点间变号（e_sky 为主左奇异向量并按相邻顶点连续定向、对齐门限）判定，取代旧的像切向反转；整条静止（speed/σ1 很小）的 fold 链标为 point-image。P/B/D 对称性按 Lumice Analyze v2 的物理语义保留：形状对称（B 需上/下对称）× 取向流形（plate/column/random 的 roll 满周 → P；column/parry/random 的 B；D 由 roll mean 定镜面，本 app 取 σ0）。24 个 D6h 元素拆成 proper/improper：proper 合并同类（同一天空方向），improper 是镜像伙伴（如 plate 的左右幻日），symInfo 分别列出并一起渲染；点光源模式仍用标签对称。plate/column/random 对 P 不变，只算一个 P 陪集代表。另有发散光（点光源）模式：参数为入射点、固定取向（θ/φ/ψ 滑块 + 自动朝向）；并解 det[∂uX,∂vX,d]=0 得 3D 焦散面（像散两叶，可拖动旋转查看）。平行光下把退化像与普通 fold/cusp 分开显示：全局 rank-0（M=I 且入口/出口法线反向，如 column 1-2、3-6，lowitz 3-6）→ 太阳方向的 point image；一维取向族整段像是同一点（如 plate 1-4-5-2 的 120° 幻日）→ point image；二维取向族整体 σ2/σ1<1e-6（如 column 3-1-6）→ collapse 曲线（从主网格合法 U 的每个 base 取像；对与合法 base 相邻的空 base 再用 720 点细 fiber 扫描补边界，紫色虚线，不计入 fold）；整条临界链 sky_speed 恒零的二维 fold 链也归为 point image（如 column 3-5-1-7），不再画成 fold。legend 与 stats 里有 fold / cusp / point image / collapse 四项计数。 fold/cusp 搜索参数按 Lumice CausticContinuationParams / Family1DParams 对齐：2D 的 residual_tol 1e-12、grad_tol 1e-9、speed_tol 1e-9、initial_step 0.02、min_step 1e-6、max_step 0.04、max_turning_angle 0.15、max_newton_iters 12、max_steps_per_branch 8000、max_curves 64、dedup_tol 0.04、closure_tol 0.05、rank_tol 1e-7；cusp 位置用 bisection_iters 52 次二分。1D 的 scan_samples 对齐 360。保留的偏差：seed_grid_n 仍用 180 主网格（Lumice 36；本 app 的简化种子在 36 下会漏支，如 pyramid column 3-26 丢 cusp 支）；1D 尚未实现 Lumice 的自适应 TraceFamily1D（只对齐了扫描数）；raw J<1e-8 是额外的安全门；cusp 二分沿参数弦进行，未做精确的折痕再投影。另做 Lumice 的算符等价：以 (入口, 出口, 长度, M=∏H) 为证书，做 L1-a（相邻可交换反射重排；H 垂直/平行时交换）与 L1-b（平行等价反射面替换，如 1↔2、3↔6、4↔7、5↔8），从输入光路枚举、上限 64 条并标 overflow；它与 P/B/D 正交，只把当前物理渲染集之外的展开词并入渲染，symInfo 标注标签轨道覆盖数与新词
 - `.nojekyll` — 关闭 Jekyll，避免下划线开头的文件被忽略
 
-`rainbow.html` 的光源光谱编辑保留 9 段（400–700 nm），渲染时线性插值到 128 段水色散采样，避免 9 个离散色环。默认预设：太阳高度 25°、太阳圆面直径 0.53°；相机视轴高度 -25°、方位 180°（相对太阳方位 0° 的反日方向）、FOV 135°、等距鱼眼；水滴种群为球形权重 2、椭球半轴比 1.02 权重 1、椭球半轴比 0.98 权重 1；内反射显示 0–6 阶；光线预算 300M；自动曝光目标相对早期版本降低 1 档（默认曝光偏移仍为 0）。分辨率在 1024–2048 之间提供 1024、1280、1536、1792、2048 档位。
+`rainbow.html` 的光源光谱编辑保留 9 段（400–700 nm），渲染时线性插值到 128 段水色散采样，避免 9 个离散色环。默认预设：太阳高度 25°、太阳圆面直径 0.53°；相机视轴高度 -25°、方位 180°（相对太阳方位 0° 的反日方向）、FOV 135°、等距鱼眼；水滴种群为球形权重 2、椭球半轴比 1.02 权重 1、椭球半轴比 0.98 权重 1；内反射显示 0–6 阶；光线预算 300M；自动曝光与 `divergent_halo.html` 一致（全图 RGB 均值 × 锚定系数 4.5，EV 不随预算或累积光线数漂移；默认曝光偏移 0）。分辨率在 1024–2048 之间提供 1024、1280、1536、1792、2048 档位。
 
 ## 新增一篇随笔
 
@@ -78,6 +78,7 @@ node tools/rb-spectrum.mjs     # 光源光谱编辑（色温/取色器/9 波段�
 node tools/rb-orders.mjs       # 数字内反射阶次输入、0–20 校验与高阶 GPU 渲染
 node tools/rb-pop-ui.mjs       # 水滴种群列表、权重归一、逐光线分类采样与多类渲染
 node tools/rb-budget.mjs       # 300M 预算自动停止、开始清屏、开始/暂停单按钮、2048 分辨率
+node tools/rb-autoev.mjs       # 自动曝光锚定：不同预算/连续采样下 EV 保持稳定
 node tools/rb-mode-switch.mjs  # 运行中 GPU ↔ CPU 切换
 node baseline/run.mjs --check   # 既有冰晶页面回归基线
 node baseline/rainbow.mjs --check # 新增彩虹物理基线（需 8765 服务与 CDP Chrome）
