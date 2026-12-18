@@ -1637,7 +1637,7 @@ function syncUI(){
   $('hud').textContent='冰晶焦散 v2 · '+MANIFOLDS[state.preset].label+' · 太阳高度 '+state.sunAlt.toFixed(1)+'°';
 }
 
-let pathListV2=[], renderListV2=[]; let symSummaryV2='';
+let pathListV2=[], renderListV2=[], mirrorWordV2=null; let symSummaryV2='';
 // Physical P/B/D retention for the v2 manifolds (Lumice analysis-list semantics).
 // lowitz is the full-circle torus: P/B off (roll pinned), D on; same table as the docs.
 function v2RetainedBooleans(preset){
@@ -1647,7 +1647,7 @@ function v2RetainedBooleans(preset){
   return {P:t[0]&&state.sym.P,B:t[1]&&allowB&&state.sym.B,D:t[2]&&state.sym.D};
 }
 function buildPathListV2(){
-  pathListV2=[]; renderListV2=[]; symSummaryV2='';
+  pathListV2=[]; renderListV2=[]; mirrorWordV2=null; symSummaryV2='';
   if(err||!parsed||!parsed.std||!crystal) return;
   const {P,B,D}=v2RetainedBooleans(state.preset);
   const perms=symPerms(crystal,P,B,D);
@@ -1690,16 +1690,17 @@ function buildPathListV2(){
   else if(properList.length) renderListV2.push(properList[0].slice());
   if(improperList.length){
     const k=improperList[0].join('-');
-    // if this improper word also belongs to the proper orbit, its image is the same sky class
-    if(!proper.has(k) && !renderListV2.some(w=>w.join('-')===k)) renderListV2.push(improperList[0].slice());
+    // if this improper word also belongs to the proper orbit, its image is already that sky class;
+    // otherwise its sky image is the mirror of the proper class and is reused (not re-traced).
+    if(!proper.has(k)) mirrorWordV2=improperList[0].slice();
   }
   for(const w of opNewWords){ const k=w.join('-'); if(!renderListV2.some(x=>x.join('-')===k)) renderListV2.push(w.slice()); }
   symSummaryV2='物理保留：P'+(P?'✓':'×')+' B'+(B?'✓':'×')+' D'+(D?'✓':'×')+
     ' → 元素 '+perms.length+' 个；同类(proper) '+properList.length+' 条 · 镜像伙伴(improper) '+improperList.length+' 条 · PBD 并集 '+
     [...union.values()].length+' 条'+
     '\n算符等价 L1-a/b：'+(opFlags?(op.valid?('共 '+opAll+' 个不同 word（'+opCovered+' 个已被 PBD 轨道覆盖）· 新增渲染 '+opNew+' 条'+(opOverflow?' · OVERFLOW':'') ):(opErr)):'关闭')+
-    '\n最终 pathList '+pathListV2.length+' 条 → 实际渲染 '+renderListV2.length+' 条（proper 同类合并为 1 条代表，取输入 word；不同 sky 类的 improper 加 1 条）';
-  window.__v2Sym={properList,improperList,pathList:pathListV2,renderList:renderListV2,perms:perms.length,opAll,opCovered,opNew,opOverflow};
+    '\n最终 pathList '+pathListV2.length+' 条 → 实际渲染 '+(renderListV2.length+(mirrorWordV2?1:0))+' 条（proper 1 条代表（取输入 word）+ 算符新增 '+Math.max(0,renderListV2.length-1)+' 条'+(mirrorWordV2?(' + improper 镜像复用 1 条（'+mirrorWordV2.join('-')+'，不重 trace）'):'')+'）';
+  window.__v2Sym={properList,improperList,pathList:pathListV2,renderList:renderListV2,mirrorWord:mirrorWordV2,perms:perms.length,opAll,opCovered,opNew,opOverflow};
 }
 function mergeV2Results(list){
   const out={curves:[],boundaries:[],kinks:[],scanSamples:0,nodeCount:0,boundaryCount:0,budgetHit:false,ms:0};
@@ -1712,6 +1713,17 @@ function mergeV2Results(list){
   }
   return out;
 }
+function mirrorSkyV2(u){ return [u[0],-u[1],u[2]]; }   // reflect across the solar vertical plane (x-z)
+function mirrorResultV2(r,label){
+  const out={curves:[],boundaries:[],kinks:[],scanSamples:r.scanSamples,nodeCount:r.nodeCount,
+    boundaryCount:r.boundaryCount,budgetHit:r.budgetHit,ms:0,pathStd:label,mirrored:true};
+  out.curves=(r.curves||[]).map(c=>({...c,pathStd:label,mirrored:true,
+    segments:c.segments.map(s=>({...s,pts:s.pts.map(mirrorSkyV2),qs:s.qs?s.qs.slice():[]})),
+    events:(c.events||[]).map(e=>e.sky?({...e,sky:mirrorSkyV2(e.sky)}):{...e})}));
+  out.boundaries=(r.boundaries||[]).map(b=>({...b,pathStd:label,mirrored:true,pts:b.pts.map(mirrorSkyV2)}));
+  out.kinks=(r.kinks||[]).map(k=>({...k,pathStd:label,mirrored:true,pts:k.pts.map(mirrorSkyV2)}));
+  return out;
+}
 function rebuild(){
   crystal=buildCrystal(state.shape);
   parsed=parsePath(state.pathText,crystal);
@@ -1721,7 +1733,7 @@ function rebuild(){
     pint=makePathIntrinsic(crystal,parsed.std,state.shape.n);
     if(!pint) err='路径无法构成 PathIntrinsic';
   }
-  if(err){ pathListV2=[]; symSummaryV2=''; }
+  if(err){ pathListV2=[]; renderListV2=[]; mirrorWordV2=null; symSummaryV2=''; }
   else buildPathListV2();
   const p=$('pathInfo');
   if(err){ p.textContent='光路无效：'+err; p.style.color='#ff9c8c'; return; }
@@ -1770,8 +1782,9 @@ function compute(){
   const man=MANIFOLDS[state.preset];
   const t0=performance.now();
   const list=renderListV2.length?renderListV2:[parsed.std];
-  const keepPint=pint; const rs=[];
-  for(const stdList of list){
+  const keepPint=pint; const rs=[]; let properRes=null;
+  for(let ti=0;ti<list.length;ti++){
+    const stdList=list[ti];
     const pp=makePathIntrinsic(crystal,stdList,state.shape.n); if(!pp) continue;
     const label=stdList.join('-');
     let r=null;
@@ -1782,14 +1795,17 @@ function compute(){
       if(r.boundaries) for(const b of r.boundaries) b.pathStd=label;
       if(r.kinks) for(const k of r.kinks) k.pathStd=label;
       rs.push(r);
+      if(ti===0) properRes=r;
     }
   }
+  if(mirrorWordV2 && properRes) rs.push(mirrorResultV2(properRes,mirrorWordV2.join('-')));
   pint=keepPint;
   results=mergeV2Results(rs);
   results.ms=performance.now()-t0;
   let evc={}; let segc={};
   for(const c of results.curves){ for(const s of c.segments) segc[s.kind]=(segc[s.kind]||0)+1; for(const e of c.events) evc[e.kind]=(evc[e.kind]||0)+1; }
-  let s='完成 '+results.ms.toFixed(0)+' ms · '+man.label+' · paths '+list.length+'\ncurves '+results.curves.length+' · '+Object.keys(segc).map(k=>k+' ×'+segc[k]).join(' · ');
+  const nRendered=list.length+(mirrorWordV2&&properRes?1:0);
+  let s='完成 '+results.ms.toFixed(0)+' ms · '+man.label+' · paths '+nRendered+'\ncurves '+results.curves.length+' · '+Object.keys(segc).map(k=>k+' ×'+segc[k]).join(' · ');
   if(!Object.keys(segc).length) s+='（无）';
   if(Object.keys(evc).length) s+='\nevents: '+Object.keys(evc).map(k=>k+' ×'+evc[k]).join(' · ');
   s+='\nscan '+results.scanSamples+' · nodes '+results.nodeCount+' · boundary '+results.boundaryCount+(results.kinks?' · kink '+results.kinks.length:'')+(results.budgetHit?' · budgetHit YES':'');
