@@ -97,7 +97,7 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
       <button type="button" data-temp="6500">日光 6500K</button>
       <button type="button" data-temp="3200">暖光 3200K</button>
     </div>
-    <div class="hint" id="specHint">当前约 5800 K · 9 波段 400–700 nm；颜色由光谱决定。</div>
+    <div class="hint" id="specHint">当前约 5800 K · 9 段光源光谱 → 128 段色散采样；颜色由光谱决定。</div>
     <details class="subFold">
       <summary>9 波段光谱编辑</summary>
       <div id="specBands" class="specGrid"></div>
@@ -644,7 +644,10 @@ self.postMessage({type:'ready'});
 const DEG = Math.PI/180, TAU = 6.283185307179586;
 const $ = id => document.getElementById(id);
 const canvas = $('view'), ctx2d = canvas.getContext('2d');
-const NB = 9;
+const NSPEC = 9;   // 可编辑光源光谱段数（UI / 颜色唯一真值）
+const NB = 128;    // 水色散与颜色的渲染采样段数（源光谱 9 段在此线性插值）
+const SPEC_LAMBDA = [];
+for(let i=0;i<NSPEC;i++) SPEC_LAMBDA.push(400 + i*(300/(NSPEC-1)));
 
 // ---------- 光谱 / 水的色散 ----------
 const LAMBDA = [];
@@ -674,11 +677,24 @@ function blackbodyRel(lamNm, T){
 function spectrumWeights(temp){
   const w = [], T = Math.max(1000, +temp || 5800);
   let mx = 1e-30;
-  for(let i=0;i<NB;i++){
-    const B = blackbodyRel(LAMBDA[i], T);
+  for(let i=0;i<NSPEC;i++){
+    const B = blackbodyRel(SPEC_LAMBDA[i], T);
     w.push(B); if(B > mx) mx = B;
   }
   return w.map(v=>v/mx);
+}
+// 9 段源光谱 → 128 段渲染色散权重（分段线性插值，避免 9 个离散色环）。
+function renderBandWeights(wSrc){
+  const out = new Float32Array(NB);
+  const step = 300/(NSPEC-1);
+  for(let j=0;j<NB;j++){
+    const u = Math.max(0, Math.min(NSPEC-1, (LAMBDA[j]-400)/step));
+    const i = Math.min(NSPEC-2, Math.floor(u));
+    const f = u - i;
+    const w0 = +wSrc[i] || 0, w1 = +wSrc[i+1] || 0;
+    out[j] = w0*(1-f) + w1*f;
+  }
+  return out;
 }
 const bandR = new Float32Array(NB), bandG = new Float32Array(NB), bandB = new Float32Array(NB), bandN = new Float32Array(NB);
 const bandBaseR = new Float32Array(NB), bandBaseG = new Float32Array(NB), bandBaseB = new Float32Array(NB);
@@ -705,7 +721,7 @@ let bandSumY = 0;
     bandBaseG[i] = raw[i][1]*kSum;
     bandBaseB[i] = raw[i][2]*kSum;
   }
-  const w = spectrumWeights(5800);
+  const w = renderBandWeights(spectrumWeights(5800));
   let den = 0; for(let i=0;i<NB;i++) den += w[i]*bandY[i];
   const k = den > 0 ? bandSumY/den : 1;
   for(let i=0;i<NB;i++){
@@ -716,10 +732,31 @@ let bandSumY = 0;
     bandData[i*4] = bandR[i]; bandData[i*4+1] = bandG[i]; bandData[i*4+2] = bandB[i]; bandData[i*4+3] = bandN[i];
   }
 }
+// 9 段源光谱的颜色基底（取色器、色温填充与同色异谱投影使用）
+const srcBaseR = new Float32Array(NSPEC), srcBaseG = new Float32Array(NSPEC), srcBaseB = new Float32Array(NSPEC);
+{
+  const raw = [];
+  let sumY = 0;
+  for(let i=0;i<NSPEC;i++){
+    const [X,Yv,Z] = cieXYZ(SPEC_LAMBDA[i]);
+    sumY += Yv;
+    raw.push([
+       3.2406*X - 1.5372*Yv - 0.4986*Z,
+      -0.9689*X + 1.8758*Yv + 0.0415*Z,
+       0.0557*X - 0.2040*Yv + 1.0570*Z
+    ]);
+  }
+  const kSum = 1/sumY;
+  for(let i=0;i<NSPEC;i++){
+    srcBaseR[i] = raw[i][0]*kSum;
+    srcBaseG[i] = raw[i][1]*kSum;
+    srcBaseB[i] = raw[i][2]*kSum;
+  }
+}
 // 线性光谱 → 线性 RGB；及颜色投影 / 近似色温（与参考灯光源相同的做法）
 function specLinearRGB(w){
   let r=0,g=0,b=0;
-  for(let i=0;i<NB;i++){ r+=w[i]*bandBaseR[i]; g+=w[i]*bandBaseG[i]; b+=w[i]*bandBaseB[i]; }
+  for(let i=0;i<NSPEC;i++){ r+=w[i]*srcBaseR[i]; g+=w[i]*srcBaseG[i]; b+=w[i]*srcBaseB[i]; }
   return [r,g,b];
 }
 function specRGB(w){
@@ -746,20 +783,20 @@ function inv3(m){
 }
 function projectSPD(w0, target){
   const M=[[],[],[]];
-  for(let k=0;k<3;k++) for(let i=0;i<NB;i++) M[k][i] = k===0?bandBaseR[i]:(k===1?bandBaseG[i]:bandBaseB[i]);
+  for(let k=0;k<3;k++) for(let i=0;i<NSPEC;i++) M[k][i] = k===0?srcBaseR[i]:(k===1?srcBaseG[i]:srcBaseB[i]);
   const ref=specLinearRGB(w0);
   const sRef=Math.max(ref[0],ref[1],ref[2],1e-12);
   const sTar=Math.max(target[0],target[1],target[2],1e-12);
   const d=[target[0]*sRef/sTar-ref[0], target[1]*sRef/sTar-ref[1], target[2]*sRef/sTar-ref[2]];
   const G=[[0,0,0],[0,0,0],[0,0,0]];
-  for(let a=0;a<3;a++) for(let b=0;b<3;b++){ let v=0; for(let i=0;i<NB;i++) v+=M[a][i]*M[b][i]; G[a][b]=v; }
+  for(let a=0;a<3;a++) for(let b=0;b<3;b++){ let v=0; for(let i=0;i<NSPEC;i++) v+=M[a][i]*M[b][i]; G[a][b]=v; }
   const Gi=inv3(G); if(!Gi) return w0.slice();
   const y=[0,0,0];
   for(let a=0;a<3;a++) for(let b=0;b<3;b++) y[a]+=Gi[a][b]*d[b];
-  const out=new Array(NB);
-  for(let i=0;i<NB;i++){ let v=w0[i]; for(let a=0;a<3;a++) v+=M[a][i]*y[a]; out[i]=Math.max(0,v); }
+  const out=new Array(NSPEC);
+  for(let i=0;i<NSPEC;i++){ let v=w0[i]; for(let a=0;a<3;a++) v+=M[a][i]*y[a]; out[i]=Math.max(0,v); }
   const mx=Math.max.apply(null,out);
-  if(mx>0) for(let i=0;i<NB;i++) out[i]/=mx;
+  if(mx>0) for(let i=0;i<NSPEC;i++) out[i]/=mx;
   return out;
 }
 function approxTemp(w){
@@ -834,17 +871,20 @@ function popShares(){
   return { total, shares: total > 0 ? ws.map(w=>w/total) : ws.map(()=>1/Math.max(1, ws.length)) };
 }
 
-// 将 9 波段光谱权重写入 CPU/GPU 共享的颜色表；亮度按 CIE-Y 归一，色温/形状变化
-// 不会让画面整体忽明忽暗（曝光仍由自动曝光细调）。
+// 将 9 段光源光谱写入 CPU/GPU 共享的色散表：先插值到 128 段渲染波长，
+// 再按 CIE-Y 归一，色温/形状变化不会让画面整体忽明忽暗。
 function applySpectrum(w, restart=true, tempDisplay=null){
   const arr = Array.from(w, v=>Math.max(0, +v || 0));
+  while(arr.length < NSPEC) arr.push(0);
+  arr.length = NSPEC;
   state.spec = arr;
-  let den = 0; for(let i=0;i<NB;i++) den += arr[i]*bandY[i];
+  const wr = renderBandWeights(arr);
+  let den = 0; for(let i=0;i<NB;i++) den += wr[i]*bandY[i];
   const k = den > 0 ? bandSumY/den : 1;
   for(let i=0;i<NB;i++){
-    bandR[i] = bandBaseR[i]*arr[i]*k;
-    bandG[i] = bandBaseG[i]*arr[i]*k;
-    bandB[i] = bandBaseB[i]*arr[i]*k;
+    bandR[i] = bandBaseR[i]*wr[i]*k;
+    bandG[i] = bandBaseG[i]*wr[i]*k;
+    bandB[i] = bandBaseB[i]*wr[i]*k;
     bandData[i*4] = bandR[i]; bandData[i*4+1] = bandG[i]; bandData[i*4+2] = bandB[i]; bandData[i*4+3] = bandN[i];
   }
   if(typeof updateBandTexture === 'function') updateBandTexture();
@@ -2110,7 +2150,7 @@ function syncSpectrumUI(tempDisplay=null){
   if(!$('specColor')) return;
   const hex = specColorHex(state.spec);
   if($('specColor').value.toLowerCase() !== hex.toLowerCase()) $('specColor').value = hex;
-  for(let i=0;i<NB;i++){
+  for(let i=0;i<NSPEC;i++){
     if(!specBandInputs[i]) continue;
     const s = Math.max(0, Math.min(1, state.spec[i])).toFixed(2);
     if(specBandInputs[i].value !== s) specBandInputs[i].value = s;
@@ -2119,7 +2159,7 @@ function syncSpectrumUI(tempDisplay=null){
   T = Math.max(1800, Math.min(30000, Math.round(T/50)*50));
   $('specTemp').value = String(T);
   $('vSpecTemp').textContent = T.toFixed(0) + ' K';
-  $('specHint').textContent = `当前约 ${T.toFixed(0)} K · 9 波段 400–700 nm；颜色由光谱决定。`;
+  $('specHint').textContent = `当前约 ${T.toFixed(0)} K · 9 段光源光谱 → 128 段色散采样；颜色由光谱决定。`;
   if($('sumSpec')) $('sumSpec').textContent = T.toFixed(0) + ' K';
 }
 function buildSpectrumUI(){
@@ -2127,9 +2167,9 @@ function buildSpectrumUI(){
   if(!box) return;
   box.innerHTML = '';
   specBandInputs = [];
-  for(let i=0;i<NB;i++){
+  for(let i=0;i<NSPEC;i++){
     const cell = document.createElement('label'); cell.className = 'bandCell';
-    const lab = document.createElement('span'); lab.textContent = Math.round(LAMBDA[i]) + ' nm';
+    const lab = document.createElement('span'); lab.textContent = Math.round(SPEC_LAMBDA[i]) + ' nm';
     const inp = document.createElement('input');
     inp.type = 'range'; inp.min = '0'; inp.max = '1'; inp.step = '0.01';
     inp.value = String(+state.spec[i].toFixed(2));

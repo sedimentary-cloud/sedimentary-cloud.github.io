@@ -1,6 +1,7 @@
 // Rainbow physical-baseline runner.
 // Uses the page's CPU worker to trace a fixed number of rays (deterministic, no timing/exposure).
 // Records per-band primary-rainbow maximum angle and secondary-rainbow minimum angle.
+// Baseline uses the same dense render-time dispersion sampling as the page (currently 128 bands).
 // Usage: node baseline/rainbow.mjs --update | --check
 import { launchAttach, openPage, sleep } from '../tools/cdp.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -33,8 +34,8 @@ const ANALYTIC = `(function(){
     return Math.abs(Math.PI-D)*180/Math.PI;
   }
   const band=[], theory=[];
-  for(let b=0;b<9;b++){
-    const lam=400+b*300/8, n=waterN(lam);
+  for(let b=0;b<NB;b++){
+    const lam=400+b*300/(NB-1), n=waterN(lam);
     band.push(lam);
     theory.push({n, primary:analyticAngle(1,n), secondary:analyticAngle(2,n)});
   }
@@ -58,9 +59,9 @@ const got = await page.eval(`(async()=>{
   }
   function metrics(g){
     const sx=-Math.cos(__rb.state.alt*Math.PI/180), sy=0, sz=-Math.sin(__rb.state.alt*Math.PI/180);
-    const p=Array(9).fill(-Infinity), s=Array(9).fill(Infinity);
+    const p=Array(NB).fill(-Infinity), s=Array(NB).fill(Infinity);
     for(let rr=0; rr<N; rr++){
-      const band=hash32((rr ^ 0x85ebca6b)>>>0)%9;
+      const band=hash32((rr ^ 0x85ebca6b)>>>0)%NB;
       for(let j=1;j<=2;j++){
         const o=(rr*4+j)*4, w=g[o+3]; if(!(w>0)) continue;
         const tx=g[o], ty=g[o+1], tz=g[o+2];
@@ -80,7 +81,7 @@ const got = await page.eval(`(async()=>{
     const raw=await __rb.cpuTraceRaw(N);
     out[c.id]={...metrics(raw), analytic:c.analytic};
   }
-  return {N, an, cases:out};
+  return {N, bands:NB, an, cases:out};
 })()`);
 await cdp.send('Target.closeTarget', { targetId: page.targetId });
 cdp.close();
@@ -91,7 +92,7 @@ const metrics = {};
 for(const c of cases) metrics[c.id] = { primary: rounded(got.cases[c.id].primary), secondary: rounded(got.cases[c.id].secondary) };
 
 if(mode === 'update'){
-  const data = { page:'rainbow.html', seed:12345, N, cases:metrics, note:'CPU raw trace; per-band degree angles; see baseline/README.md' };
+  const data = { page:'rainbow.html', seed:12345, N, bands:got.bands, cases:metrics, note:'CPU raw trace; per-band degree angles; dense dispersion bands; see baseline/README.md' };
   await writeFile(JSON_PATH, JSON.stringify(data,null,2)+'\n');
   console.log('已记录 baseline/rainbow-baseline.json');
   process.exit(0);
@@ -116,7 +117,7 @@ for(const c of cases){
 const th = got.an.theory;
 for(const c of cases.filter(c=>c.analytic)){
   let dP=0, dS=0;
-  for(let b=0;b<9;b++){
+  for(let b=0;b<got.bands;b++){
     dP=Math.max(dP, Math.abs(got.cases[c.id].primary[b]-th[b].primary));
     dS=Math.max(dS, Math.abs(got.cases[c.id].secondary[b]-th[b].secondary));
   }
