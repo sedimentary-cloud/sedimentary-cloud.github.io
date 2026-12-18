@@ -70,6 +70,7 @@ button:hover{background:#192f40}
   <div id="legend">一维像 kFamily1D ── 浅蓝
 fold 焦散 kCaustic2D ── 金黄
 塌缩 kCollapsed2D ┈┈ 紫
+TIR kink kTirKink ┈ 橙
 尖点 kCusp ● 红
 点像 kPointImage ◆ 品红
 域边界 kDomainBoundary ○ 青
@@ -134,6 +135,7 @@ fold 焦散 kCaustic2D ── 金黄
           <label><input type="checkbox" id="showCusp" checked>cusp</label>
           <label><input type="checkbox" id="showPoint" checked>point image</label>
           <label><input type="checkbox" id="showBoundary" checked>域边界</label>
+          <label><input type="checkbox" id="showKink" checked>TIR kink</label>
           <label><input type="checkbox" id="showRings" checked>参考圈</label>
         </div>
       </div>
@@ -701,7 +703,7 @@ const MANIFOLDS={
 
 const SHAPE0={type:0,height:1.2,upper:0.3,lower:0.3,wedge:28,n:1.31};
 const state={shape:Object.assign({},SHAPE0),pathText:'3-5',preset:'plate',sunAlt:20,
-  show:{arc:true,fold:true,cusp:true,pointimage:true,boundary:true,rings:true}};
+  show:{arc:true,fold:true,cusp:true,pointimage:true,boundary:true,kink:true,rings:true}};
 let crystal=null,pint=null,parsed=null,err='',results=null;
 const view={W:0,H:0,dpr:1,cx:0,cy:0,R:0};
 
@@ -986,6 +988,30 @@ const LU2D={gridN:180,rankTol:1e-7,residualTol:1e-12,gradTol:1e-9,speedTol:1e-9,
   initialStep:0.02,minStep:1e-6,maxStep:0.04,maxTurningAngle:0.15,maxNewtonIters:12,
   maxStepsPerBranch:8000,maxCurves:64,dedupTol:0.04,closureTol:0.05,bisectionIters:52};
 COL.fold='#ffcf5c'; COL.collapse='#b388ff';
+COL.kink='#ffa94d';
+
+// value-only chain evaluation that also returns the incidence cosine at each
+// internal reflection face (needed for the internal-TIR kink curves d_k=0)
+function traceRayDiag(cr,path,n,k,R){
+  const kc=mtvec(R,k); const n0=cr.faces[path[0]].n;
+  const c0=-(kc[0]*n0[0]+kc[1]*n0[1]+kc[2]*n0[2]); if(!(c0>1e-6)) return {ok:false};
+  const eta=1/n, s2=eta*eta*(1-c0*c0); if(s2>=1) return {ok:false};
+  const ct0=Math.sqrt(1-s2);
+  let d=vnorm([eta*kc[0]+(eta*c0-ct0)*n0[0],eta*kc[1]+(eta*c0-ct0)*n0[1],eta*kc[2]+(eta*c0-ct0)*n0[2]]);
+  const segs=[kc,d], internals=[];
+  const L=path.length;
+  for(let j=1;j<L-1;j++){
+    const nj=cr.faces[path[j]].n, c=vdot(d,nj); internals.push(c);
+    if(!(c>1e-6)) return {ok:false,internals,segs};
+    d=vnorm([d[0]-2*c*nj[0],d[1]-2*c*nj[1],d[2]-2*c*nj[2]]); segs.push(d);
+  }
+  const nm=cr.faces[path[L-1]].n, ci=vdot(d,nm);
+  if(!(ci>1e-6)) return {ok:false,internals,segs};
+  const st2=n*n*(1-ci*ci), ct=Math.sqrt(Math.max(0,1-st2));
+  const dOutC=vnorm([n*d[0]+(ct-n*ci)*nm[0],n*d[1]+(ct-n*ci)*nm[1],n*d[2]+(ct-n*ci)*nm[2]]);
+  const dOut=mvec(R,dOutC);
+  return {ok:true,tir:st2>1,ci,segs,u:[-dOut[0],-dOut[1],-dOut[2]],internals};
+}
 
 // J_reg = entry_disc*exit_disc*J, exact grad from Jet2 (component-major 18-array)
 function evalFold2D(pint,man,a,b){
@@ -1037,12 +1063,14 @@ function traceCaustic2D(pint,man){
   if(pint.rankZero){
     return {curves:[{kind:'kCollapsed2D',segments:[{kind:'kPointImage',pts:[sunDirVec()],qs:[]}],events:[],
       closed:false,coverage:{nodes:1,scanSamples:0,budgetHit:false,bisectionIters:LU2D.bisectionIters}}],
-      scanSamples:0,nodeCount:1,boundaryCount:0,boundaries:[],budgetHit:false,preset:state.preset,pathStd:pint.std.slice()};
+      scanSamples:0,nodeCount:1,boundaryCount:0,boundaries:[],kinks:[],budgetHit:false,preset:state.preset,pathStd:pint.std.slice()};
   }
 
   const size=cntA*cntB;
   const F=new Float64Array(size).fill(NaN), U=new Float64Array(size*3).fill(NaN);
   const H=new Float64Array(size).fill(NaN), Ap=new Float64Array(size).fill(NaN);
+  const nInt=Math.max(0,pint.std.length-2);
+  const KF=[]; for(let jj=0;jj<nInt;jj++) KF.push(new Float64Array(size).fill(NaN));
   let rankValid=0,rankMaxRatio=0,rankMaxS1=0,rankFirstSky=null;
   for(let j=0;j<cntB;j++) for(let i=0;i<cntA;i++){
     const a=aAt(i),b=bAt(j),id=j*cntA+i;
@@ -1058,6 +1086,8 @@ function traceCaustic2D(pint,man){
     const J=u[0]*(u[4]*u[8]-u[5]*u[7])+u[1]*(u[5]*u[6]-u[3]*u[8])+u[2]*(u[3]*u[7]-u[4]*u[6]);
     F[id]=(tr.entryDisc*tr.exitDisc)*J;
     U[id*3]=u[0];U[id*3+1]=u[1];U[id*3+2]=u[2];
+    const diag=traceRayDiag(crystal,pint.idx,n,k,pd.R);
+    if(diag.ok){ for(let jj=0;jj<nInt;jj++){ const c=diag.internals[jj]; KF[jj][id]=1-n*n*(1-c*c); } }
     const A=vdot(ua,ua),B=vdot(ua,ub),C=vdot(ub,ub);
     const disc=Math.sqrt(Math.max(0,((A-C)/2)**2+B*B));
     const s1=Math.sqrt(Math.max(0,(A+C)/2+disc)),s2=Math.sqrt(Math.max(0,(A+C)/2-disc));
@@ -1086,14 +1116,32 @@ function traceCaustic2D(pint,man){
     return out.filter(b=>b.pts.length>=2);
   };
   const boundaries=[].concat(rankValid>0?boundaryCurves(H,0,'exitTIR'):[],rankValid>0?boundaryCurves(Ap,epsA,'aperture'):[]);
+  // internal-TIR kink curves: C_k = {d_k = 1 - n^2(1-cos^2 i_k) = 0} on the valid domain
+  const kinks=[];
+  if(rankValid>0){
+    for(let jj=0;jj<nInt;jj++){
+      const polys=chainSegs(contourSegs(KF[jj],cntA,cntB,perA,perB,aAt,bAt,0));
+      for(const poly of polys){
+        const sk=poly.pts.map(p=>skyAt2(p[0],p[1]));
+        if(poly.closed && sk.every(u=>u)) kinks.push({kind:'kTirKink',face:pint.std[jj+1],pts:sk,closed:true});
+        else{
+          let cur=null;
+          for(let i=0;i<sk.length;i++){
+            if(sk[i]){ if(!cur){cur=[];kinks.push({kind:'kTirKink',face:pint.std[jj+1],pts:cur,closed:false});} cur.push(sk[i]); }
+            else cur=null;
+          }
+        }
+      }
+    }
+  }
   if(rankValid===0){
     return {curves:[],scanSamples:N,nodeCount:0,boundaryCount:0,budgetHit:false,preset:state.preset,pathStd:pint.std.slice(),
-      boundaries:[], note:'no valid grid pose (domain empty at this sampling)'};
+      boundaries:[], kinks:[], note:'no valid grid pose (domain empty at this sampling)'};
   }
   if(rankMaxS1<=1e-7){
     return {curves:[{kind:'kCollapsed2D',segments:[{kind:'kPointImage',pts:[rankFirstSky],qs:[]}],events:[],
       closed:false,coverage:{nodes:1,scanSamples:N,budgetHit:false,bisectionIters:LU2D.bisectionIters}}],
-      scanSamples:N,nodeCount:1,boundaryCount:boundaries.length,boundaries,budgetHit:false,preset:state.preset,pathStd:pint.std.slice()};
+      scanSamples:N,nodeCount:1,boundaryCount:boundaries.length,boundaries,kinks,budgetHit:false,preset:state.preset,pathStd:pint.std.slice()};
   }
 
   // rank-one collapse: image built from the grid's valid U, per base; the v1 helper
@@ -1104,7 +1152,7 @@ function traceCaustic2D(pint,man){
     const runs=collapsedImageFromGrid(U,cntA,cntB,perA,perB,{a0:loA,a1:hiA,b0:loB,b1:hiB,sky:colSky});
     const curves=runs.map(r=>({kind:'kCollapsed2D',segments:[{kind:'kArc',pts:r.pts,qs:[]}],events:[],
       closed:!!r.closed,coverage:{nodes:r.pts.length,scanSamples:N,budgetHit:false,bisectionIters:LU2D.bisectionIters}}));
-    return {curves,scanSamples:N,nodeCount:curves.reduce((s,c)=>s+c.segments[0].pts.length,0),boundaryCount:boundaries.length,boundaries,
+    return {curves,scanSamples:N,nodeCount:curves.reduce((s,c)=>s+c.segments[0].pts.length,0),boundaryCount:boundaries.length,boundaries,kinks,
       budgetHit:false,preset:state.preset,pathStd:pint.std.slice(),note:runs.length?'':'rank-1 collapse: no axis-aligned base image'};
   }
 
@@ -1318,7 +1366,7 @@ function traceCaustic2D(pint,man){
     curves.push({kind:'kCaustic2D',segments:[{kind:'kArc',pts:skys,qs:[]}],events:evs,closed:ch.closed,coverage});
   }
   return {curves,scanSamples:N,nodeCount:curves.reduce((s,c)=>s+c.segments.reduce((t,g)=>t+g.pts.length,0),0),
-    boundaryCount:boundaries.length,boundaries,budgetHit,preset:state.preset,pathStd:pint.std.slice()};
+    boundaryCount:boundaries.length,boundaries,kinks,budgetHit,preset:state.preset,pathStd:pint.std.slice()};
 }
 
 // ---------------- UI helpers ----------------
@@ -1330,7 +1378,7 @@ function readUI(){
   state.preset=$('preset').value;
   state.sunAlt=parseFloat($('sunAlt').value);
   state.show={arc:$('showArc').checked,fold:$('showFold').checked,cusp:$('showCusp').checked,pointimage:$('showPoint').checked,
-    boundary:$('showBoundary').checked,rings:$('showRings').checked};
+    boundary:$('showBoundary').checked,kink:$('showKink').checked,rings:$('showRings').checked};
 }
 function syncUI(){
   $('vHeight').textContent=state.shape.height.toFixed(2);
@@ -1385,6 +1433,10 @@ function updateInspector(){
        '<div class="cvrow">'+Object.keys(bc).map(k=>k+' ×'+bc[k]).join(' · ')+'</div>'+
        '<div class="cvrow dim">由出口 Snell TIR 与口径 cutoff 的网格等值线得到；尚无边界 walker / 事件细化的严格闭合与角点状态</div></div>';
   }
+  if(results.kinks && results.kinks.length){
+    const faces={}; for(const k of results.kinks) faces[k.face]=(faces[k.face]||0)+1;
+    h+='<div class="cv"><div class="cvhead"><b>kTirKink</b> <span>'+results.kinks.length+' curve(s)</span></div>'+'<div class="cvrow">internal face(s): '+Object.keys(faces).map(f=>'face '+f+' ×'+faces[f]).join(' · ')+'</div>'+'<div class="cvrow dim">内部面 TIR 判别式 d_k=1−n²(1−cos² i_k)=0 的网格等值线；仍为未细化草稿</div></div>';
+  }
   el.innerHTML=h||'<div class="hint">没有曲线</div>';
 }
 
@@ -1404,7 +1456,7 @@ function compute(){
   let s='完成 '+results.ms.toFixed(0)+' ms · '+man.label+'\ncurves '+results.curves.length+' · '+Object.keys(segc).map(k=>k+' ×'+segc[k]).join(' · ');
   if(!Object.keys(segc).length) s+='（无）';
   if(Object.keys(evc).length) s+='\nevents: '+Object.keys(evc).map(k=>k+' ×'+evc[k]).join(' · ');
-  s+='\nscan '+results.scanSamples+' · nodes '+results.nodeCount+' · boundary '+results.boundaryCount+(results.budgetHit?' · budgetHit YES':'');
+  s+='\nscan '+results.scanSamples+' · nodes '+results.nodeCount+' · boundary '+results.boundaryCount+(results.kinks?' · kink '+results.kinks.length:'')+(results.budgetHit?' · budgetHit YES':'');
   setStat(s); updateInspector(); draw();
 }
 
@@ -1472,6 +1524,9 @@ function draw(){
         strokeSky(b.pts,COL.boundary,1.25,b.cause==='exitTIR'?[6,4]:[2,4]);
       }
     }
+    if(results.kinks){
+      for(const b of results.kinks){ if(!state.show.kink) break; strokeSky(b.pts,COL.kink,1.2,[1,2]); }
+    }
   }
   const sp=skyProj(sun);
   if(sp){
@@ -1488,7 +1543,7 @@ function bind(){
   $('shapeType').addEventListener('change',adj);
   $('preset').addEventListener('change',adj);
   $('pathText').addEventListener('input',adj);
-  for(const id of ['showArc','showFold','showCusp','showPoint','showBoundary','showRings']) $(id).addEventListener('change',()=>{ readUI(); draw(); });
+  for(const id of ['showArc','showFold','showCusp','showPoint','showBoundary','showKink','showRings']) $(id).addEventListener('change',()=>{ readUI(); draw(); });
   $('btnRecompute').addEventListener('click',adj);
   window.addEventListener('resize',()=>{ resizeCanvas(); draw(); });
 }
