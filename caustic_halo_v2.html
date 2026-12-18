@@ -165,14 +165,14 @@ TIR kink kTirKink ┈ 橙
         </select></div>
         <div class="row"><label>FOV</label><span class="val" id="vFov">180°</span></div>
         <input type="range" id="fov" min="10" max="220" step="1" value="180">
-        <div class="row"><label>相机方位</label><span class="val" id="vCamAz">270°</span></div>
-        <input type="range" id="camAz" min="0" max="360" step="1" value="270">
+        <div class="row"><label>相机方位</label><span class="val" id="vCamAz">0°</span></div>
+        <input type="range" id="camAz" min="0" max="360" step="1" value="0">
         <div class="row"><label>相机高度</label><span class="val" id="vCamAlt">90°</span></div>
         <input type="range" id="camAlt" min="-90" max="90" step="1" value="90">
         <div class="row"><label>相机横滚</label><span class="val" id="vCamRoll">0°</span></div>
         <input type="range" id="camRoll" min="-180" max="180" step="1" value="0">
         <button id="btnResetView" style="width:auto;margin:4px 0 2px;padding:3px 9px;font-size:11px">重置视角</button>
-        <div class="hint">等距鱼眼：r∝θ；等角鱼眼：r∝tan(θ/2)；平面：r∝tanθ（FOV 上限 179°）。FOV 是画面对角线全角，默认 180°（等距鱼眼＝原视图）。投影与相机只改显示，不改曲线/分类。相机高度 90° 俯视天顶（方位 270°、横滚 0° 即原视图），横滚绕视线。</div>
+        <div class="hint">等距鱼眼：r∝θ；等角鱼眼：r∝tan(θ/2)；平面：r∝tanθ（FOV 上限 179°）。FOV 是画面对角线全角，默认 180°（等距鱼眼＝原视图）。投影与相机只改显示，不改曲线/分类。默认：相机方位 0°、高度 90°（俯视天顶）、横滚 0°；横滚绕视线。</div>
       </div>
     </details>
 
@@ -943,7 +943,7 @@ const MANIFOLDS={
 const SHAPE0={type:0,height:1.2,upper:0.3,lower:0.3,wedge:28,n:1.31};
 const state={shape:Object.assign({},SHAPE0),pathText:'3-5',preset:'plate',sunAlt:20,
   show:{arc:true,fold:true,cusp:true,pointimage:true,boundary:true,kink:true,rings:true}};
-state.sym={P:true,B:true,D:true}; state.op={A:true,B:true}; state.check=false; state.proj='aeqd'; state.camAz=270; state.camAlt=90; state.camRoll=0; state.fov=180;
+state.sym={P:true,B:true,D:true}; state.op={A:true,B:true}; state.check=false; state.proj='aeqd'; state.camAz=0; state.camAlt=90; state.camRoll=0; state.fov=180;
 let crystal=null,pint=null,parsed=null,err='',results=null;
 const view={W:0,H:0,dpr:1,cx:0,cy:0,R:0};
 
@@ -2210,7 +2210,7 @@ function bind(){
   for(const id of ['symP','symB','symD','opA','opB','symCheck']) $(id).addEventListener('change',adj);
   $('projSel').addEventListener('change',()=>{ readUI(); syncUI(); draw(); });
   for(const id of ['camAz','camAlt','camRoll','fov']) $(id).addEventListener('input',()=>{ readUI(); syncUI(); draw(); });
-  $('btnResetView').addEventListener('click',()=>{ $('projSel').value='aeqd'; $('camAz').value='270'; $('camAlt').value='90'; $('camRoll').value='0'; $('fov').max='220'; $('fov').value='180'; readUI(); syncUI(); draw(); });
+  $('btnResetView').addEventListener('click',()=>{ $('projSel').value='aeqd'; $('camAz').value='0'; $('camAlt').value='90'; $('camRoll').value='0'; $('fov').max='220'; $('fov').value='180'; readUI(); syncUI(); draw(); });
   $('btnRecompute').addEventListener('click',adj);
   window.addEventListener('resize',()=>{ resizeCanvas(); draw(); });
 }
