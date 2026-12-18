@@ -161,6 +161,19 @@ TIR kink kTirKink ┈ 橙
     </details>
 
     <details class="sec" open>
+      <summary>严格性清单 <span class="sumv">what is / is not certified</span></summary>
+      <div class="secBody">
+        <div class="hint"><b>已实现并实测：</b>PathIntrinsic（M、n_a、Mᵀn_b、fold_dot、wedge、slab、identity、rank-0）；Jet/Jet2 精确 AD；PoseManifold（Plate/Parry 1D；Column / Lowitz 整圈 torus 2D）；J_reg 延拓（残差/grad/turning/step/Newton 预算）；cusp 52 次二分；kCaustic2D / kCollapsed2D / kPointImage / kFamily1D；轴对齐 rank-1 collapse + 720 点边界 fiber 延伸；boundary 与 TIR kink 每条 crossing 52 次二分；PBD 物理保留、proper 同类只渲染 1 个代表、improper 镜像复用、L1-a/L1-b 算符展开与开关。</div>
+        <div class="hint" style="color:#ffb86b"><b>明确未完成（不会假装严格）：</b><br>
+          • Hessian 认证的 X 交叉拓扑；<br>
+          • boundary walker / 角点 / 闭环状态（现在只是 52 次二分精化后的网格等值线）；<br>
+          • rank-1 的一般曲线 fiber（只做轴对齐 base + 边界 720 点细扫）；<br>
+          • proper 代表选择的数值覆盖差异——勾选「对称覆盖自检」可在页面看到是否一致，不一致不代表物理不同；<br>
+          • random/SO(3)、点光源 3D、波长/强度，按 v2 范围明确不做。</div>
+      </div>
+    </details>
+
+    <details class="sec" open>
       <summary>结果 <span class="sumv">kind / segments / events</span></summary>
       <div class="secBody">
         <div id="stat"></div>
