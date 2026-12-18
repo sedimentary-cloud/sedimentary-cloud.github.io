@@ -675,6 +675,68 @@ function collapsedImageFromGrid(U,cntA,cntB,perA,perB,aux){
 }
 
 
+function symPerms(cr,useP,useB,useD){
+  const n=cr.n; const gens=[];
+  if(useP){
+    const p=[]; for(let i=0;i<n;i++){
+      if(i<6) p[i]=(i+1)%6;
+      else if(cr.isPyr&&i<12) p[i]=6+((i-6+1)%6);
+      else if(cr.isPyr&&i<18) p[i]=12+((i-12+1)%6);
+      else p[i]=i;
+    } gens.push(p);
+  }
+  if(useB){
+    const p=[]; for(let i=0;i<n;i++){
+      if(i<6) p[i]=i;
+      else if(!cr.isPyr) p[i]=(i===6?7:6);
+      else if(i<12) p[i]=12+(i-6);
+      else if(i<18) p[i]=6+(i-12);
+      else p[i]=(i===18?19:18);
+    } gens.push(p);
+  }
+  if(useD){
+    const p=[]; for(let i=0;i<n;i++){
+      if(i<6) p[i]=(6-i)%6;
+      else if(cr.isPyr&&i<12) p[i]=6+((6-(i-6))%6);
+      else if(cr.isPyr&&i<18) p[i]=12+((6-(i-12))%6);
+      else p[i]=i;
+    } gens.push(p);
+  }
+  if(!gens.length) return [[...Array(n).keys()]];
+  const id=[...Array(n).keys()]; const seen=new Map(); const list=[id]; seen.set(id.join(','),1);
+  for(let qi=0;qi<list.length;qi++){
+    const cur=list[qi];
+    for(const g of gens){
+      const r=new Array(n); for(let i=0;i<n;i++) r[i]=g[cur[i]];
+      const k=r.join(',');
+      if(!seen.has(k)){ seen.set(k,1); list.push(r); }
+    }
+  }
+  return list;
+}
+function elementInfo(cr,perm){
+  if(perm.every((v,i)=>v===i)) return {type:'I',proper:true,k:0,a:0,swap:false};
+  const s0=perm[0];
+  let rot=true, ref=true;
+  for(let i=0;i<6;i++){
+    if(perm[i]!==((i+s0)%6)) rot=false;
+    if(perm[i]!==((s0-i+6)%6)) ref=false;
+  }
+  const top=cr.isPyr?18:6, bot=cr.isPyr?19:7;
+  const swap=perm[top]===bot;
+  if(rot&&!swap) return {type:'P',proper:true,k:s0,a:0,swap};
+  if(rot&&swap)  return {type:'S',proper:false,k:s0,a:0,swap};
+  if(ref&&!swap) return {type:'sigma',proper:false,k:0,a:s0,swap};
+  if(ref&&swap)  return {type:'H',proper:true,k:0,a:s0,swap};
+  return {type:'?',proper:true,k:0,a:0,swap};
+}
+// 取向流形的保留条件（plate/column/random 的 roll 满周 → P 全保留；parry/lowitz 的 roll 锁定）
+// Lumice 表：random P/B/D；plate P,D；column P,B,D；Parry B,D；Lowitz D
+function cmpStdPath(a,b){
+  for(let i=0;i<Math.max(a.length,b.length);i++){ const x=a[i]??0, y=b[i]??0; if(x!==y) return x-y; }
+  return 0;
+}
+// ---------------- 天球投影：以天顶为中心、方位等距（天顶距 ∝ 半径） ----------------
 // =====================================================================
 //  V2 kernel/app — Lumice Analyze v2 style, geometry only, P0/P1
 //  Reused low-level geometry, ray trace and Jet/Jet2 AD from v1 above.
@@ -1424,6 +1486,49 @@ function syncUI(){
   $('hud').textContent='冰晶焦散 v2 · '+MANIFOLDS[state.preset].label+' · 太阳高度 '+state.sunAlt.toFixed(1)+'°';
 }
 
+let pathListV2=[]; let symSummaryV2='';
+// Physical P/B/D retention for the v2 manifolds (Lumice analysis-list semantics).
+// lowitz is the full-circle torus: P/B off (roll pinned), D on; same table as the docs.
+function v2RetainedBooleans(preset){
+  const table={plate:[true,false,true],parry:[false,true,true],column:[true,true,true],lowitz:[false,false,true]};
+  const t=table[preset]||[false,false,false];
+  const allowB=state.shape.type!==1 || Math.abs(state.shape.upper-state.shape.lower)<1e-6;
+  return {P:t[0],B:t[1]&&allowB,D:t[2]};
+}
+function buildPathListV2(){
+  pathListV2=[]; symSummaryV2='';
+  if(err||!parsed||!parsed.std||!crystal) return;
+  const {P,B,D}=v2RetainedBooleans(state.preset);
+  const perms=symPerms(crystal,P,B,D);
+  const proper=new Map(),improper=new Map();
+  const idx=parsed.idx;
+  for(const perm of perms){
+    const img=idx.map(i=>stdOfIdx(crystal,perm[i]));
+    const key=img.join('-');
+    const info=elementInfo(crystal,perm);
+    const mp=info.proper?proper:improper;
+    if(!mp.has(key)) mp.set(key,img);
+  }
+  const properList=[...proper.values()].sort(cmpStdPath), improperList=[...improper.values()].sort(cmpStdPath);
+  const union=new Map();
+  for(const w of properList) union.set(w.join('-'),w);
+  for(const w of improperList) union.set(w.join('-'),w);
+  pathListV2=[...union.values()].sort(cmpStdPath);
+  symSummaryV2='物理保留：P'+(P?'✓':'×')+' B'+(B?'✓':'×')+' D'+(D?'✓':'×')+
+    ' → 元素 '+perms.length+' 个；同类(proper) '+properList.length+' 条 · 镜像伙伴(improper) '+improperList.length+' 条 · 并集 '+pathListV2.length+' 条';
+  window.__v2Sym={properList,improperList,pathList:pathListV2,perms:perms.length};
+}
+function mergeV2Results(list){
+  const out={curves:[],boundaries:[],kinks:[],scanSamples:0,nodeCount:0,boundaryCount:0,budgetHit:false,ms:0};
+  for(const r of list){
+    if(r.curves) out.curves.push(...r.curves);
+    if(r.boundaries) out.boundaries.push(...r.boundaries);
+    if(r.kinks) out.kinks.push(...r.kinks);
+    out.scanSamples+=r.scanSamples||0; out.nodeCount+=r.nodeCount||0; out.boundaryCount+=r.boundaryCount||0;
+    if(r.budgetHit) out.budgetHit=true;
+  }
+  return out;
+}
 function rebuild(){
   crystal=buildCrystal(state.shape);
   parsed=parsePath(state.pathText,crystal);
@@ -1433,6 +1538,8 @@ function rebuild(){
     pint=makePathIntrinsic(crystal,parsed.std,state.shape.n);
     if(!pint) err='路径无法构成 PathIntrinsic';
   }
+  if(err){ pathListV2=[]; symSummaryV2=''; }
+  else buildPathListV2();
   const p=$('pathInfo');
   if(err){ p.textContent='光路无效：'+err; p.style.color='#ff9c8c'; return; }
   p.style.color='';
@@ -1441,6 +1548,7 @@ function rebuild(){
     '\nM = ['+pint.M.map(x=>x.toFixed(4)).join(', ')+']'+
     '\nfold_dot = n_a·(Mᵀn_b) = '+pint.foldDot.toFixed(6)+' · wedge = '+deg(pint.wedgeAngle)+
     '\nslab = '+(pint.slab?'yes':'no')+' · identity = '+(pint.identity?'yes':'no')+' · rank-0 = '+(pint.rankZero?'yes':'no');
+  if(symSummaryV2) p.textContent+='\n'+symSummaryV2;
 }
 
 function updateInspector(){
@@ -1449,7 +1557,7 @@ function updateInspector(){
   let h='';
   for(let ci=0;ci<results.curves.length;ci++){
     const c=results.curves[ci];
-    h+='<div class="cv"><div class="cvhead"><b>#'+(ci+1)+' '+c.kind+'</b> <span>'+c.segments.length+' segment(s)</span></div>';
+    h+='<div class="cv"><div class="cvhead"><b>#'+(ci+1)+' '+c.kind+'</b> <span>'+(c.pathStd?('path '+c.pathStd+' · '):'')+c.segments.length+' segment(s)</span></div>';
     for(const s of c.segments){
       const n=s.pts.length; h+='<div class="cvrow"><span>'+s.kind+'</span> · '+n+' nodes · '+s.pts.length+' sky pts</div>';
     }
@@ -1478,13 +1586,27 @@ function compute(){
   if(err){ setStat('光路无效：'+err); updateInspector(); draw(); return; }
   const man=MANIFOLDS[state.preset];
   const t0=performance.now();
-  if(man.dim===1) results=traceFamily1D(pint,man);
-  else if(man.dim===2) results=traceCaustic2D(pint,man);
-  else { setStat('unsupported pose dimension '+man.dim); updateInspector(); draw(); return; }
+  const list=pathListV2.length?pathListV2:[parsed.std];
+  const keepPint=pint; const rs=[];
+  for(const stdList of list){
+    const pp=makePathIntrinsic(crystal,stdList,state.shape.n); if(!pp) continue;
+    const label=stdList.join('-');
+    let r=null;
+    if(man.dim===1) r=traceFamily1D(pp,man);
+    else if(man.dim===2) r=traceCaustic2D(pp,man);
+    if(r){
+      if(r.curves) for(const c of r.curves) c.pathStd=label;
+      if(r.boundaries) for(const b of r.boundaries) b.pathStd=label;
+      if(r.kinks) for(const k of r.kinks) k.pathStd=label;
+      rs.push(r);
+    }
+  }
+  pint=keepPint;
+  results=mergeV2Results(rs);
   results.ms=performance.now()-t0;
   let evc={}; let segc={};
   for(const c of results.curves){ for(const s of c.segments) segc[s.kind]=(segc[s.kind]||0)+1; for(const e of c.events) evc[e.kind]=(evc[e.kind]||0)+1; }
-  let s='完成 '+results.ms.toFixed(0)+' ms · '+man.label+'\ncurves '+results.curves.length+' · '+Object.keys(segc).map(k=>k+' ×'+segc[k]).join(' · ');
+  let s='完成 '+results.ms.toFixed(0)+' ms · '+man.label+' · paths '+list.length+'\ncurves '+results.curves.length+' · '+Object.keys(segc).map(k=>k+' ×'+segc[k]).join(' · ');
   if(!Object.keys(segc).length) s+='（无）';
   if(Object.keys(evc).length) s+='\nevents: '+Object.keys(evc).map(k=>k+' ×'+evc[k]).join(' · ');
   s+='\nscan '+results.scanSamples+' · nodes '+results.nodeCount+' · boundary '+results.boundaryCount+(results.kinks?' · kink '+results.kinks.length:'')+(results.budgetHit?' · budgetHit YES':'');
