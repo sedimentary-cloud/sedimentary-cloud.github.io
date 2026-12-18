@@ -80,7 +80,7 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
 
 ## 明确未完成 / 不能当作已完成严格性（页面也显示）
 
-- ~~proper 代表覆盖差异~~ **已修复（验收范围内）**：fallback seeds 20%/80% + 重叠阈值 0.9 后，column 3-5 两代表 5 curves / 2 cusp，pyramid 3-26 与 3-16 都是 5 arcs + 2 cusp；9 个验收 case 开 symCheck 全部一致。不宣称对所有可能路径都完备。
+- ~~proper 代表覆盖差异~~ **已修复（验收范围内）**：fallback seeds 20%/80% + 重叠阈值 0.9 后，column 3-5 两代表 5 curves / 2 cusp，pyramid 3-26 与 3-16 都是 5 arcs + 2 cusp；9 个验收 case 的 curve/kind/event/boundary/kink 计数自检一致。把 corners 纳入签名后：column 3-5 rep 4 corners vs alt 2 → 报不一致（junctions 2/2 一致）；corner 的覆盖仍依赖代表。不宣称对所有可能路径都完备。
 
 - ~~Hessian 认证的 X 交叉拓扑~~ **已实现（数值 Hessian 认证）**：见上 `kXJunction`。
 - **BoundaryWalker / 角点 / 闭环状态**：Walker 未实现。边界与 kink 是 52 次二分精化的网格等值线；
