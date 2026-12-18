@@ -127,6 +127,20 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
   只剩第三个种子 [5.899,0.564] 追出 7 点闭环。不是 F 场差异：v1/v2 的 18×18 J_reg 网格逐点一致（0 mismatch）。
 - 修复：project() 在 strict 循环失败后增加数值 fallback：若 |J_reg|<=1e-8 且
   |v|/|∇J_reg|<=5e-10，接受该数值投影点（仍记录 ok-relaxed）。
-- 结果：sun63 column3-5 → 3 条 kCaustic2D（1 条 108 节点长弧 + 2 条 7 节点闭环）、2 boundaries、0 kink；
+- 结果（缓存未移除前，见下节最终结果）：sun63 column3-5 → 3 条 kCaustic2D（1 条 108 节点长弧 + 2 条 7 节点闭环）、2 boundaries、0 kink；
   不再是单点。sun20 column3-5 仍 5 kCaustic2D。注意 3-5-1-7 在放宽后从 26 变 28 条 kPointImage（覆盖增加）。
 - 还加入了 `window.__v2KernelDebug.seedTries / mPolySamples`、project 的 `window.__projDebug` 便于诊断。
+
+## 2026-12-18：sun 82° column 3-5 环不完整 → foldAt 取整缓存根因，已移除
+
+- 复现：sun82 column3-5 为 3 条 7 节点闭环，每条 sky 展宽 ~0.01 rad（点状）；v1 同条件为 160 点 closed fold 环。
+- 诊断：v1/v2 的 18×18 J_reg 网格逐点一致（0 mismatch）；mPolys=1（197 点）；3 个种子投影后全都 trace 成 7 点小环。
+- 根因：`foldAt` 的 memo key 把 a,b 各自 `Math.round(*1e9)`。Newton/预测校正过程中 q 的变化小于 1e-9 时，
+  会拿到上一点的缓存 (v,grad)，于是切线/投影不自洽，被带进 7 步小环。
+- 修复：去掉 foldAt 的取整缓存，直接每次 `evalFold2D(pint,man,a,b)`。
+- 结果：sun82 column3-5 → **1 条 closed kCaustic2D，159 节点环**（v1 160 点环）；
+  sun63 column3-5 → 1 条 closed kCaustic2D，167 节点环（v1 168 点环）。此前 sun63 的 108 弧+2 环是缓存未移除前的中间结果。
+- 回归（all-on sun20）：column3-5 现在 3 kCaustic2D（2 kArc + 1 kPointImage）、1 cusp、3 bounds；
+  3-5-1-7 回到 26 kPointImage / 50 bounds / 46 kinks；3-1-6 / 1-2 / 3-6 / 1-3-2-4-1 /
+  plate 1-4-5-2 / lowitz 1-3 不变；pyramid 3-26 → 3 arcs + 2 cusp。无 console error。
+- 取整缓存同时解释了之前部分 v2 曲线/计数对不上的现象；移除后与 v1 的环长度基本一致。

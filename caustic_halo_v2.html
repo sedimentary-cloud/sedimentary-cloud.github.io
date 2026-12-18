@@ -1521,11 +1521,7 @@ function traceCaustic2D(pint,man){
   // ---------- generic rank-2 family: fold locus J_reg=0 ----------
   const gradTol2=LU2D.gradTol*LU2D.gradTol;
   const fcache=new Map();
-  const foldAt=(a,b)=>{
-    const ka=Math.round(a*1e9),kb=Math.round(b*1e9),key=ka+','+kb;
-    if(fcache.has(key)) return fcache.get(key);
-    const r=evalFold2D(pint,man,a,b); fcache.set(key,r); return r;
-  };
+  const foldAt=(a,b)=>evalFold2D(pint,man,a,b);
   const acceptable=(f,g2)=> f && g2>gradTol2 && Math.abs(f.v)/Math.sqrt(g2)<=LU2D.residualTol && Math.abs(f.J)<=1e-8;
 
   // seeds: one seed per marching-squares coarse chain (Lumice-style coarse pre-scan;
