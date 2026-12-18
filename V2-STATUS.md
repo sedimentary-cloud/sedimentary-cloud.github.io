@@ -1,0 +1,98 @@
+# 冰晶焦散 v2 — 当前状态（Lumice Analyze v2 风格重构）
+
+入口：[caustic_halo_v2.html](caustic_halo_v2.html)。`index.html` 的冰晶焦散卡片已指向这里；旧
+[caustic_halo.html](caustic_halo.html) 保留作对照。单文件、无依赖，页面自带「严格性清单」。
+
+## 对象链
+
+```
+PathIntrinsic (M, n_a, n~_b=Mᵀn_b, fold_dot, wedge_angle, slab, identity, rank-zero)
+        ↓
+Φ_P : u-sphere → sky
+        ↓ R(q)
+F_P : Q → S²_sky
+        ↓
+OpticalDomain（入口/出口条件、口径、内部 TIR 权重折线）
+        ↓
+CurveKernel（kFamily1D / kCaustic2D / kCollapsed2D / kPointImage）
+        ↓
+PBD physical gating + proper 类合并 + improper 镜像复用 + L1-a/L1-b 算符展开
+        ↓
+Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
+```
+
+## 已实现（实测）
+
+- **PathIntrinsic**：`M = H_{f_{k-2}}…H_{f_1}`，`n_a`，`n~_b=Mᵀn_b`，`fold_dot=n_a·n~_b`，
+  `wedge_angle=acos(−fold_dot)`，`slab`、`identity`、rank-0（`M=I` 且 `n_a ∥ −Mᵀn_b`），
+  按 shape+path+n 缓存；页面「光路」显示这些量。
+- **PoseManifold**：production Euler chart `Rz(az−π)Ry(−zen)Rz(roll)`，逐轴声明 free/fixed/periodic。
+  - plate：roll 1D；parry：az 1D；
+  - column：az、roll 2D；
+  - lowitz：整圈 torus，az∈[0,2π)、zen∈[−π,π) 都周期，roll pinned。
+- **精确 AD**：`Jet`（1D，`traceRayAD`）与 `Jet2`（2D，`traceRayAD2`）；
+  Euler 姿态的一、二阶导数用矩阵生成元解析给出；不靠有限差分。
+- **1D 家族**（kFamily1D）：360 扫描；AD sky speed；按天空转角自适应细分；隐藏非法口袋用
+  52 次二分找域边界；整段天空展宽 <1e-7 → `kPointImage` 段；cusp = speed 局部极小 →
+  golden-section → `stationary_tol=1e-5`；events / coverage。
+- **2D 一般 fold**（kCaustic2D）：180×180 预扫；marching-squares 粗链 → 每条粗链取种子；
+  `J_reg = entry_disc·exit_disc·J` 及精确梯度（Jet2）；
+  predictor–corrector：residual 1e-12、grad 底限 1e-9、raw |J|≤1e-8、turning≤0.15、
+  step 0.02→0.04、min 1e-6、maxNewton 12、max steps 8000、closure 0.05 + 切向对齐 0.7、
+  visited/dedup 0.04、链重叠过滤、max 64。
+- **cusp**：`e_sky·(dF·τ)`（e_sky = 主左奇异向量并连续定向，对齐 >0.5）在相邻移动节点变号 →
+  参数弦上 52 次二分；每链按天空角 0.02 rad 去重。
+- **point image**：整链天空展宽 <1e-7 → 整链 `kPointImage`；moving chain 内的局部静止 run
+  （speed≤speedTol·σ1 且 sky 展宽 <1e-7）切成 `kPointImage` 子段，其余为 `kArc`。
+- **rank / collapse**：
+  - 全局 rank-0 → `kCollapsed2D` + 太阳方向 kPointImage；
+  - 2D 网格整体 `σ2/σ1 < rank_tol 1e-7` → `kCollapsed2D`，逐 base 取像；
+    **轴对齐** base + 720 点细 fiber 边界延伸（`collapsedImageFromGrid`，v1 已验证 helper）；
+  - 其他 → kCaustic2D。
+- **域边界**：2D 网格的出口 Snell TIR `H=n²(1−ci²)−1=0`（cause exitTIR）与口径 cutoff
+  `A=epsA`（cause aperture）等值线；**每条 crossing 用精确 value field 做 52 次二分** 精化后
+  再串链。
+- **内部 TIR kink**：traceRayDiag 返回每个内部面入射余弦；`d_k=1−n²(1−cos² i_k)=0` 的
+  等值线（不删域，是权重折点，语义同 Lumice 的 Kinks），同样每条 crossing 52 次二分精化。
+  boundary/kink 每条带 `coverage={method:'grid-contour+52bisection', bisectionIters:52,
+  walker:false}`，inspector 显示 closed/open。
+- **对称性（kernel 之上）**：D6h 24 元素标签代数；P/B/D 物理保留表（plate P,D；parry B,D；
+  column P,B,D；lowitz D；B 还要上下对称）；UI 开关；
+  - **proper 类只渲染一个代表**（取输入 literal word），修复了早期对 12 个 proper word
+    各自重 trace 的重复；
+  - **improper 镜像伙伴复用**：天空按太阳竖直面反射 `(x,y,z)→(x,−y,z)`，克隆 curves /
+    segments / events / boundaries / kinks，标记 `mirrored:true`，不重 trace；
+  - **L1-a/L1-b 算符展开**（flags 3）开关与 overflow；operator-new word 也按自身 proper
+    轨道去重、各类单独镜像复用。
+- **验收**（默认 all-on、sun 20°）：column 3-5 → 5 kCaustic2D（4 kArc+1 kPointImage）、
+  2 kCusp、3 bounds；3-5-1-7 → 26 kPointImage、50 bounds、46 kinks（含算符/镜像类）；
+  3-1-6 → 1 kCollapsed2D；1-2 / 3-6 → kCollapsed2D 点像；1-3-2-4-1 → 16 kCollapsed2D
+  （8 proper + 8 mirror）、62 bounds；plate 1-4-5-2 → 4 kFamily1D 全 point image；
+  pyramid column 3-26 → 3 kArc + 1 kCusp；lowitz 1-3 → 2 kArc。无 console error。
+
+## 明确未完成 / 不能当作已完成严格性（页面也显示）
+
+- **Hessian 认证的 X 交叉拓扑**：未实现；不靠角度接枝。
+- **BoundaryWalker / 角点 / 闭环状态**：未实现。边界与 kink 是 52 次二分精化的网格等值线；
+  closed 只来自 chainSegs，`walker:false`。
+- **rank-1 一般曲线 fiber**：未做；只有轴对齐 base + 边界细 fiber。
+- **proper 代表覆盖差异**：同一 proper 轨道不同代表可能给出不同 counts
+  （column 3-5：3-5 → 5 curves，3-7 → 4；pyramid 3-26：3-26 → 3 arcs+1 cusp，
+  3-16 → 3 arcs+0 cusp）。页面「对称性与算符」的 **对称覆盖自检（symCheck，默认关）**
+  会额外 trace 一个 proper 等价词，把差异写到统计区并设 `window.__v2AltCheck`。
+  这是**数值覆盖依赖**，不是物理差异。canonical 代表、多种子、降低 dedupTol 都试过且失败，
+  已回滚并记在 README。
+- **scope 外**：random/SO(3) sky fiber、BandSum、点光源 3D、波长/强度/Fresnel/谱学 TIR。
+
+## 页面上的调试入口
+
+- `window.__v2Sym`：properList / improperList / pathList / renderList / mirrorWord / mirrorWords /
+  opAll / opCovered / opNew / opOverflow。
+- `window.__v2AltCheck`：勾 symCheck 后：`{word, match, rep, alt}`（kind/segment/event 计数）。
+- `results`：当前合并结果（curves / boundaries / kinks / counts / ms）。
+
+## 验证方式
+
+本地静态服务器 `node tools/serve.mjs 8765`，打开
+`http://127.0.0.1:8765/caustic_halo_v2.html`。探针脚本在 `tools/`（未入库）：`probe-v2accept.mjs`、
+`probe-v2altcheck.mjs` 等；验收日志在 `out/v2_acceptance.txt`（未入库）。
