@@ -31,6 +31,11 @@ button{flex:1;background:#12222e;color:var(--text);border:1px solid #2a4357;bord
 button:hover{background:#192f40}
 button:disabled{opacity:.4;cursor:default}
 button.primary{border-color:#347b74;background:#123a37;color:#bff6e9}
+#btnMakeDsd{font-weight:600;transition:background .15s,border-color .15s,box-shadow .15s,color .15s}
+#btnMakeDsd .dsdPendingTag{display:none;margin-left:6px;padding:1px 5px;border-radius:999px;background:rgba(255,255,255,.18);font-size:10px;font-weight:500;vertical-align:1px}
+#btnMakeDsd.dsdStale{background:#1d645c;border-color:#77f4df;color:#effffc;box-shadow:0 0 0 1px rgba(119,244,223,.28),0 0 16px rgba(95,211,196,.32)}
+#btnMakeDsd.dsdStale:hover{background:#287c72}
+#btnMakeDsd.dsdStale .dsdPendingTag{display:inline-block}
 #stat{font:11px ui-monospace,monospace;color:#9db3c4;margin-top:9px;min-height:30px}
 #actions{flex:none;padding:0 16px 14px;background:var(--panel);border-top:1px solid var(--line)}
 .hint{color:var(--dim);font-size:11px;margin-top:4px}
@@ -226,7 +231,7 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
         <label>Dmax (mm)<input type="number" id="dsdDmax" min="0.05" max="6" step="0.05" value="6.00"></label>
         <label>类数<input type="number" id="dsdBins" min="2" max="64" step="1" value="64"></label>
       </div>
-      <div class="btns"><button type="button" id="btnMakeDsd">生成雨滴种群（按截面积加权）</button></div>
+      <div class="btns"><button type="button" id="btnMakeDsd" class="dsdStale" title="雨滴谱参数已修改，当前种群还没有更新；点击生成">生成雨滴种群（按截面积加权）<span class="dsdPendingTag">待更新</span></button></div>
       <div class="hint" id="dsdHint">Gamma：N(D)∝D^μ e^(−ΛD)（整体浓度不影响归一后权重）。将 [Dmin,Dmax] 等宽分档，按每档数量浓度 n_i 乘投影截面积 A_i 赋权重；D≤0.5 mm 作球形，0.5–3.5 mm 为平衡形状，3.5–6 mm 用同轴比椭球近似，>6 mm 截断。将替换当前种群。</div>
       <div class="hint" id="dsdResult"></div>
     </div>
@@ -2296,6 +2301,13 @@ let dsdPoints = DSD_DEFAULT_POINTS.map(p=>({...p}));
 let dsdSel = -1, dsdDrag = -1;
 let dsdViewLo = DSD_LOG_MIN, dsdViewHi = DSD_LOG_MAX;
 let dsdZoomed = false;
+let dsdDirty = true; // 雨滴谱参数是否尚未应用到当前种群
+function setDsdDirty(on=true){
+  dsdDirty = !!on;
+  const b=$('btnMakeDsd'); if(!b) return;
+  b.classList.toggle('dsdStale', dsdDirty);
+  b.title = dsdDirty ? '雨滴谱参数已修改，当前种群还没有更新；点击生成' : '当前种群已按雨滴谱更新';
+}
 function dsdPointsFunction(){
   const pts = dsdPoints.slice().sort((a,b)=>a.d-b.d);
   return d=>{
@@ -2435,17 +2447,18 @@ function addDsdPoint(){
   if(seg<0 || seg>=pts.length-1) return;
   const a=pts[seg], b=pts[seg+1];
   pts.splice(seg+1,0,{d:Math.round((a.d+b.d)*500)/1000, n:(a.n+b.n)/2});
-  dsdSel=seg+1; dsdDrag=-1; drawDsdChart();
+  dsdSel=seg+1; dsdDrag=-1; setDsdDirty(true); drawDsdChart();
 }
 function deleteDsdPoint(){
   if(dsdSel<0 || dsdPoints.length<=2) return;
   dsdPoints.splice(dsdSel,1);
-  dsdSel=Math.min(dsdSel,dsdPoints.length-1); dsdDrag=-1; drawDsdChart();
+  dsdSel=Math.min(dsdSel,dsdPoints.length-1); dsdDrag=-1; setDsdDirty(true); drawDsdChart();
 }
 function resetDsdPoints(){
   dsdPoints=DSD_DEFAULT_POINTS.map(p=>({...p}));
   dsdSel=-1; dsdDrag=-1;
   dsdViewLo=DSD_LOG_MIN; dsdViewHi=DSD_LOG_MAX;
+  setDsdDirty(true);
   drawDsdChart();
 }
 function resetDsdYView(){
@@ -2537,6 +2550,7 @@ function makeDsdPopulation(){
     return;
   }
   $('dsdResult').style.color = '';
+  setDsdDirty(false);
 }
 
 // ---------- 水滴种群预设 / JSON 导入导出 ----------
@@ -2962,6 +2976,7 @@ $('dsdMode').addEventListener('change', ()=>{
   $('dsdGammaBox').style.display = tableMode ? 'none' : '';
   $('dsdTableBox').style.display = tableMode ? '' : 'none';
   if(!tableMode && dsdZoomed) setDsdZoom(false);
+  setDsdDirty(true);
   if(tableMode) drawDsdChart();
 });
 $('btnMakeDsd').addEventListener('click', makeDsdPopulation);
@@ -2990,6 +3005,7 @@ $('dsdChart').addEventListener('pointermove', e=>{
   if(hi<lo) return;
   pts[i].d=Math.round(Math.max(lo, Math.min(hi, dsdChartD(p.x,G)))*10000)/10000;
   pts[i].n=dsdChartN(p.y,G);
+  setDsdDirty(true);
   drawDsdChart(); e.preventDefault();
 });
 function endDsdDrag(){ if(dsdDrag>=0){ dsdDrag=-1; drawDsdChart(); } }
@@ -3011,7 +3027,10 @@ $('dsdChart').addEventListener('wheel', e=>{
 $('dsdChart').addEventListener('dblclick', e=>{ e.preventDefault(); resetDsdYView(); });
 $('dsdChart').addEventListener('keydown', e=>{
   if(e.key==='Delete' || e.key==='Backspace'){ deleteDsdPoint(); e.preventDefault(); }
-  else if(dsdNudge(e.key)){ drawDsdChart(); e.preventDefault(); }
+  else if(dsdNudge(e.key)){ setDsdDirty(true); drawDsdChart(); e.preventDefault(); }
+});
+['dsdMu','dsdLambda','dsdDmin','dsdDmax','dsdBins'].forEach(id=>{
+  $(id).addEventListener('input', ()=>setDsdDirty(true));
 });
 $('btnLoadPopPreset').addEventListener('click', ()=>loadPopulationPreset($('popPresetSel').value));
 $('btnExportPop').addEventListener('click', exportPopulationPreset);
