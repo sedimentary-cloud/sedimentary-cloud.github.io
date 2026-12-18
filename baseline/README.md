@@ -10,6 +10,8 @@
 | `baseline.json` | 每个用例记录下来的指标（8 档径向亮度、总亮度、亮像素占比） |
 | `<case>.png` | 每个用例的参考截图，方便人眼比对 |
 | `run.mjs` | 执行器（依赖 `tools/cdp.mjs`，属于本地测试基建，不进版本库） |
+| `rainbow.mjs` | 水滴彩虹物理基线执行器：`--update` / `--check` |
+| `rainbow-baseline.json` | 水滴彩虹 CPU raw trace 的 9 波段主/副虹角基线 |
 
 ## 已确认的用例
 
@@ -22,6 +24,23 @@
 - **`xiwu-prism-cpu`** —— 西乌旗，把 plate（晶体 1）设成棱柱，作为锥面对比的基准。
 - **`xiwu-cone001-cpu`** —— 锥高占比 0.01，应与棱柱几乎一致（差值只有几个百分点，来自厚度变化）。
 - **`xiwu-cone050-cpu`** —— 锥高占比 0.5，应与棱柱明显不同（径向分布不同，不是简单缩放）。
+
+## 水滴彩虹物理基线
+
+`rainbow.mjs` / `rainbow-baseline.json` 记录固定 seed、固定 32768 条 CPU raw 光线的
+9 波段行为：
+
+- 球形点光源的主虹最大角、副虹最小角（逐波段）；
+- 球形太阳高度 20°/70° 的图案不变；
+- 有限太阳圆面 0.53°/1.5° 对角散边的平滑；
+- 旋转椭球 aspect=1 与球形一致、oblate 0.75 改变彩虹；
+- 同时用解析主副虹公式检查（容差 0.03°）。
+
+```bash
+node baseline/rainbow.mjs --check    # 需本地 8765 静态服务器与 CDP Chrome
+```
+
+GPU/CPU 逐光线一致性由 `tools/rb-parity.mjs` 单独检查。
 
 ## 怎么用
 
