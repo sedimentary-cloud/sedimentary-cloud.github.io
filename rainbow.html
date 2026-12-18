@@ -53,6 +53,19 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
 .bandCell input[type=range]{height:2px}
 .orderInputs{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:11px;margin:5px 0}
 .orderInputs input[type=number]{width:64px;padding:3px 4px;text-align:center}
+.sec h2 .h2v{float:right;color:var(--dim);font:10px ui-monospace,monospace;letter-spacing:0;text-transform:none;font-weight:400}
+.popList{display:flex;flex-direction:column;gap:4px;margin:5px 0 4px}
+.popRow{display:grid;grid-template-columns:minmax(0,1fr) 58px 48px 22px;align-items:center;gap:5px;padding:3px 4px;border:1px solid #223a4b;border-radius:5px;background:#09131c}
+.popRow.sel{border-color:#347b74;background:#0e2224}
+.popRow .popPick{flex:none;width:auto;min-width:0;text-align:left;background:none;border:none;padding:2px 2px;color:#b9ccd9;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.popRow .popPick:hover{background:none;color:#fff}
+.popRow input[type=number]{width:58px;padding:2px 4px;font-size:11px;text-align:center}
+.popShare{font:10px ui-monospace,monospace;color:var(--dim);text-align:right}
+.popRow .popXs{flex:none;width:22px;height:22px;padding:0;line-height:18px;border-color:#2a4357;background:#0c1822;color:#7890a4;font-size:14px}
+.popRow .popXs:hover{color:#ffb35c;border-color:#6b4a2f}
+.popRow .popXs:disabled{opacity:.25;cursor:default}
+.popBtns{margin-top:5px}
+.popEditorLabel{font:10px ui-monospace,monospace;color:#7890a4;margin:9px 0 0;letter-spacing:.3px}
 </style>
 </head>
 <body>
@@ -63,19 +76,22 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
 <aside>
   <div id="scroll">
   <h1>水滴彩虹 <span>Rainbow</span></h1>
-  <div class="sub">凸轴对称水滴 · 平行光 · 有限太阳圆面 · 可编辑光源光谱 · 内反射至 20 阶</div>
+  <div class="sub">可编辑水滴种群与光谱 · 平行光 · 有限太阳圆面 · 默认 300M 预算 · 内反射至 20 阶</div>
 
-  <div class="sec">
-    <h2>太阳</h2>
+  <details class="sec" open>
+    <summary>太阳 <span class="sumv" id="sumSun">20.0° · 0.53°</span></summary>
+    <div class="secBody">
     <div class="row"><label>太阳高度</label><span class="val" id="vAlt">20.0°</span></div>
     <input type="range" id="alt" min="0" max="90" step="0.1" value="20">
     <div class="row"><label>太阳圆面直径</label><span class="val" id="vDia">0.53°</span></div>
     <input type="range" id="dia" min="0" max="3" step="0.01" value="0.53">
     <div class="hint">0° = 点光源；默认 0.53° 对应真实太阳视直径。</div>
-  </div>
+    </div>
+  </details>
 
-  <div class="sec">
-    <h2>光源光谱</h2>
+  <details class="sec" open>
+    <summary>光源光谱 <span class="sumv" id="sumSpec">5800 K</span></summary>
+    <div class="secBody">
     <div class="row"><label>光色</label><input type="color" id="specColor" title="取色器会反解为最近的 9 波段光谱"></div>
     <div class="btns specPresets">
       <button type="button" data-temp="5800">太阳 5800K</button>
@@ -90,36 +106,48 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
       <input type="range" id="specTemp" min="1800" max="30000" step="50" value="5800">
       <div class="btns"><button type="button" id="btnSpecNorm">归一化（峰值=1）</button></div>
     </details>
-  </div>
+    </div>
+  </details>
 
-  <div class="sec">
-    <h2>水滴</h2>
+  <details class="sec" open>
+    <summary>水滴种群 <span class="sumv" id="sumPop">1 类</span></summary>
+    <div class="secBody">
+    <div id="popList" class="popList"></div>
+    <div class="btns popBtns">
+      <button type="button" id="btnAddPop">＋ 添加一类</button>
+      <button type="button" id="btnDupPop">复制当前</button>
+    </div>
+    <div class="hint" id="popHint">每行数字为相对权重，自动归一成光线占比；下方设置当前类形状。</div>
+    <div class="popEditorLabel" id="popEditorLabel">编辑当前类</div>
     <div class="row"><label>形状</label><select id="shape">
       <option value="0">球形 sphere</option>
       <option value="1">旋转椭球 spheroid</option>
-      <option value="2">自定义凸旋转体</option>
+      <option value="2">自定义凸旋转体（光滑馒头形）</option>
     </select></div>
     <div id="aspectBox">
       <div class="row" id="aspectRow"><label>竖直/赤道半轴比</label><span class="val" id="vAspect">0.90</span></div>
       <input type="range" id="aspect" min="0.45" max="1.6" step="0.01" value="0.9">
     </div>
     <canvas id="shapePrev" width="300" height="170"></canvas>
-    <div class="btns" id="shapeBtns" style="display:none"><button id="btnResetShape">重置截面</button></div>
+    <div class="btns" id="shapeBtns" style="display:none"><button id="btnResetShape">重置光滑馒头形</button></div>
     <div class="hint" id="shapeHint">水滴轴固定竖直；不采样水滴取向。</div>
-  </div>
+    </div>
+  </details>
 
-  <div class="sec">
-    <h2>折射光路</h2>
-    <div class="row"><label>内反射阶次</label><span class="val" id="vOrders">1–3</span></div>
+  <details class="sec" open>
+    <summary>折射光路 <span class="sumv" id="sumOrders">0–6</span></summary>
+    <div class="secBody">
+    <div class="row"><label>内反射阶次</label><span class="val" id="vOrders">0–6</span></div>
     <div class="orderInputs">
-      <span>从</span><input type="number" id="orderMin" min="0" max="20" step="1" value="1">
-      <span>到</span><input type="number" id="orderMax" min="0" max="20" step="1" value="3">
+      <span>从</span><input type="number" id="orderMin" min="0" max="20" step="1" value="0">
+      <span>到</span><input type="number" id="orderMax" min="0" max="20" step="1" value="6">
     </div>
     <div class="hint">阶次为进入水滴后发生的内反射次数（含 TIR），0=直达、1=主虹、2=副虹；填写数字，最大 20。两端相等时只显示该阶；0 表示直达。</div>
-  </div>
+    </div>
+  </details>
 
   <details class="sec fold">
-    <summary>详细参数 <span class="sumv">视图 / 采样 / 剖面</span></summary>
+    <summary>详细参数 <span class="sumv" id="sumView">300M · 512</span></summary>
     <div class="secBody">
     <div class="row"><label>视场角</label><span class="val" id="vFov">120°</span></div>
     <input type="range" id="fov" min="30" max="170" step="1" value="120">
@@ -133,7 +161,12 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
       <option value="384">384</option>
       <option value="512" selected>512</option>
       <option value="768">768</option>
+      <option value="1024">1024</option>
+      <option value="2048">2048</option>
     </select></div>
+    <div class="row"><label>光线预算</label><span class="val" id="vBudget">300M</span></div>
+    <input type="range" id="budget" min="1" max="2000" step="1" value="300">
+    <div class="hint">达到预算后自动停止；暂停后再次开始会清空并重新采样。</div>
     <div class="row"><label>计算</label><select id="mode">
       <option value="gpu">GPU · WebGL2</option>
       <option value="cpu">CPU · Worker</option>
@@ -155,7 +188,6 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
   <div id="actions">
     <div class="btns">
       <button id="btnRun" class="primary">开始</button>
-      <button id="btnStop">暂停</button>
     </div>
     <div class="btns">
       <button id="btnReset">清零</button>
@@ -236,7 +268,7 @@ func kTraceDrop(@f ox, @f oy, @f oz, @f dx, @f dy, @f dz, @f nrefr, @i K, @f wmi
 const DEG = Math.PI/180, TAU = 6.283185307179586;
 let W=0,H=0,cfg=null,running=false,rays=0,seed=1,lastPost=0;
 let st=1, acc=null;
-let K=4, wmin=1e-4, orders=14;
+let K=4, wmin=1e-4, orders=14, budget=Infinity;
 let sunX=0,sunY=0,sunZ=-1,sunRad=0,cosSunRad=1;
 let se1x=0,se1y=0,se1z=0,se2x=0,se2y=0,se2z=0;
 let camR0=1,camR1=0,camR2=0,camU0=0,camU1=0,camU2=1,camF0=0,camF1=0,camF2=0;
@@ -244,6 +276,7 @@ let lens=1,fov=2.0,cosMax=0.5,oneMinusCosMax=0.5,tanMax=1.7;
 let bandR=null,bandG=null,bandB=null,bandN=null,nB=9;
 let sha=1,shc=1;
 let shapeType=0, profZ0=0, profZ1=1, profN=0, profR=null, profDR=null;
+let classes=[];
 let hitNx=0,hitNy=0,hitNz=0;
 const exD = new Float32Array(63), exW = new Float32Array(21);
 
@@ -408,16 +441,39 @@ function sunBasis(){
   const l = Math.hypot(se1x, se1y, se1z) || 1; se1x /= l; se1y /= l; se1z /= l;
   se2x = sunY*se1z - sunZ*se1y; se2y = sunZ*se1x - sunX*se1z; se2z = sunX*se1y - sunY*se1x;
 }
+function useClass(cl){
+  shapeType = cl ? (cl.type | 0) : 0;
+  sha = cl ? +cl.a : 1; shc = cl ? +cl.c : 1;
+  profZ0 = cl ? cl.zMin : 0; profZ1 = cl ? cl.zMax : 1;
+  profN = cl ? cl.profN : 0; profR = cl ? cl.R : null; profDR = cl ? cl.DR : null;
+}
 function setup(c){
   cfg = c; running = false;
   W = c.W; H = c.H; seed = (c.seed >>> 0) || 1;
-  sha = c.a; shc = c.c; shapeType = c.shapeType | 0;
-  if(c.prof){
-    profZ0 = c.prof.zMin; profZ1 = c.prof.zMax;
-    profR = new Float32Array(c.prof.R); profDR = new Float32Array(c.prof.DR);
-    profN = profR.length;
-  } else { profN = 0; profR = null; profDR = null; }
+  classes = [];
+  if(Array.isArray(c.classes) && c.classes.length){
+    classes = c.classes.map(cc=>{
+      const prof = cc.prof ? {
+        zMin: cc.prof.zMin, zMax: cc.prof.zMax,
+        R: new Float32Array(cc.prof.R), DR: new Float32Array(cc.prof.DR)
+      } : null;
+      return {
+        type: cc.type | 0, a: +cc.a, c: +cc.c, cdf: +cc.cdf,
+        zMin: prof ? prof.zMin : 0, zMax: prof ? prof.zMax : 1,
+        profN: prof ? prof.R.length : 0,
+        R: prof ? prof.R : null, DR: prof ? prof.DR : null
+      };
+    });
+  } else {
+    // 兼容旧配置：单类
+    const prof = c.prof ? { zMin:c.prof.zMin, zMax:c.prof.zMax, R:new Float32Array(c.prof.R), DR:new Float32Array(c.prof.DR) } : null;
+    classes = [{ type:c.shapeType|0, a:+c.a, c:+c.c, cdf:1,
+      zMin:prof?prof.zMin:0, zMax:prof?prof.zMax:1, profN:prof?prof.R.length:0,
+      R:prof?prof.R:null, DR:prof?prof.DR:null }];
+  }
+  useClass(classes[0]);
   K = c.k || 4; wmin = c.wmin || 1e-4; orders = c.orders | 0;
+  budget = (c.rayBudget > 0) ? +c.rayBudget : Infinity;
   sunX = c.sun[0]; sunY = c.sun[1]; sunZ = c.sun[2];
   sunRad = c.sunRad || 0; cosSunRad = Math.cos(sunRad);
   if(sunRad > 1e-6) sunBasis();
@@ -466,6 +522,16 @@ function traceRay(ray){
   const band = hash32((ray ^ 0x85ebca6b) >>> 0) % nB;
   const nrefr = bandN[band];
   curCr = bandR[band]; curCg = bandG[band]; curCb = bandB[band];
+  // 按权重 CDF 抽当前光线的水滴类别；使用独立哈希，不改变原有碰撞/太阳采样随机流。
+  let cls = 0;
+  if(classes.length > 1){
+    const ch = hash32((ray ^ 0x27d4eb2d) >>> 0);
+    const cu = (ch >>> 8) * 5.960464477539063e-8;
+    for(let i=0;i<classes.length;i++){
+      if(cu < classes[i].cdf){ cls = i; break; }
+    }
+  }
+  useClass(classes[cls] || classes[0]);
   // 太阳圆面采样（围绕中心入射方向）；0 时退化为点光源
   let sx = sunX, sy = sunY, sz = sunZ;
   if(sunRad > 1e-6){
@@ -546,16 +612,27 @@ function postFrame(){
 }
 function tick(){
   if(!running) return;
-  renderChunk(8192);
+  if(Number.isFinite(budget)){
+    const remain = budget - rays;
+    if(remain <= 0){
+      running = false; postFrame(); self.postMessage({type:'done'}); return;
+    }
+    renderChunk(Math.min(8192, remain));
+  } else {
+    renderChunk(8192);
+  }
   const now = performance.now();
   if(now - lastPost > 100){ lastPost = now; postFrame(); }
+  if(Number.isFinite(budget) && rays >= budget){
+    running = false; postFrame(); self.postMessage({type:'done'}); return;
+  }
   setTimeout(tick, 0);
 }
 self.onmessage = function(e){
   const m = e.data;
   if(m.type === 'config'){ setup(m.cfg); postFrame(); }
   else if(m.type === 'run'){ if(!running){ running=true; tick(); } }
-  else if(m.type === 'pause'){ running=false; postFrame(); }
+  else if(m.type === 'pause'){ if(running){ running=false; postFrame(); } }
   else if(m.type === 'reset'){ acc.fill(0); rays=0; st=1; postFrame(); }
   else if(m.type === 'traceRaw'){ setup(m.cfg); const raw = traceRaw(m.n | 0); self.postMessage({type:'raw', count:m.n|0, k:K, buf:raw.buffer}, [raw.buffer]); }
 };
@@ -697,16 +774,22 @@ function approxTemp(w){
 }
 
 // ---------- 状态 ----------
+// 光滑“馒头形”预设：首末两对控制点同 z，使平底圆盘在边缘处相切、
+// 顶部以水平切线收拢到对称轴；避免平底突兀折点和顶部尖点。
 const DEFAULT_PROFILE = [
-  {r:0.55, z:-0.80},
-  {r:0.86, z:-0.50},
+  {r:0.50, z:-0.80},
+  {r:0.58, z:-0.80},
+  {r:0.88, z:-0.45},
   {r:1.00, z: 0.00},
-  {r:0.83, z: 0.50},
-  {r:0.55, z: 0.80},
-  {r:0.12, z: 0.99},
-  {r:0.00, z: 1.00},
+  {r:0.88, z: 0.45},
+  {r:0.62, z: 0.75},
+  {r:0.32, z: 0.90},
+  {r:0.18, z: 0.97},
+  {r:0.00, z: 0.97},
 ];
 const MAX_ORDER = 20;
+const MAX_CLASSES = 16;
+const PROFILE_N = 257;
 function clampOrder(v){
   v = parseInt(v, 10);
   if(!Number.isFinite(v)) v = 0;
@@ -719,12 +802,36 @@ function orderMask(){
 }
 function orderDepth(){ return clampOrder(state.orderMax) + 1; } // 输出槽数：0..max
 const state = {
-  alt: 20, dia: 0.53, shape: 0, aspect: 0.9,
-  orderMin: 1, orderMax: 3, fov: 120, lens: 1, res: 512, mode: 'gpu',
-  spec: spectrumWeights(5800),
+  alt: 20, dia: 0.53,
+  orderMin: 0, orderMax: 6, rayBudgetM: 300, fov: 120, lens: 1, res: 512, mode: 'gpu',
+  spec: spectrumWeights(5800), sel: 0,
   seed: 12345, autoExp: true, expBias: 0, running: false
 };
-state.profilePts = DEFAULT_PROFILE.map(p=>({...p}));
+state.pop = [
+  {type:0, aspect:0.9, weight:1, profilePts:DEFAULT_PROFILE.map(p=>({...p}))}
+];
+function curPop(){ return state.pop[Math.max(0, Math.min(state.pop.length-1, state.sel|0))]; }
+// 保留原来的单数形式字段，供形状编辑器与既有测试读写“当前选中类”。
+Object.defineProperties(state, {
+  shape: {
+    get(){ return curPop().type; },
+    set(v){ curPop().type = parseInt(v, 10) || 0; }
+  },
+  aspect: {
+    get(){ return curPop().aspect; },
+    set(v){ curPop().aspect = +v || 0.9; }
+  },
+  profilePts: {
+    get(){ return curPop().profilePts; },
+    set(v){ curPop().profilePts = v; }
+  }
+});
+function popShares(){
+  const ws = state.pop.map(c=>Math.max(0, +c.weight || 0));
+  const total = ws.reduce((a,b)=>a+b, 0);
+  return { total, shares: total > 0 ? ws.map(w=>w/total) : ws.map(()=>1/Math.max(1, ws.length)) };
+}
+function popIsSphereOnly(){ return state.pop.length > 0 && state.pop.every(c=>c.type === 0); }
 
 // 将 9 波段光谱权重写入 CPU/GPU 共享的颜色表；亮度按 CIE-Y 归一，色温/形状变化
 // 不会让画面整体忽明忽暗（曝光仍由自动曝光细调）。
@@ -747,7 +854,8 @@ function applySpectrum(w, restart=true, tempDisplay=null){
 let worker = null, workerURL = null;
 let acc = null, W = 512, H = 512, lastRays = 0, autoEV = 10, lastEvAt = 0, evInitialized = false;
 let lastFrameAt = 0, rateRays0 = 0, rateT0 = 0, rate = 0;
-let profileCacheKey = '', profileCache = null;
+const profileCacheMap = new Map();
+let popCacheKey = '', popCache = null;
 
 // 2D 凸子午截面 → 绕竖直 z 轴的旋转体参数表。
 // 控制点 (r,z) 先做保端点的 Chaikin 切角平滑（凸折线的切角仍保持凸），
@@ -805,7 +913,7 @@ function buildProfile(pts){
   denseZ[0] = z0; denseR[0] = rs[0];
   denseZ[Ns] = z1; denseR[Ns] = rs[n-1];
 
-  const N = 257;
+  const N = PROFILE_N;
   const R = new Float32Array(N), DR = new Float32Array(N);
   let ci = 0;
   for(let j=0;j<N;j++){
@@ -825,30 +933,88 @@ function buildProfile(pts){
   for(let j=1;j<N;j++) if(DR[j] > DR[j-1] + 2e-4){ convex = false; break; }
   return { zMin:z0, zMax:z1, N, R, DR, convex };
 }
-function getProfile(){
-  const key = JSON.stringify(state.profilePts);
-  if(key !== profileCacheKey){ profileCache = buildProfile(state.profilePts); profileCacheKey = key; }
-  return profileCache;
+function profileForPts(pts){
+  const key = JSON.stringify(pts);
+  let p = profileCacheMap.get(key);
+  if(!p){
+    p = buildProfile(pts);
+    if(profileCacheMap.size > 64) profileCacheMap.clear();
+    profileCacheMap.set(key, p);
+  }
+  return p;
 }
+function getProfile(){ return profileForPts(state.profilePts); }
 function profileControlConvex(pts){
   let prev = Infinity;
   for(let i=0;i<pts.length-1;i++){
     const dz = pts[i+1].z - pts[i].z;
-    if(!(dz > 1e-6)) return false;
-    const d = (pts[i+1].r - pts[i].r)/dz;
+    const dr = pts[i+1].r - pts[i].r;
+    if(dz < -1e-7) return false;
+    let d;
+    if(dz > 1e-7) d = dr/dz;
+    else {
+      if(Math.abs(dr) < 1e-7) return false;
+      d = dr > 0 ? Infinity : -Infinity;
+    }
     if(d > prev + 1e-5) return false;
     prev = d;
   }
   return true;
 }
 
-function shapeParams(){
-  if(state.shape === 0) return { type:0, a:1, c:1 };
-  if(state.shape === 2) return { type:2, a:1, c:1 };
-  const ar = state.aspect;
+function shapeFor(type, aspect){
+  if(type === 0) return { type:0, a:1, c:1 };
+  if(type === 2) return { type:2, a:1, c:1 };
+  const ar = +aspect || 0.9;
   let a, c;
   if(ar >= 1){ a = 1/ar; c = 1; } else { a = 1; c = ar; }
   return { type:1, a, c };
+}
+function shapeParams(){ return shapeFor(curPop().type, curPop().aspect); }
+
+// 将当前水滴列表变成一个可直接给 CPU/GPU 采样的类别表；按权重归一化成逐光线 CDF。
+function getPopClasses(){
+  const key = JSON.stringify(state.pop.map(c=>({t:c.type,a:c.aspect,w:c.weight,p:c.profilePts})));
+  if(key === popCacheKey && popCache) return popCache;
+  const n = Math.min(MAX_CLASSES, state.pop.length);
+  if(state.pop.length > n) state.pop.length = n;
+  const ps = popShares();
+  let acc = 0;
+  const classes = [];
+  for(let i=0;i<n;i++){
+    const c = state.pop[i];
+    const sp = shapeFor(c.type, c.aspect);
+    const profile = sp.type === 2 ? profileForPts(c.profilePts) : null;
+    acc += ps.shares[i];
+    classes.push({
+      type: sp.type, a: sp.a, c: sp.c, weight: Math.max(0, +c.weight || 0),
+      share: ps.shares[i], cdf: acc, profile
+    });
+  }
+  if(classes.length) classes[classes.length-1].cdf = 1;
+  const classData = new Float32Array(MAX_CLASSES*4);
+  const classAux = new Float32Array(MAX_CLASSES*4);
+  const classCDF = new Float32Array(MAX_CLASSES);
+  const profData = new Float32Array(n*PROFILE_N*2);
+  for(let i=0;i<n;i++){
+    const cl = classes[i];
+    classData[i*4] = cl.type; classData[i*4+1] = cl.a; classData[i*4+2] = cl.c; classData[i*4+3] = i;
+    classAux[i*4] = cl.profile ? cl.profile.zMin : -1;
+    classAux[i*4+1] = cl.profile ? cl.profile.zMax : 1;
+    classAux[i*4+2] = cl.profile ? cl.profile.N : 0;
+    classAux[i*4+3] = 0;
+    classCDF[i] = cl.cdf;
+    if(cl.profile){
+      for(let j=0;j<PROFILE_N;j++){
+        const k = (i*PROFILE_N + j)*2;
+        profData[k] = cl.profile.R[j]; profData[k+1] = cl.profile.DR[j];
+      }
+    }
+  }
+  for(let i=n;i<MAX_CLASSES;i++) classCDF[i] = 1;
+  popCacheKey = key;
+  popCache = {classes, classData, classAux, classCDF, profData, total: ps.total, key};
+  return popCache;
 }
 
 // 相机：默认看向反日点（太阳光传播方向）；alt=-太阳高度，az=180°
@@ -894,19 +1060,19 @@ function buildConfig(){
   const alt = state.alt*DEG;
   const sun = [-Math.cos(alt), 0, -Math.sin(alt)]; // 光传播方向；反日点观察方向
   const cam = cameraMatrix(-state.alt, 180);
-  const sp = shapeParams();
-  let prof = null;
-  if(sp.type === 2){
-    const p = getProfile();
-    prof = { zMin:p.zMin, zMax:p.zMax, R:Array.from(p.R), DR:Array.from(p.DR) };
-  }
+  const pc = getPopClasses();
+  const classes = pc.classes.map(cl=>({
+    type: cl.type, a: cl.a, c: cl.c, cdf: cl.cdf,
+    prof: cl.profile ? { zMin:cl.profile.zMin, zMax:cl.profile.zMax, N:cl.profile.N,
+                         R:Array.from(cl.profile.R), DR:Array.from(cl.profile.DR) } : null
+  }));
   return {
     W: state.res, H: state.res, seed: state.seed,
     sun, sunRad: state.dia*0.5*DEG,
-    a: sp.a, c: sp.c, shapeType: sp.type, prof,
+    classes,
     camR: [cam[0],cam[3],cam[6]], camU: [cam[1],cam[4],cam[7]], camF: [cam[2],cam[5],cam[8]],
     lens: state.lens, fov: state.fov*DEG, orders: orderMask(),
-    k: orderDepth(), wmin: 1e-4,
+    k: orderDepth(), wmin: 1e-4, rayBudget: Math.max(1, Math.round(state.rayBudgetM*1e6)),
     bandR: Array.from(bandR), bandG: Array.from(bandG), bandB: Array.from(bandB), bandN: Array.from(bandN),
   };
 }
@@ -919,6 +1085,7 @@ function ensureWorker(){
   worker.onmessage = (e)=>{
     const m = e.data;
     if(m.type === 'frame'){ onFrame(m); }
+    else if(m.type === 'done'){ if(state.running && state.mode === 'cpu') finishRender(); }
   };
   return worker;
 }
@@ -930,8 +1097,6 @@ function startCPU(){
   w.postMessage({type:'reset'});
   w.postMessage({type:'run'});
   state.running = true;
-  $('btnRun').textContent = '渲染中…';
-  setStat('开始采样…');
 }
 function stopCPU(){ if(worker) worker.postMessage({type:'pause'}); }
 function resetCPU(){ if(worker) worker.postMessage({type:'reset'}); }
@@ -979,7 +1144,7 @@ function onFrame(m){
   const dt=(now-rateT0)/1000;
   if(dt>0.3){ rate=(m.rays-rateRays0)/dt; rateT0=now; rateRays0=m.rays; }
   $('hud').textContent = `${m.rays>=1e6?(m.rays/1e6).toFixed(2)+'M':(m.rays/1e3).toFixed(0)+'k'} 光线 · CPU · EV ${autoEV.toFixed(1)}`;
-  setStat(`采样 ${(m.rays/1e6).toFixed(2)}M 光线 · ${rate>=1e6?(rate/1e6).toFixed(1)+' M/s':(rate/1e3).toFixed(0)+' k/s'} · EV ${autoEV.toFixed(1)}`);
+  setStat(`采样 ${(m.rays/1e6).toFixed(2)}M / ${(+state.rayBudgetM).toFixed(0)}M 光线 · ${rate>=1e6?(rate/1e6).toFixed(1)+' M/s':(rate/1e3).toFixed(0)+' k/s'} · EV ${autoEV.toFixed(1)}`);
 }
 
 // ================= GPU (WebGL2 transform feedback) =================
@@ -1007,14 +1172,11 @@ uniform uint uSeed;
 uniform int uRayBase;
 uniform vec3 uSunDir;
 uniform float uSunRad;
-uniform int uShapeType;
-uniform float uA;
-uniform float uC;
-uniform float uProfZ0;
-uniform float uProfZ1;
-uniform int uProfN;
-uniform float uProfR[257];
-uniform float uProfDR[257];
+uniform int uClassCount;
+uniform vec4 uClassData[16];
+uniform vec4 uClassAux[16];
+uniform float uClassCDF[16];
+uniform sampler2D uProfTex;
 uniform sampler2D uBandTex;
 uniform int uNB;
 uniform int uK;
@@ -1032,9 +1194,14 @@ uint pcgNext(inout uint s){
 }
 float rnd(inout uint s){ return float(pcgNext(s) >> 8u) * (1.0/16777216.0); }
 vec3 gN = vec3(0.0, 0.0, 1.0);
+// 当前光线的水滴类别（由 main 中按 CDF 抽到）
+int gShapeType = 0;
+float gA = 1.0, gC = 1.0;
+int gProfRow = 0, gProfN = 0;
+float gProfZ0 = -1.0, gProfZ1 = 1.0;
 
 float dropHitEllipsoid(float ox, float oy, float oz, float dx, float dy, float dz, float tmin){
-  float ia2 = 1.0/(uA*uA), ic2 = 1.0/(uC*uC);
+  float ia2 = 1.0/(gA*gA), ic2 = 1.0/(gC*gC);
   float A = (dx*dx + dy*dy)*ia2 + dz*dz*ic2;
   float B = (ox*dx + oy*dy)*ia2 + oz*dz*ic2;
   float C = (ox*ox + oy*oy)*ia2 + oz*oz*ic2 - 1.0;
@@ -1051,13 +1218,15 @@ float dropHitEllipsoid(float ox, float oy, float oz, float dx, float dy, float d
 }
 
 vec2 profPair(float z){
-  float u = clamp((z - uProfZ0)/(uProfZ1 - uProfZ0)*float(uProfN - 1), 0.0, float(uProfN - 1));
+  float u = clamp((z - gProfZ0)/(gProfZ1 - gProfZ0)*float(gProfN - 1), 0.0, float(gProfN - 1));
   int i = int(floor(u));
-  if(i >= uProfN - 1) i = uProfN - 2;
+  if(i >= gProfN - 1) i = gProfN - 2;
   float s = u - float(i);
   float s2 = s*s, s3 = s2*s;
-  float h = (uProfZ1 - uProfZ0)/float(uProfN - 1);
-  float R0 = uProfR[i], R1 = uProfR[i+1], m0 = uProfDR[i], m1 = uProfDR[i+1];
+  float h = (gProfZ1 - gProfZ0)/float(gProfN - 1);
+  vec2 p0 = texelFetch(uProfTex, ivec2(i, gProfRow), 0).xy;
+  vec2 p1 = texelFetch(uProfTex, ivec2(i + 1, gProfRow), 0).xy;
+  float R0 = p0.x, m0 = p0.y, R1 = p1.x, m1 = p1.y;
   float h00 = 2.0*s3 - 3.0*s2 + 1.0, h10 = s3 - 2.0*s2 + s, h01 = -2.0*s3 + 3.0*s2, h11 = s3 - s2;
   float val = h00*R0 + h10*h*m0 + h01*R1 + h11*h*m1;
   float d00 = 6.0*s2 - 6.0*s, d10 = 3.0*s2 - 4.0*s + 1.0, d01 = -6.0*s2 + 6.0*s, d11 = 3.0*s2 - 2.0*s;
@@ -1079,10 +1248,10 @@ float dropHitProfile(float ox, float oy, float oz, float dx, float dy, float dz,
   if(!(tSphere > tmin)) return -1.0;
   float tLo = tmin, tHi = tSphere;
   if(abs(dz) > 1e-9){
-    float za = (uProfZ0 - oz)/dz, zb = (uProfZ1 - oz)/dz;
+    float za = (gProfZ0 - oz)/dz, zb = (gProfZ1 - oz)/dz;
     if(za > zb){ float tmp = za; za = zb; zb = tmp; }
     tLo = max(tLo, za); tHi = min(tHi, zb);
-  } else if(oz < uProfZ0 || oz > uProfZ1){
+  } else if(oz < gProfZ0 || oz > gProfZ1){
     return -1.0;
   }
   float sideT = -1.0;
@@ -1117,8 +1286,9 @@ float dropHitProfile(float ox, float oy, float oz, float dx, float dy, float dz,
   }
   if(abs(dz) > 1e-9){
     for(int cap=0; cap<2; cap++){
-      float zc = (cap == 0) ? uProfZ0 : uProfZ1;
-      float Rc = (cap == 0) ? uProfR[0] : uProfR[uProfN - 1];
+      float zc = (cap == 0) ? gProfZ0 : gProfZ1;
+      int capRow = (cap == 0) ? 0 : (gProfN - 1);
+      float Rc = texelFetch(uProfTex, ivec2(capRow, gProfRow), 0).x;
       if(!(Rc > 1e-6)) continue;
       float tt = (zc - oz)/dz;
       if(!(tt > tmin) || tt > tSphere) continue;
@@ -1135,7 +1305,7 @@ float dropHitProfile(float ox, float oy, float oz, float dx, float dy, float dz,
   return bestT;
 }
 float dropHit(float ox, float oy, float oz, float dx, float dy, float dz, float tmin){
-  if(uShapeType == 2) return dropHitProfile(ox, oy, oz, dx, dy, dz, tmin);
+  if(gShapeType == 2) return dropHitProfile(ox, oy, oz, dx, dy, dz, tmin);
   return dropHitEllipsoid(ox, oy, oz, dx, dy, dz, tmin);
 }
 float hitNX(){ return gN.x; }
@@ -1151,6 +1321,19 @@ void main(){
   if(st == 0u) st = 1u;
   int band = int(hash32(ray ^ 0x85ebca6bu) % uint(uNB));
   float nrefr = texelFetch(uBandTex, ivec2(band, 0), 0).a;
+  // 按权重 CDF 抽当前光线的水滴类别；独立哈希，不改变太阳/碰撞参数的随机流。
+  int cls = 0;
+  if(uClassCount > 1){
+    uint ch = hash32(ray ^ 0x27d4eb2du);
+    float cu = float(ch >> 8u) * (1.0/16777216.0);
+    for(int i=0;i<uClassCount;i++){
+      if(cu < uClassCDF[i]){ cls = i; break; }
+    }
+  }
+  vec4 cd = uClassData[cls];
+  vec4 ca = uClassAux[cls];
+  gShapeType = int(cd.x); gA = cd.y; gC = cd.z; gProfRow = int(cd.w);
+  gProfZ0 = ca.x; gProfZ1 = ca.y; gProfN = int(ca.z);
   vec3 s = uSunDir;
   if(uSunRad > 1e-6){
     vec3 up = abs(s.z) < 0.999 ? vec3(0.0,0.0,1.0) : vec3(1.0,0.0,0.0);
@@ -1165,7 +1348,7 @@ void main(){
   vec3 f1 = normalize(cross(up2, s));
   vec3 f2 = cross(s, f1);
   float rb = sqrt(rnd(st));
-  bool sphereFast = (uShapeType == 0) || (uShapeType == 1 && abs(uA - uC) < 1e-6);
+  bool sphereFast = (gShapeType == 0) || (gShapeType == 1 && abs(gA - gC) < 1e-6);
   float b1, b2, cosPsi = 1.0, sinPsi = 0.0;
   if(sphereFast){
     float psi = TAU*rnd(st); b1 = rb; b2 = 0.0;
@@ -1270,7 +1453,7 @@ let glCanvas = null, gl = null, gpuReady = false, gpuError = '';
 let gpuTraceProgLow = null, gpuTraceProgHigh = null, gpuSplatProg = null, gpuToneProg = null;
 let gpuTraceULow = null, gpuTraceUHigh = null, gpuSplatU = null, gpuToneU = null;
 let gpuTraceProg = null, gpuTraceU = null, gpuActiveCap = GPU_LOWK;
-let accumTex = null, accumFBO = null, bandTex = null, tfBuf = null, tf = null;
+let accumTex = null, accumFBO = null, bandTex = null, profTex = null, profTexKey = '', tfBuf = null, tf = null;
 let traceVAO = null, splatVAO = null, toneVAO = null;
 let gpuW = 0, gpuH = 0, gpuSamples = 0, gpuRayBase = 0, gpuRaf = 0;
 let gpuRateT0 = 0, gpuRateRays0 = 0, gpuRate = 0, gpuStatAt = 0;
@@ -1349,7 +1532,7 @@ function initGPU(){
     gpuSplatProg = gpuProgram(SPLAT_VS, SPLAT_FS, null, 'splat');
     gpuToneProg = gpuProgram(TONE_VS, TONE_FS, null, 'tone');
     if(!gpuTraceProgLow || !gpuTraceProgHigh || !gpuSplatProg || !gpuToneProg) return false;
-    const traceNames = ['uSeed','uRayBase','uSunDir','uSunRad','uShapeType','uA','uC','uProfZ0','uProfZ1','uProfN','uProfR[0]','uProfDR[0]','uBandTex','uNB','uK','uWmin'];
+    const traceNames = ['uSeed','uRayBase','uSunDir','uSunRad','uClassCount','uClassData[0]','uClassAux[0]','uClassCDF[0]','uProfTex','uBandTex','uNB','uK','uWmin'];
     gpuTraceULow = gpuU(gpuTraceProgLow, traceNames);
     gpuTraceUHigh = gpuU(gpuTraceProgHigh, traceNames);
     gpuSplatU = gpuU(gpuSplatProg, ['uCam','uFov','uCosMax','uOneMinusCosMax','uTanMax','uLens','uK','uNB','uOrders','uRayBase','uBandTex']);
@@ -1390,6 +1573,23 @@ function updateBandTexture(){
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, NB, 1, 0, gl.RGBA, gl.FLOAT, bandData);
   gl.bindTexture(gl.TEXTURE_2D, null);
 }
+function ensureProfileTexture(pc){
+  if(!gl || !pc) return;
+  if(!profTex){
+    profTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, profTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, profTex);
+  if(profTexKey !== pc.key){
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, PROFILE_N, Math.max(1, pc.classes.length), 0, gl.RG, gl.FLOAT, pc.profData);
+    profTexKey = pc.key;
+  }
+}
 function clearGPUAccum(){
   if(!gpuReady || !gpuResize()) return;
   gl.bindFramebuffer(gl.FRAMEBUFFER, accumFBO);
@@ -1409,21 +1609,16 @@ function setGPUCommonUniforms(){
   const alt = state.alt*DEG;
   gl.uniform3f(gpuTraceU.uSunDir, -Math.cos(alt), 0, -Math.sin(alt));
   gl.uniform1f(gpuTraceU.uSunRad, state.dia*0.5*DEG);
-  const sp = shapeParams();
-  gl.uniform1i(gpuTraceU.uShapeType, sp.type);
-  gl.uniform1f(gpuTraceU.uA, sp.a || 1);
-  gl.uniform1f(gpuTraceU.uC, sp.c || 1);
+  const pc = getPopClasses();
+  gl.uniform1i(gpuTraceU.uClassCount, pc.classes.length);
+  if(gpuTraceU['uClassData[0]']) gl.uniform4fv(gpuTraceU['uClassData[0]'], pc.classData);
+  if(gpuTraceU['uClassAux[0]']) gl.uniform4fv(gpuTraceU['uClassAux[0]'], pc.classAux);
+  if(gpuTraceU['uClassCDF[0]']) gl.uniform1fv(gpuTraceU['uClassCDF[0]'], pc.classCDF);
+  ensureProfileTexture(pc);
+  gl.uniform1i(gpuTraceU.uProfTex, 1);
   gl.uniform1i(gpuTraceU.uNB, NB);
   gl.uniform1i(gpuTraceU.uK, K);
   gl.uniform1f(gpuTraceU.uWmin, 1e-4);
-  if(sp.type === 2){
-    const p = getProfile();
-    gl.uniform1f(gpuTraceU.uProfZ0, p.zMin);
-    gl.uniform1f(gpuTraceU.uProfZ1, p.zMax);
-    gl.uniform1i(gpuTraceU.uProfN, p.N);
-    if(gpuTraceU['uProfR[0]']) gl.uniform1fv(gpuTraceU['uProfR[0]'], p.R);
-    if(gpuTraceU['uProfDR[0]']) gl.uniform1fv(gpuTraceU['uProfDR[0]'], p.DR);
-  }
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, bandTex);
   gl.uniform1i(gpuTraceU.uBandTex, 0);
@@ -1514,13 +1709,17 @@ function renderGPUBatch(n){
   if(now - gpuStatAt > 100){
     gpuStatAt = now;
     $('hud').textContent = `${gpuSamples>=1e6?(gpuSamples/1e6).toFixed(2)+'M':(gpuSamples/1e3).toFixed(0)+'k'} 光线 · GPU · EV ${autoEV.toFixed(1)}`;
-    setStat(`采样 ${(gpuSamples/1e6).toFixed(2)}M 光线 · ${gpuRate>=1e6?(gpuRate/1e6).toFixed(1)+' M/s':(gpuRate/1e3).toFixed(0)+' k/s'} · EV ${autoEV.toFixed(1)}`);
+    setStat(`采样 ${(gpuSamples/1e6).toFixed(2)}M / ${(+state.rayBudgetM).toFixed(0)}M 光线 · ${gpuRate>=1e6?(gpuRate/1e6).toFixed(1)+' M/s':(gpuRate/1e3).toFixed(0)+' k/s'} · EV ${autoEV.toFixed(1)}`);
   }
 }
 function gpuLoop(){
   if(!state.running){ gpuRaf = 0; return; }
+  const budget = Math.max(1, Math.round(state.rayBudgetM*1e6));
+  const remain = budget - gpuSamples;
+  if(remain <= 0){ finishRender(); return; }
+  renderGPUBatch(Math.min(GPU_BATCH, remain));
+  if(gpuSamples >= budget){ finishRender(); return; }
   gpuRaf = requestAnimationFrame(gpuLoop);
-  renderGPUBatch(GPU_BATCH);
 }
 function startGPU(){
   if(!gpuReady) return;
@@ -1583,6 +1782,8 @@ function resetGPU(){
 }
 function startRender(){
   const useGpu = !!(state.mode === 'gpu' && gpuReady);
+  // 每次点击“开始”都作为一次全新模拟：自动清理上一轮累计与画面。
+  resetRender();
   if(!useGpu && state.mode === 'gpu'){
     state.mode = 'cpu';
     $('mode').value = 'cpu';
@@ -1597,14 +1798,25 @@ function startRender(){
   }
   evInitialized = false;
   lastEvAt = 0;
-  $('btnRun').textContent = '渲染中…';
+  $('btnRun').textContent = '暂停';
+  if($('budget')) $('budget').disabled = true;
   setStat(useGpu ? 'GPU 开始采样…' : 'CPU 开始采样…');
 }
 function stopRender(){
   if(gpuReady) stopGPU();
   stopCPU();
   state.running = false;
-  $('btnRun').textContent = '继续';
+  $('btnRun').textContent = '开始';
+  if($('budget')) $('budget').disabled = false;
+}
+function finishRender(){
+  if(gpuReady) stopGPU();
+  stopCPU();
+  state.running = false;
+  $('btnRun').textContent = '开始';
+  if($('budget')) $('budget').disabled = false;
+  const rays = (state.mode === 'gpu' && gpuReady) ? gpuSamples : lastRays;
+  setStat(`完成 · ${(rays/1e6).toFixed(2)}M 光线 · 预算 ${(+state.rayBudgetM).toFixed(0)}M`);
 }
 function resetRender(){
   resetCPU();
@@ -1612,6 +1824,9 @@ function resetRender(){
   acc = null;
   lastRays = 0;
   if(ctx2d){ ctx2d.fillStyle = '#000'; ctx2d.fillRect(0,0,canvas.width,canvas.height); }
+  state.running = false;
+  $('btnRun').textContent = '开始';
+  if($('budget')) $('budget').disabled = false;
   setStat('已清零');
 }
 
@@ -1666,7 +1881,7 @@ function drawShapePreview(){
       g.fillStyle='#ffb35c'; g.fillText('非凸', 8, 15);
       $('shapeHint').textContent = '警告：当前截面非凸；目前算法基于凸水滴假设。';
     } else if(state.shape === 2){
-      $('shapeHint').textContent = '拖动控制点编辑右侧母线；绕竖直轴旋转；底部/顶部半径>0 时自动形成平圆盘。';
+      $('shapeHint').textContent = '拖动控制点编辑右侧母线；首尾同高的控制点使端部相切；底部/顶部半径>0 时自动形成平圆盘。';
     }
   } else {
     const sp = shapeParams();
@@ -1700,11 +1915,103 @@ function scheduleRestart(){
   clearTimeout(restartTimer);
   restartTimer = setTimeout(()=>{ stopRender(); startRender(); }, 120);
 }
-bindRange('alt','alt', v=>v.toFixed(1)+'°', ()=>{ drawShapePreview(); scheduleRestart(); });
-bindRange('dia','dia', v=>v.toFixed(2)+'°', ()=>{ scheduleRestart(); });
-bindRange('aspect','aspect', v=>v.toFixed(2), ()=>{ drawShapePreview(); scheduleRestart(); });
+function updateSunSummary(){
+  if($('sumSun')) $('sumSun').textContent = state.alt.toFixed(1)+'° · '+state.dia.toFixed(2)+'°';
+}
+function updateViewSummary(){
+  if($('sumView')) $('sumView').textContent = (+state.rayBudgetM).toFixed(0) + 'M · ' + state.res;
+}
+bindRange('alt','alt', v=>v.toFixed(1)+'°', ()=>{ updateSunSummary(); scheduleRestart(); });
+bindRange('dia','dia', v=>v.toFixed(2)+'°', ()=>{ updateSunSummary(); scheduleRestart(); });
+bindRange('aspect','aspect', v=>v.toFixed(2), ()=>{ updatePopLabels(); drawShapePreview(); scheduleRestart(); });
+bindRange('budget','rayBudgetM', v=>v.toFixed(0)+'M', ()=>{ updateViewSummary(); });
 bindRange('fov','fov', v=>v.toFixed(0)+'°', ()=>{ scheduleRestart(); });
 bindRange('exp','expBias', v=>v.toFixed(1)+' EV', ()=>{});
+
+function popKindLabel(c){
+  if(c.type === 0) return '球形';
+  if(c.type === 1) return '椭球 ' + (+c.aspect || 0.9).toFixed(2);
+  return '自定义';
+}
+function popLabel(c, i){ return '#' + (i+1) + ' ' + popKindLabel(c); }
+function updatePopEditorLabel(){
+  if(!$('popEditorLabel')) return;
+  $('popEditorLabel').textContent = '编辑第 ' + (state.sel+1) + ' 类 · ' + popKindLabel(curPop());
+}
+function updatePopLabels(){
+  document.querySelectorAll('#popList .popRow').forEach((row,i)=>{
+    const b = row.querySelector('.popPick');
+    const c = state.pop[i];
+    if(b && c) b.textContent = popLabel(c, i);
+  });
+  updatePopEditorLabel();
+}
+function updatePopShares(){
+  if(!$('popList')) return;
+  const ps = popShares();
+  document.querySelectorAll('#popList .popRow').forEach((row,i)=>{
+    const el = row.querySelector('.popShare');
+    if(el) el.textContent = ((ps.shares[i] || 0)*100).toFixed(1) + '%';
+  });
+  $('popHint').textContent = ps.total > 0
+    ? '每行数字为相对权重，自动归一成光线占比；下方设置当前类形状。'
+    : '总权重为 0，暂按等比例采样；设置任一权重即可。';
+}
+function renderPopList(){
+  if(!$('popList')) return;
+  if(state.sel < 0 || state.sel >= state.pop.length) state.sel = Math.max(0, state.pop.length-1);
+  const ps = popShares();
+  const box = $('popList'); box.innerHTML = '';
+  state.pop.forEach((c, i)=>{
+    const row = document.createElement('div');
+    row.className = 'popRow' + (i === state.sel ? ' sel' : '');
+    const pick = document.createElement('button');
+    pick.type = 'button'; pick.className = 'popPick'; pick.textContent = popLabel(c, i);
+    pick.title = '点击编辑此类水滴';
+    pick.addEventListener('click', ()=>{
+      state.sel = i;
+      renderPopList(); syncPopEditor();
+    });
+    const win = document.createElement('input');
+    win.type = 'number'; win.min = '0'; win.step = '0.1'; win.value = String(c.weight);
+    win.title = '相对权重（自动归一）';
+    win.addEventListener('input', ()=>{
+      c.weight = Math.max(0, parseFloat(win.value) || 0);
+      updatePopShares();
+      scheduleRestart();
+    });
+    win.addEventListener('change', ()=>{ win.value = String(c.weight); });
+    const share = document.createElement('span');
+    share.className = 'popShare';
+    share.textContent = ((ps.shares[i] || 0)*100).toFixed(1) + '%';
+    const xs = document.createElement('button');
+    xs.type = 'button'; xs.className = 'popXs'; xs.textContent = '×'; xs.title = '删除此类水滴';
+    xs.disabled = state.pop.length <= 1;
+    xs.addEventListener('click', ()=>{
+      if(state.pop.length <= 1) return;
+      state.pop.splice(i, 1);
+      if(state.sel >= state.pop.length) state.sel = state.pop.length - 1;
+      else if(state.sel > i) state.sel--;
+      renderPopList(); syncPopEditor(); scheduleRestart();
+    });
+    row.append(pick, win, share, xs);
+    box.append(row);
+  });
+  $('sumPop').textContent = state.pop.length + ' 类';
+  $('btnAddPop').disabled = state.pop.length >= MAX_CLASSES;
+  $('btnDupPop').disabled = state.pop.length >= MAX_CLASSES;
+  updatePopShares();
+}
+function syncPopEditor(){
+  if(!$('shape')) return;
+  if(state.sel < 0 || state.sel >= state.pop.length) state.sel = Math.max(0, state.pop.length-1);
+  const c = curPop();
+  $('shape').value = String(c.type);
+  $('aspect').value = String(+c.aspect || 0.9);
+  $('vAspect').textContent = (+c.aspect || 0.9).toFixed(2);
+  updatePopEditorLabel();
+  applyShapeUI();
+}
 function applyShapeUI(){
   const box = $('aspectBox'), hint = $('shapeHint');
   if(state.shape === 0){
@@ -1723,7 +2030,22 @@ function applyShapeUI(){
 }
 $('shape').addEventListener('change', e=>{
   state.shape = parseInt(e.target.value, 10);
+  updatePopLabels();
   applyShapeUI(); scheduleRestart();
+});
+$('btnAddPop').addEventListener('click', ()=>{
+  if(state.pop.length >= MAX_CLASSES) return;
+  state.pop.push({type:0, aspect:0.9, weight:1, profilePts:DEFAULT_PROFILE.map(p=>({...p}))});
+  state.sel = state.pop.length - 1;
+  renderPopList(); syncPopEditor(); scheduleRestart();
+});
+$('btnDupPop').addEventListener('click', ()=>{
+  if(state.pop.length >= MAX_CLASSES) return;
+  const c = curPop();
+  state.pop.push({type:c.type, aspect:+c.aspect || 0.9, weight:Math.max(0, +c.weight || 0),
+                  profilePts:c.profilePts.map(p=>({...p}))});
+  state.sel = state.pop.length - 1;
+  renderPopList(); syncPopEditor(); scheduleRestart();
 });
 
 function pointerToProfile(e){
@@ -1774,8 +2096,8 @@ $('btnResetShape').addEventListener('click', ()=>{
   state.profilePts = DEFAULT_PROFILE.map(p=>({...p}));
   drawShapePreview(); scheduleRestart();
 });
-$('shape').value = '0';
-applyShapeUI();
+renderPopList();
+syncPopEditor();
 
 // 球形径向（散射角）剖面：从当前二维散射图按镜头投影反算角度并做径向平均。
 function drawScatteringProfile(){
@@ -1784,10 +2106,9 @@ function drawScatteringProfile(){
   const w = cv.width, h = cv.height;
   g.clearRect(0,0,w,h);
   g.fillStyle='#081119'; g.fillRect(0,0,w,h);
-  if(state.shape !== 0){
+  if(!popIsSphereOnly()){
     g.fillStyle='#9db3c4'; g.font='11px ui-monospace,monospace';
-    g.fillText('1D 径向剖面仅用于球形；其他形状请看二维散射图。', 12, 58);
-    $('profileHint').textContent = '球形：从当前二维散射图做径向平均（已含太阳圆面与色散）；受自动曝光影响，显示相对亮度。';
+    g.fillText('1D 径向剖面仅用于全部水滴为球形；当前为混合/非球形，请看二维散射图。', 12, 58);
     return;
   }
   const W = canvas.width, H = canvas.height;
@@ -1853,7 +2174,8 @@ function drawScatteringProfile(){
 }
 $('btnProfile').addEventListener('click', ()=>{
   const det = $('profileSec').closest('details'); if(det) det.open = true;
-  if(state.shape===0) drawScatteringProfile(); else { $('profileSec').style.display=''; drawScatteringProfile(); }
+  $('profileSec').style.display = '';
+  drawScatteringProfile();
 });
 
 // ---------- 参考灯光源：9 波段光谱编辑 ----------
@@ -1872,6 +2194,7 @@ function syncSpectrumUI(tempDisplay=null){
   $('specTemp').value = String(T);
   $('vSpecTemp').textContent = T.toFixed(0) + ' K';
   $('specHint').textContent = `当前约 ${T.toFixed(0)} K · 9 波段 400–700 nm；颜色由光谱决定。`;
+  if($('sumSpec')) $('sumSpec').textContent = T.toFixed(0) + ' K';
 }
 function buildSpectrumUI(){
   const box = $('specBands');
@@ -1912,7 +2235,7 @@ function buildSpectrumUI(){
 }
 buildSpectrumUI();
 $('lens').addEventListener('change', e=>{ state.lens = parseInt(e.target.value,10); scheduleRestart(); });
-$('res').addEventListener('change', e=>{ state.res = parseInt(e.target.value,10); canvas.width=state.res; canvas.height=state.res; scheduleRestart(); });
+$('res').addEventListener('change', e=>{ state.res = parseInt(e.target.value,10); canvas.width=state.res; canvas.height=state.res; updateViewSummary(); scheduleRestart(); });
 $('autoExp').addEventListener('change', e=>{ state.autoExp = e.target.checked; });
 $('mode').addEventListener('change', e=>{
   const was = state.running;
@@ -1928,6 +2251,7 @@ function syncOrderRange(changed){
   $('orderMax').value = String(hi);
   state.orderMin = lo; state.orderMax = hi;
   $('vOrders').textContent = (lo === hi) ? String(lo) : (lo + '–' + hi);
+  if($('sumOrders')) $('sumOrders').textContent = $('vOrders').textContent;
   scheduleRestart();
 }
 $('orderMin').addEventListener('change', ()=>syncOrderRange('min'));
@@ -1935,12 +2259,11 @@ $('orderMax').addEventListener('change', ()=>syncOrderRange('max'));
 $('orderMin').value = String(state.orderMin);
 $('orderMax').value = String(state.orderMax);
 $('vOrders').textContent = state.orderMin === state.orderMax ? String(state.orderMin) : (state.orderMin + '–' + state.orderMax);
+if($('sumOrders')) $('sumOrders').textContent = $('vOrders').textContent;
 $('btnRun').addEventListener('click', ()=>{
-  if(state.running) return;
-  startRender();
+  if(state.running) stopRender(); else startRender();
 });
-$('btnStop').addEventListener('click', stopRender);
-$('btnReset').addEventListener('click', ()=>{ stopRender(); resetRender(); $('btnRun').textContent = '开始'; });
+$('btnReset').addEventListener('click', ()=>{ stopRender(); resetRender(); });
 $('btnShot').addEventListener('click', ()=>{
   const a = document.createElement('a');
   a.href = canvas.toDataURL('image/png'); a.download = 'rainbow.png'; a.click();

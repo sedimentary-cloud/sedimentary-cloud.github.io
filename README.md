@@ -7,7 +7,7 @@
 - `index.html` — 首页，卡片列表（条目写在文件底部的 `NOTES` 数组里）
 - `divergent_halo.html` — 发散光冰晕（有限距离光源）；**本站既源码即发布页面**
 - `ice_halo.html` — 冰晶折射光线追踪（平行日光、GPU/CPU）
-- `rainbow.html` — 凸轴对称水滴彩虹（平行日光、有限太阳圆面、可编辑光源光谱、内反射至 20 阶、GPU/CPU 同源内核）
+- `rainbow.html` — 凸轴对称水滴彩虹（平行日光、有限太阳圆面、可编辑水滴种群与光线预算（默认 300M）、光滑馒头形预设、光源 9 波段光谱、内反射至 20 阶、2048 分辨率、主题可折叠参数栏、GPU/CPU 同源内核）
 - `.nojekyll` — 关闭 Jekyll，避免下划线开头的文件被忽略
 
 ## 新增一篇随笔
@@ -70,6 +70,8 @@ node tools/rb-symmetry.mjs     # 镜像对称与太阳在 90° 轴向的旋转�
 node tools/rb-ui.mjs           # 自定义 2D 截面拖动、GPU 渲染、剖面视图
 node tools/rb-spectrum.mjs     # 光源光谱编辑（色温/取色器/9 波段）与折叠面板
 node tools/rb-orders.mjs       # 数字内反射阶次输入、0–20 校验与高阶 GPU 渲染
+node tools/rb-pop-ui.mjs       # 水滴种群列表、权重归一、逐光线分类采样与多类渲染
+node tools/rb-budget.mjs       # 300M 预算自动停止、开始清屏、开始/暂停单按钮、2048 分辨率
 node tools/rb-mode-switch.mjs  # 运行中 GPU ↔ CPU 切换
 node baseline/run.mjs --check   # 既有冰晶页面回归基线
 node baseline/rainbow.mjs --check # 新增彩虹物理基线（需 8765 服务与 CDP Chrome）

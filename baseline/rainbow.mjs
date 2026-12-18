@@ -73,7 +73,7 @@ const got = await page.eval(`(async()=>{
   }
   const out={};
   for(const c of ${JSON.stringify(cases)}){
-    const st=__rb.state; st.alt=c.alt; st.dia=c.dia; st.shape=c.shape; st.aspect=c.aspect; st.seed=12345;
+    const st=__rb.state; st.alt=c.alt; st.dia=c.dia; st.shape=c.shape; st.aspect=c.aspect; st.seed=12345; st.orderMin=1; st.orderMax=3;
     const raw=await __rb.cpuTraceRaw(N);
     out[c.id]={...metrics(raw), analytic:c.analytic};
   }

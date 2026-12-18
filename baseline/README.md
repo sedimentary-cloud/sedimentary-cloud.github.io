@@ -27,6 +27,7 @@
 
 ## 水滴彩虹物理基线
 
+`rainbow.mjs` 会把内反射显示范围固定为 1–3 阶（4 个输出槽）再取 32768 条 CPU raw 光线，避免页面默认阶次变化影响基线。
 `rainbow.mjs` / `rainbow-baseline.json` 记录固定 seed、固定 32768 条 CPU raw 光线的
 9 波段行为：
 
