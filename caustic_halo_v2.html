@@ -158,6 +158,20 @@ TIR kink kTirKink ┈ 橙
           <label><input type="checkbox" id="showKink" checked>TIR kink</label>
           <label><input type="checkbox" id="showRings" checked>参考圈</label>
         </div>
+        <div class="row"><label>天球投影</label><select id="projSel">
+          <option value="aeqd">等距方位（默认）</option>
+          <option value="stereo">球极平面</option>
+          <option value="ortho">正射</option>
+          <option value="gnomonic">心射（视场 60°）</option>
+        </select></div>
+        <div class="row"><label>相机方位</label><span class="val" id="vCamAz">270°</span></div>
+        <input type="range" id="camAz" min="0" max="360" step="1" value="270">
+        <div class="row"><label>相机高度</label><span class="val" id="vCamAlt">90°</span></div>
+        <input type="range" id="camAlt" min="-90" max="90" step="1" value="90">
+        <div class="row"><label>相机横滚</label><span class="val" id="vCamRoll">0°</span></div>
+        <input type="range" id="camRoll" min="-180" max="180" step="1" value="0">
+        <button id="btnResetView" style="width:auto;margin:4px 0 2px;padding:3px 9px;font-size:11px">重置视角</button>
+        <div class="hint">投影与相机只改变天空画面的显示方式，不改变曲线/分类数据。相机高度 90° 是向下看天顶（方位 270°、横滚 0° 与原视图一致）；横滚绕视线旋转。</div>
       </div>
     </details>
 
@@ -928,7 +942,7 @@ const MANIFOLDS={
 const SHAPE0={type:0,height:1.2,upper:0.3,lower:0.3,wedge:28,n:1.31};
 const state={shape:Object.assign({},SHAPE0),pathText:'3-5',preset:'plate',sunAlt:20,
   show:{arc:true,fold:true,cusp:true,pointimage:true,boundary:true,kink:true,rings:true}};
-state.sym={P:true,B:true,D:true}; state.op={A:true,B:true}; state.check=false;
+state.sym={P:true,B:true,D:true}; state.op={A:true,B:true}; state.check=false; state.proj='aeqd'; state.camAz=270; state.camAlt=90; state.camRoll=0;
 let crystal=null,pint=null,parsed=null,err='',results=null;
 const view={W:0,H:0,dpr:1,cx:0,cy:0,R:0};
 
@@ -1840,6 +1854,8 @@ function readUI(){
   state.sym={P:$('symP').checked,B:$('symB').checked,D:$('symD').checked};
   state.op={A:$('opA').checked,B:$('opB').checked};
   state.check=$('symCheck').checked;
+  state.proj=$('projSel').value;
+  state.camAz=parseFloat($('camAz').value); state.camAlt=parseFloat($('camAlt').value); state.camRoll=parseFloat($('camRoll').value);
 }
 function syncUI(){
   $('vHeight').textContent=state.shape.height.toFixed(2);
@@ -1848,10 +1864,12 @@ function syncUI(){
   $('vLower').textContent=state.shape.lower.toFixed(2);
   $('vWedge').textContent=state.shape.wedge.toFixed(0)+'°';
   $('vSun').textContent=state.sunAlt.toFixed(0)+'°';
+  $('vCamAz').textContent=state.camAz.toFixed(0)+'°'; $('vCamAlt').textContent=state.camAlt.toFixed(0)+'°'; $('vCamRoll').textContent=state.camRoll.toFixed(0)+'°';
   $('sumPreset').textContent=MANIFOLDS[state.preset].label;
   $('orientInfo').textContent=MANIFOLDS[state.preset].info;
   $('sumShape').textContent=(state.shape.type===1?'pyramid':'prism')+' · h '+state.shape.height.toFixed(2)+' · n '+state.shape.n.toFixed(3);
-  $('hud').textContent='冰晶焦散 v2 · '+MANIFOLDS[state.preset].label+' · 太阳高度 '+state.sunAlt.toFixed(1)+'°';
+  const pj={aeqd:'等距方位',stereo:'球极平面',ortho:'正射',gnomonic:'心射'}[state.proj]||state.proj;
+  $('hud').textContent='冰晶焦散 v2 · '+MANIFOLDS[state.preset].label+' · 太阳高度 '+state.sunAlt.toFixed(1)+'° · '+pj+' · 相机 az '+state.camAz.toFixed(0)+'° alt '+state.camAlt.toFixed(0)+'° roll '+state.camRoll.toFixed(0)+'°';
 }
 
 let pathListV2=[], renderListV2=[], mirrorWordsV2=[], mirrorWordV2=null, altProperWordV2=null; let symSummaryV2='';
@@ -2085,13 +2103,30 @@ function resizeCanvas(){
   if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){ cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr); }
   view.W=w; view.H=h; view.dpr=dpr; view.cx=w/2; view.cy=h/2; view.R=Math.min(w,h)*0.46;
 }
+let camBasis={f:[0,0,1],right:[1,0,0],up:[0,1,0]};
+function updateCamBasis(){
+  const az=state.camAz*DEG,alt=state.camAlt*DEG,roll=state.camRoll*DEG;
+  const f=[Math.cos(alt)*Math.cos(az),Math.cos(alt)*Math.sin(az),Math.sin(alt)];
+  const er=[-Math.sin(az),Math.cos(az),0];
+  const eu=[-Math.sin(alt)*Math.cos(az),-Math.sin(alt)*Math.sin(az),Math.cos(alt)];
+  const c=Math.cos(roll),s=Math.sin(roll);
+  camBasis={f,right:[c*er[0]+s*eu[0],c*er[1]+s*eu[1],c*er[2]+s*eu[2]],up:[-s*er[0]+c*eu[0],-s*er[1]+c*eu[1],-s*er[2]+c*eu[2]]};
+}
 function skyProjRaw(u){
-  const z=clamp(u[2],-1,1); const zen=Math.acos(z); const az=Math.atan2(u[1],u[0]);
-  return [view.cx+zen/Math.PI*2*view.R*Math.cos(az), view.cy-zen/Math.PI*2*view.R*Math.sin(az)];
+  const z=clamp(vdot(u,camBasis.f),-1,1); const th=Math.acos(z);
+  if(th>Math.PI/2+1e-6) return null;
+  let rho;
+  if(state.proj==='ortho') rho=Math.sin(th);
+  else if(state.proj==='stereo') rho=Math.tan(th/2);
+  else if(state.proj==='gnomonic'){ if(th>Math.PI/3+1e-6) return null; rho=Math.tan(th)/Math.tan(Math.PI/3); }
+  else rho=th/(Math.PI/2);
+  const x=vdot(u,camBasis.right), y=vdot(u,camBasis.up), st=Math.sin(th);
+  if(st<1e-12) return [view.cx,view.cy];
+  const k=view.R*rho/st;
+  return [view.cx+k*x,view.cy-k*y];
 }
 function skyProj(u){
-  const z=clamp(u[2],-1,1); const zen=Math.acos(z);
-  if(zen>Math.PI/2+1e-6) return null;
+  if(u[2] < -1e-9) return null;  // keep showing the sky above the horizon
   return skyProjRaw(u);
 }
 function strokeSky(us,color,lw,dash){
@@ -2110,12 +2145,14 @@ function draw(){
   const cv=$('view'); ctx2d=cv.getContext('2d'); resizeCanvas();
   const ctx=ctx2d; ctx.setTransform(view.dpr,0,0,view.dpr,0,0); ctx.clearRect(0,0,view.W,view.H);
   const cx=view.cx,cy=view.cy,R=view.R;
+  updateCamBasis();
   ctx.beginPath(); ctx.arc(cx,cy,R,0,TAU); ctx.fillStyle='rgba(10,20,30,.7)'; ctx.fill();
   ctx.strokeStyle=COL.grid; ctx.lineWidth=1;
-  for(const alt of [0,30,60]){ const zen=Math.PI/2-alt*DEG; const r=zen/Math.PI*2*R; ctx.beginPath(); ctx.arc(cx,cy,r,0,TAU); ctx.stroke(); }
-  for(let a=0;a<360;a+=30){ const az=a*DEG; ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx+R*Math.cos(az),cy-R*Math.sin(az)); ctx.stroke(); }
+  for(const alt of [30,60]){ const pts=[]; const ca=Math.cos(alt*DEG),sa=Math.sin(alt*DEG); for(let k=0;k<=360;k+=2){ const az=k*DEG; pts.push([ca*Math.cos(az),ca*Math.sin(az),sa]); } strokeSky(pts,COL.grid,1,[]); }
+  { const pts=[]; for(let k=0;k<=360;k+=2){ const az=k*DEG; pts.push([Math.cos(az),Math.sin(az),0]); } strokeSky(pts,COL.grid,1,[]); }
+  for(let az=0;az<360;az+=30){ const pts=[]; const ca=Math.cos(az*DEG),sa=Math.sin(az*DEG); for(let alt=0;alt<=90;alt+=2){ const cal=Math.cos(alt*DEG),sal=Math.sin(alt*DEG); pts.push([cal*ca,cal*sa,sal]); } strokeSky(pts,COL.grid,1,[]); }
   ctx.fillStyle='#5f7890'; ctx.font='11px ui-monospace,monospace'; ctx.textAlign='center';
-  ctx.fillText('天顶',cx,cy-6); ctx.fillText('地平线',cx,cy+R-7);
+  { const zp=skyProj([0,0,1]); if(zp) ctx.fillText('天顶',zp[0],zp[1]-6); }
   if(state.show.rings){ strokeSky(circleAroundSun(22*DEG,240),COL.ring,1,[3,4]); strokeSky(circleAroundSun(46*DEG,240),COL.ring,1,[3,4]); }
   const sun=sunDirVec();
   if(results){
@@ -2165,6 +2202,9 @@ function bind(){
   $('pathText').addEventListener('input',adj);
   for(const id of ['showArc','showFold','showCusp','showPoint','showBoundary','showKink','showRings']) $(id).addEventListener('change',()=>{ readUI(); draw(); });
   for(const id of ['symP','symB','symD','opA','opB','symCheck']) $(id).addEventListener('change',adj);
+  $('projSel').addEventListener('change',()=>{ readUI(); syncUI(); draw(); });
+  for(const id of ['camAz','camAlt','camRoll']) $(id).addEventListener('input',()=>{ readUI(); syncUI(); draw(); });
+  $('btnResetView').addEventListener('click',()=>{ $('projSel').value='aeqd'; $('camAz').value='270'; $('camAlt').value='90'; $('camRoll').value='0'; readUI(); syncUI(); draw(); });
   $('btnRecompute').addEventListener('click',adj);
   window.addEventListener('resize',()=>{ resizeCanvas(); draw(); });
 }
