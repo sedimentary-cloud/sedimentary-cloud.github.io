@@ -76,8 +76,10 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
 - ~~proper 代表覆盖差异~~ **已修复（验收范围内）**：fallback seeds 20%/80% + 重叠阈值 0.9 后，column 3-5 两代表 5 curves / 2 cusp，pyramid 3-26 与 3-16 都是 5 arcs + 2 cusp；9 个验收 case 开 symCheck 全部一致。不宣称对所有可能路径都完备。
 
 - **Hessian 认证的 X 交叉拓扑**：未实现；不靠角度接枝。
-- **BoundaryWalker / 角点 / 闭环状态**：未实现。边界与 kink 是 52 次二分精化的网格等值线；
-  closed 只来自 chainSegs，`walker:false`。
+- **BoundaryWalker / 角点 / 闭环状态**：Walker 未实现。边界与 kink 是 52 次二分精化的网格等值线；
+  closed 只来自 chainSegs，`walker:false`。新增 `results.corners`：exitTIR∩aperture 的
+  **折线交点候选**（status:'polyline-intersection', certified:false；不是 walker 认证角点）。
+  column 3-5 有 4 个候选；3-5-1-7 / 3-1-6 / 1-3-2-4-1 为 0。boundary/kink 对象现在带 `params`。
 - **rank-1 一般曲线 fiber**：未做；只有轴对齐 base + 边界细 fiber。
 - **scope 外**：random/SO(3) sky fiber、BandSum、点光源 3D、波长/强度/Fresnel/谱学 TIR。
 

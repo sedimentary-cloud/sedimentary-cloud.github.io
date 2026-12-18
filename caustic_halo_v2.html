@@ -166,7 +166,7 @@ TIR kink kTirKink ┈ 橙
         <div class="hint"><b>已实现并实测：</b>PathIntrinsic（M、n_a、Mᵀn_b、fold_dot、wedge、slab、identity、rank-0）；Jet/Jet2 精确 AD；PoseManifold（Plate/Parry 1D；Column / Lowitz 整圈 torus 2D）；J_reg 延拓（残差/grad/turning/step/Newton 预算）；cusp 52 次二分；kCaustic2D / kCollapsed2D / kPointImage / kFamily1D；轴对齐 rank-1 collapse + 720 点边界 fiber 延伸；boundary 与 TIR kink 每条 crossing 52 次二分；PBD 物理保留、proper 同类只渲染 1 个代表、improper 镜像复用、L1-a/L1-b 算符展开与开关；20%/80% fallback seeds + 重叠去重阈值 0.9（验收 case 的 symCheck 全部一致）。</div>
         <div class="hint" style="color:#ffb86b"><b>明确未完成（不会假装严格）：</b><br>
           • Hessian 认证的 X 交叉拓扑；<br>
-          • boundary walker / 角点 / 闭环状态（现在只是 52 次二分精化后的网格等值线）；<br>
+          • boundary walker 尚未实现；边界/kink 仍是 52 次二分精化的等值线，closed 来自 chainSegs；角点只有 exitTIR∩aperture 的折线交点候选（certified=false）；<br>
           • rank-1 的一般曲线 fiber（只做轴对齐 base + 边界 720 点细扫）；<br>
           • random/SO(3)、点光源 3D、波长/强度，按 v2 范围明确不做。</div>
       </div>
@@ -1365,12 +1365,13 @@ function traceCaustic2D(pint,man){
     const polys=refinedPolys(field,level,evalAt);
     for(const poly of polys){
       const sk=poly.pts.map(p=>skyAt2(p[0],p[1]));
-      if(poly.closed && sk.every(u=>u)){ out.push({kind:'kDomainBoundary',cause,pts:sk,closed:true}); }
+      const par=poly.pts.map(p=>[p[0],p[1]]);
+      if(poly.closed && sk.every(u=>u)){ out.push({kind:'kDomainBoundary',cause,pts:sk,closed:true,params:par}); }
       else{
-        let cur=null;
+        let cur=null,curp=null;
         for(let i=0;i<sk.length;i++){
-          if(sk[i]){ if(!cur){cur=[];out.push({kind:'kDomainBoundary',cause,pts:cur,closed:false});} cur.push(sk[i]); }
-          else cur=null;
+          if(sk[i]){ if(!cur){cur=[];curp=[];out.push({kind:'kDomainBoundary',cause,pts:cur,closed:false,params:curp});} cur.push(sk[i]); curp.push(par[i]); }
+          else {cur=null;curp=null;}
         }
       }
     }
@@ -1384,27 +1385,57 @@ function traceCaustic2D(pint,man){
       const polys=refinedPolys(KF[jj],0,kvAt(jj));
       for(const poly of polys){
         const sk=poly.pts.map(p=>skyAt2(p[0],p[1]));
-        if(poly.closed && sk.every(u=>u)) kinks.push({kind:'kTirKink',face:pint.std[jj+1],pts:sk,closed:true});
+        const par=poly.pts.map(p=>[p[0],p[1]]);
+        if(poly.closed && sk.every(u=>u)) kinks.push({kind:'kTirKink',face:pint.std[jj+1],pts:sk,closed:true,params:par});
         else{
-          let cur=null;
+          let cur=null,curp=null;
           for(let i=0;i<sk.length;i++){
-            if(sk[i]){ if(!cur){cur=[];kinks.push({kind:'kTirKink',face:pint.std[jj+1],pts:cur,closed:false});} cur.push(sk[i]); }
-            else cur=null;
+            if(sk[i]){ if(!cur){cur=[];curp=[];kinks.push({kind:'kTirKink',face:pint.std[jj+1],pts:cur,closed:false,params:curp});} cur.push(sk[i]); curp.push(par[i]); }
+            else {cur=null;curp=null;}
           }
         }
       }
     }
   }
   for(const b of boundaries) b.coverage={method:'grid-contour+52bisection',bisectionIters:LU2D.bisectionIters,walker:false};
+  for(const b of boundaries) b.coverage={method:'grid-contour+52bisection',bisectionIters:LU2D.bisectionIters,walker:false};
   for(const k of kinks) k.coverage={method:'grid-contour+52bisection',bisectionIters:LU2D.bisectionIters,walker:false};
+  // corner candidates: intersections of exit-TIR and aperture boundary polylines in parameter space.
+  // These are polyline-intersection candidates (not yet boundary-walker-certified corners).
+  const corners=[];
+  {
+    const segInt=(p,p2,q,q2)=>{
+      const r=[p2[0]-p[0],p2[1]-p[1]],w=[q2[0]-q[0],q2[1]-q[1]];
+      const den=r[0]*w[1]-r[1]*w[0]; if(Math.abs(den)<1e-14) return null;
+      const t=((q[0]-p[0])*w[1]-(q[1]-p[1])*w[0])/den;
+      const u=((q[0]-p[0])*r[1]-(q[1]-p[1])*r[0])/den;
+      if(t>=0&&t<=1&&u>=0&&u<=1) return [p[0]+t*r[0],p[1]+t*r[1]];
+      return null;
+    };
+    const hit=[]; const B1=boundaries.filter(b=>b.cause==='exitTIR'&&b.params), B2=boundaries.filter(b=>b.cause==='aperture'&&b.params);
+    for(const A of B1) for(const B of B2){
+      const pa=A.params, pb=B.params;
+      for(let i=0;i<pa.length-1+((A.closed)?1:0);i++){
+        const i2=(i+1)%pa.length;
+        for(let j=0;j<pb.length-1+((B.closed)?1:0);j++){
+          const j2=(j+1)%pb.length;
+          const x=segInt(pa[i],pa[i2],pb[j],pb[j2]); if(!x) continue;
+          if(hit.some(q=>Math.hypot(q[0]-x[0],q[1]-x[1])<1e-4)) continue;
+          hit.push(x);
+          const sky=skyAt2(x[0],x[1]);
+          corners.push({kind:'kCorner',cause:'exitTIR∩aperture',q:x,sky,status:'polyline-intersection',certified:false});
+        }
+      }
+    }
+  }
   if(rankValid===0){
     return {curves:[],scanSamples:N,nodeCount:0,boundaryCount:0,budgetHit:false,preset:state.preset,pathStd:pint.std.slice(),
-      boundaries:[], kinks:[], note:'no valid grid pose (domain empty at this sampling)'};
+      boundaries:[], kinks:[], corners, note:'no valid grid pose (domain empty at this sampling)'};
   }
   if(rankMaxS1<=1e-7){
     return {curves:[{kind:'kCollapsed2D',segments:[{kind:'kPointImage',pts:[rankFirstSky],qs:[]}],events:[],
       closed:false,coverage:{nodes:1,scanSamples:N,budgetHit:false,bisectionIters:LU2D.bisectionIters}}],
-      scanSamples:N,nodeCount:1,boundaryCount:boundaries.length,boundaries,kinks,budgetHit:false,preset:state.preset,pathStd:pint.std.slice()};
+      scanSamples:N,nodeCount:1,boundaryCount:boundaries.length,boundaries,kinks,corners,budgetHit:false,preset:state.preset,pathStd:pint.std.slice()};
   }
 
   // rank-one collapse: image built from the grid's valid U, per base; the v1 helper
@@ -1415,7 +1446,7 @@ function traceCaustic2D(pint,man){
     const runs=collapsedImageFromGrid(U,cntA,cntB,perA,perB,{a0:loA,a1:hiA,b0:loB,b1:hiB,sky:colSky});
     const curves=runs.map(r=>({kind:'kCollapsed2D',segments:[{kind:'kArc',pts:r.pts,qs:[]}],events:[],
       closed:!!r.closed,coverage:{nodes:r.pts.length,scanSamples:N,budgetHit:false,bisectionIters:LU2D.bisectionIters}}));
-    return {curves,scanSamples:N,nodeCount:curves.reduce((s,c)=>s+c.segments[0].pts.length,0),boundaryCount:boundaries.length,boundaries,kinks,
+    return {curves,scanSamples:N,nodeCount:curves.reduce((s,c)=>s+c.segments[0].pts.length,0),boundaryCount:boundaries.length,boundaries,kinks,corners,
       budgetHit:false,preset:state.preset,pathStd:pint.std.slice(),note:runs.length?'':'rank-1 collapse: no axis-aligned base image'};
   }
 
@@ -1666,7 +1697,7 @@ function traceCaustic2D(pint,man){
     curves.push({kind:'kCaustic2D',segments:segsOut,events:evs,closed:ch.closed,coverage});
   }
   return {curves,scanSamples:N,nodeCount:curves.reduce((s,c)=>s+c.segments.reduce((t,g)=>t+g.pts.length,0),0),
-    boundaryCount:boundaries.length,boundaries,kinks,budgetHit,preset:state.preset,pathStd:pint.std.slice()};
+    boundaryCount:boundaries.length,boundaries,kinks,corners,budgetHit,preset:state.preset,pathStd:pint.std.slice()};
 }
 
 // ---------------- UI helpers ----------------
@@ -1779,11 +1810,12 @@ function buildPathListV2(){
   window.__v2Sym={properList,improperList,pathList:pathListV2,renderList:renderListV2,mirrorWord:mirrorWordV2,mirrorWords:mirrorWordsV2,perms:perms.length,opAll,opCovered,opNew,opOverflow};
 }
 function mergeV2Results(list){
-  const out={curves:[],boundaries:[],kinks:[],scanSamples:0,nodeCount:0,boundaryCount:0,budgetHit:false,ms:0};
+  const out={curves:[],boundaries:[],kinks:[],corners:[],scanSamples:0,nodeCount:0,boundaryCount:0,budgetHit:false,ms:0};
   for(const r of list){
     if(r.curves) out.curves.push(...r.curves);
     if(r.boundaries) out.boundaries.push(...r.boundaries);
     if(r.kinks) out.kinks.push(...r.kinks);
+    if(r.corners) out.corners.push(...r.corners);
     out.scanSamples+=r.scanSamples||0; out.nodeCount+=r.nodeCount||0; out.boundaryCount+=r.boundaryCount||0;
     if(r.budgetHit) out.budgetHit=true;
   }
@@ -1791,13 +1823,14 @@ function mergeV2Results(list){
 }
 function mirrorSkyV2(u){ return [u[0],-u[1],u[2]]; }   // reflect across the solar vertical plane (x-z)
 function mirrorResultV2(r,label){
-  const out={curves:[],boundaries:[],kinks:[],scanSamples:r.scanSamples,nodeCount:r.nodeCount,
+  const out={curves:[],boundaries:[],kinks:[],corners:[],scanSamples:r.scanSamples,nodeCount:r.nodeCount,
     boundaryCount:r.boundaryCount,budgetHit:r.budgetHit,ms:0,pathStd:label,mirrored:true};
   out.curves=(r.curves||[]).map(c=>({...c,pathStd:label,mirrored:true,
     segments:c.segments.map(s=>({...s,pts:s.pts.map(mirrorSkyV2),qs:s.qs?s.qs.slice():[]})),
     events:(c.events||[]).map(e=>e.sky?({...e,sky:mirrorSkyV2(e.sky)}):{...e})}));
   out.boundaries=(r.boundaries||[]).map(b=>({...b,pathStd:label,mirrored:true,pts:b.pts.map(mirrorSkyV2)}));
   out.kinks=(r.kinks||[]).map(k=>({...k,pathStd:label,mirrored:true,pts:k.pts.map(mirrorSkyV2)}));
+  out.corners=(r.corners||[]).map(c=>({...c,pathStd:label,mirrored:true,sky:c.sky?mirrorSkyV2(c.sky):null}));
   return out;
 }
 function rebuild(){
@@ -1842,7 +1875,10 @@ function updateInspector(){
     const bClosed=results.boundaries.filter(b=>b.closed).length;
     h+='<div class="cv"><div class="cvhead"><b>kDomainBoundary</b> <span>'+results.boundaries.length+' curve(s)</span></div>'+
        '<div class="cvrow">'+Object.keys(bc).map(k=>k+' ×'+bc[k]).join(' · ')+' · closed '+bClosed+' / open '+(results.boundaries.length-bClosed)+'</div>'+
-       '<div class="cvrow dim">由出口 Snell TIR 与口径 cutoff 的网格等值线得到；每条 crossing 已做 52 次二分精化；尚无 boundary walker / 角点 / 闭环状态</div></div>';
+       '<div class="cvrow dim">由出口 Snell TIR 与口径 cutoff 的网格等值线得到；每条 crossing 已做 52 次二分精化；closed 来自 chainSegs；角点 = exitTIR∩aperture 折线交点候选（未认证）；尚无 boundary walker</div></div>';
+  }
+  if(results.corners && results.corners.length){
+    h+='<div class="cv"><div class="cvhead"><b>kCorner (candidates)</b> <span>'+results.corners.length+'</span></div><div class="cvrow">exitTIR∩aperture 的折线交会；certified=false，尚未由 boundary walker 认证</div></div>';
   }
   if(results.kinks && results.kinks.length){
     const faces={}; for(const k of results.kinks) faces[k.face]=(faces[k.face]||0)+1;
@@ -1871,6 +1907,7 @@ function compute(){
       if(r.curves) for(const c of r.curves) c.pathStd=label;
       if(r.boundaries) for(const b of r.boundaries) b.pathStd=label;
       if(r.kinks) for(const k of r.kinks) k.pathStd=label;
+      if(r.corners) for(const c of r.corners) c.pathStd=label;
       rs.push(r);
       if(ti===0) properRes=r;
       const mw=mirrorWordsV2[ti];
@@ -1968,6 +2005,7 @@ function draw(){
         strokeSky(b.pts,COL.boundary,1.25,b.cause==='exitTIR'?[6,4]:[2,4]);
       }
     }
+    if(results.corners && state.show.boundary){ for(const c of results.corners){ if(c.sky) dotSky(c.sky,'#ffffff',2.2); } }
     if(results.kinks){
       for(const b of results.kinks){ if(!state.show.kink) break; strokeSky(b.pts,COL.kink,1.2,[1,2]); }
     }
