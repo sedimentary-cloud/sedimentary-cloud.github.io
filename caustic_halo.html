@@ -468,18 +468,47 @@ function dirAt(a,b,allowTir){
   if(tr.tir && !allowTir) return null;
   return tr.u;
 }
+// 方向对取向参数 (a,b) 的导数；一侧失效（TIR/背面/口径空）时改用该侧的单边差分，
+// 避免等值线在边界附近因“邻点无效”被撕成碎片、出现假 cusp
+function uDerivs(a,b,allowTir,h){
+  h=h||2e-4;
+  const P=PRESETS[state.preset], n=state.shape.n, k=lightDir();
+  const at=(da,db)=>{
+    const tr=traceRay(crystal,pathIdx,n,k,P.R(a+da,b+db));
+    if(!tr.ok) return null;
+    if(tr.tir&&!allowTir) return null;
+    return tr.u;
+  };
+  const u0=at(0,0); if(!u0) return null;
+  const axis=(da,db)=>{
+    const p=at(h*da,h*db), m=at(-h*da,-h*db);
+    if(p&&m) return [(p[0]-m[0])/(2*h),(p[1]-m[1])/(2*h),(p[2]-m[2])/(2*h)];
+    if(p){
+      const p2=at(2*h*da,2*h*db);
+      if(p2) return [(-3*u0[0]+4*p[0]-p2[0])/(2*h),(-3*u0[1]+4*p[1]-p2[1])/(2*h),(-3*u0[2]+4*p[2]-p2[2])/(2*h)];
+      return [(p[0]-u0[0])/h,(p[1]-u0[1])/h,(p[2]-u0[2])/h];
+    }
+    if(m){
+      const m2=at(-2*h*da,-2*h*db);
+      if(m2) return [(3*u0[0]-4*m[0]+m2[0])/(2*h),(3*u0[1]-4*m[1]+m2[1])/(2*h),(3*u0[2]-4*m[2]+m2[2])/(2*h)];
+      return [(u0[0]-m[0])/h,(u0[1]-m[1])/h,(u0[2]-m[2])/h];
+    }
+    return null;
+  };
+  const ua=axis(1,0), ub=axis(0,1);
+  if(!ua||!ub) return null;
+  return {u:u0,ua,ub};
+}
 function nullVecAt(a,b){
-  const P=PRESETS[state.preset], n=state.shape.n, k=lightDir(), h=2e-4;
-  const tr=traceRay(crystal,pathIdx,n,k,P.R(a,b));
-  if(!tr.ok||tr.tir) return null;
-  const up=traceRay(crystal,pathIdx,n,k,P.R(a+h,b)), um=traceRay(crystal,pathIdx,n,k,P.R(a-h,b));
-  const vp=traceRay(crystal,pathIdx,n,k,P.R(a,b+h)), vm=traceRay(crystal,pathIdx,n,k,P.R(a,b-h));
-  if(!(up.ok&&!up.tir&&um.ok&&!um.tir&&vp.ok&&!vp.tir&&vm.ok&&!vm.tir)) return null;
-  const ua=[(up.u[0]-um.u[0])/(2*h),(up.u[1]-um.u[1])/(2*h),(up.u[2]-um.u[2])/(2*h)];
-  const ub=[(vp.u[0]-vm.u[0])/(2*h),(vp.u[1]-vm.u[1])/(2*h),(vp.u[2]-vm.u[2])/(2*h)];
-  const va=vdot(ub,ub), vb=-vdot(ua,ub); const L=Math.hypot(va,vb);
+  const dv=uDerivs(a,b,false);
+  if(!dv) return null;
+  const va=vdot(dv.ub,dv.ub), vb=-vdot(dv.ua,dv.ub); const L=Math.hypot(va,vb);
   if(L<1e-12) return null;
   return [va/L,vb/L];
+}
+function jacAt(a,b){
+  const dv=uDerivs(a,b,false);
+  return dv?[dv.ua,dv.ub]:null;
 }
 
 // 2D 参数网格上的等值线段（marching squares，周期维取模；端点带边键）
@@ -570,29 +599,56 @@ function processFields2D(o){
       let pp=poly.pts;
       if(doRefine) pp=refinePoly(pp,fn,2);
       const sky=pp.map(p=>o.skyAt(p[0],p[1],style==='tir'));
-      if(poly.closed) sky.push(sky[0]);
-      curves.push({pts:sky,style,closed:poly.closed});
-      stat[style]++;
-      if(style==='fold'){
-        const n=pp.length; if(n<2) continue;
-        const sarr=new Array(n);
+      // 在映射无效（TIR/路径失效）的顶点处截断，丢弃长度<2 的碎片；避免边界格点产生假曲线
+      const runs=[];
+      if(poly.closed){
+        let start=-1; for(let k=0;k<sky.length;k++){ if(!sky[k]){ start=k; break; } }
+        if(start<0) runs.push({pp,sky,closed:true});
+        else{
+          let cp=[], cs=[];
+          for(let k=1;k<=sky.length;k++){
+            const idx=(start+k)%sky.length;
+            if(sky[idx]){ cp.push(pp[idx]); cs.push(sky[idx]); }
+            else{ if(cs.length>=2) runs.push({pp:cp,sky:cs,closed:false}); cp=[]; cs=[]; }
+          }
+          if(cs.length>=2) runs.push({pp:cp,sky:cs,closed:false});
+        }
+      }else{
+        let cp=[], cs=[];
+        for(let k=0;k<sky.length;k++){
+          if(sky[k]){ cp.push(pp[k]); cs.push(sky[k]); }
+          else{ if(cs.length>=2) runs.push({pp:cp,sky:cs,closed:false}); cp=[]; cs=[]; }
+        }
+        if(cs.length>=2) runs.push({pp:cp,sky:cs,closed:false});
+      }
+      for(const run of runs){
+        const rsky=run.closed?run.sky.concat([run.sky[0]]):run.sky;
+        curves.push({pts:rsky,style,closed:run.closed,param:run.pp});
+        stat[style]++;
+        if(style!=='fold') continue;
+        const p2=run.pp, n=p2.length;
+        if(n<3) continue;
+        const sarr=new Array(n), Timg=new Array(n);
         for(let k=0;k<n;k++){
           let t;
-          if(poly.closed){ const p0=pp[(k-1+n)%n], p1=pp[(k+1)%n]; t=[p1[0]-p0[0],p1[1]-p0[1]]; }
-          else { const p0=pp[Math.max(0,k-1)], p1=pp[Math.min(n-1,k+1)]; t=[p1[0]-p0[0],p1[1]-p0[1]]; }
-          const v=o.nullAt(pp[k][0],pp[k][1]);
+          if(run.closed){ const p0=p2[(k-1+n)%n], p1=p2[(k+1)%n]; t=[p1[0]-p0[0],p1[1]-p0[1]]; }
+          else{ const p0=p2[Math.max(0,k-1)], p1=p2[Math.min(n-1,k+1)]; t=[p1[0]-p0[0],p1[1]-p0[1]]; }
+          let v=null, J=null;
+          if(o.jacAt){ J=o.jacAt(p2[k][0],p2[k][1]); if(J){ const ua=J[0], ub=J[1]; const va=vdot(ub,ub), vb=-vdot(ua,ub); const L=Math.hypot(va,vb); if(L>1e-12) v=[va/L,vb/L]; } }
+          else v=o.nullAt(p2[k][0],p2[k][1]);
           sarr[k]=(v&&(t[0]||t[1]))?(v[0]*t[1]-v[1]*t[0]):null;
+          Timg[k]=(J&&(t[0]||t[1]))?[J[0][0]*t[0]+J[1][0]*t[1], J[0][1]*t[0]+J[1][1]*t[1], J[0][2]*t[0]+J[1][2]*t[1]]:null;
         }
-        const edges=poly.closed?n:n-1;
+        const edges=run.closed?n:n-1;
         for(let k=0;k<edges;k++){
           const k2=(k+1)%n; const s0=sarr[k], s1=sarr[k2];
           if(s0==null||s1==null) continue;
-          if(s0*s1<0){
-            const tt=s0/(s0-s1);
-            const a=pp[k][0]+tt*(pp[k2][0]-pp[k][0]), b=pp[k][1]+tt*(pp[k2][1]-pp[k][1]);
-            const uc=o.skyAt(a,b,false);
-            if(uc) pts.push({u:uc,style:'cusp'});
-          }
+          if(!(s0*s1<0)) continue;
+          if(Timg[k]&&Timg[k2]&&vdot(Timg[k],Timg[k2])>=0) continue;
+          const tt=s0/(s0-s1);
+          const a=p2[k][0]+tt*(p2[k2][0]-p2[k][0]), b=p2[k][1]+tt*(p2[k2][1]-p2[k][1]);
+          const uc=o.skyAt(a,b,false);
+          if(uc) pts.push({u:uc,style:'cusp'});
         }
       }
     }
@@ -636,12 +692,9 @@ function compute2D(){
     H[id]=n*n*(1-tr.ci*tr.ci)-1;
     if(tr.tir) continue;
     U[id*3]=tr.u[0]; U[id*3+1]=tr.u[1]; U[id*3+2]=tr.u[2];
-    const up=traceRay(crystal,pathIdx,n,k,P.R(a+hs,b)), um=traceRay(crystal,pathIdx,n,k,P.R(a-hs,b));
-    const vp=traceRay(crystal,pathIdx,n,k,P.R(a,b+hs)), vm=traceRay(crystal,pathIdx,n,k,P.R(a,b-hs));
-    if(!(up.ok&&!up.tir&&um.ok&&!um.tir&&vp.ok&&!vp.tir&&vm.ok&&!vm.tir)) continue;
-    const ua=[(up.u[0]-um.u[0])/(2*hs),(up.u[1]-um.u[1])/(2*hs),(up.u[2]-um.u[2])/(2*hs)];
-    const ub=[(vp.u[0]-vm.u[0])/(2*hs),(vp.u[1]-vm.u[1])/(2*hs),(vp.u[2]-vm.u[2])/(2*hs)];
-    F[id]=tr.u[0]*(ua[1]*ub[2]-ua[2]*ub[1])+tr.u[1]*(ua[2]*ub[0]-ua[0]*ub[2])+tr.u[2]*(ua[0]*ub[1]-ua[1]*ub[0]);
+    const dv=uDerivs(a,b,false);
+    if(!dv) continue;
+    F[id]=vdot(dv.u,vcross(dv.ua,dv.ub));
   }
   const entryArea=crystal.faces[pathIdx[0]].area||1e-6;
   const epsA=Math.max(1e-12, 1e-4*entryArea);
@@ -652,12 +705,8 @@ function compute2D(){
     const tr=traceRay(crystal,pathIdx,n,k,P.R(a,b));
     if(!tr.ok||tr.tir) return NaN;
     if(!(aperture(crystal,pathIdx,tr.segs).area>0)) return NaN;
-    const up=traceRay(crystal,pathIdx,n,k,P.R(a+hs,b)), um=traceRay(crystal,pathIdx,n,k,P.R(a-hs,b));
-    const vp=traceRay(crystal,pathIdx,n,k,P.R(a,b+hs)), vm=traceRay(crystal,pathIdx,n,k,P.R(a,b-hs));
-    if(!(up.ok&&!up.tir&&um.ok&&!um.tir&&vp.ok&&!vp.tir&&vm.ok&&!vm.tir)) return NaN;
-    const ua=[(up.u[0]-um.u[0])/(2*hs),(up.u[1]-um.u[1])/(2*hs),(up.u[2]-um.u[2])/(2*hs)];
-    const ub=[(vp.u[0]-vm.u[0])/(2*hs),(vp.u[1]-vm.u[1])/(2*hs),(vp.u[2]-vm.u[2])/(2*hs)];
-    return tr.u[0]*(ua[1]*ub[2]-ua[2]*ub[1])+tr.u[1]*(ua[2]*ub[0]-ua[0]*ub[2])+tr.u[2]*(ua[0]*ub[1]-ua[1]*ub[0]);
+    const dv=uDerivs(a,b,false); if(!dv) return NaN;
+    return vdot(dv.u,vcross(dv.ua,dv.ub));
   };
   const hEval=(a,b)=>{
     const tr=traceRay(crystal,pathIdx,n,k,P.R(a,b));
@@ -671,7 +720,7 @@ function compute2D(){
     return aperture(crystal,pathIdx,tr.segs).area;
   };
   const r=processFields2D({F,H,Ap,epsA,cntA,cntB,perA,perB,aAt,bAt,evalF:foldEval,evalH:hEval,evalAp:apEval,
-    skyAt:(a,b,allow)=>dirAt(a,b,allow), nullAt:(a,b)=>nullVecAt(a,b), refineAp:true});
+    skyAt:(a,b,allow)=>dirAt(a,b,allow), nullAt:(a,b)=>nullVecAt(a,b), jacAt:(a,b)=>jacAt(a,b), refineAp:true});
   results={kind:'2d', segs:[], pts:r.pts, dots, curves:r.curves, annuli:[], stats:r.stat, dims:2};
 }
 
