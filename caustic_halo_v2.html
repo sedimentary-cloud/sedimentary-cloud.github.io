@@ -1208,6 +1208,31 @@ function traceFamily1D(pint,man){
     preset:state.preset, pathStd:pint.std.slice()};
 }
 
+// Experimental general-fiber fallback for rank-1 patches where neither coordinate slice is
+// constant: unordered sky samples from the valid grid are clustered by angle and chained
+// by nearest neighbour. Explicitly labelled NOT CERTIFIED.
+function generalCollapsedImageFromGrid(U,cntA,cntB,perA,perB){
+  const pts=[]; const cosTol=Math.cos(0.004);
+  for(let j=0;j<cntB;j++) for(let i=0;i<cntA;i++){ const k=(j*cntA+i)*3; if(!isFinite(U[k])) continue; const u=[U[k],U[k+1],U[k+2]];
+    let dup=false; for(const q of pts){ if(vdot(u,q)>cosTol){ dup=true; break; } }
+    if(!dup) pts.push(u);
+  }
+  if(pts.length<2) return [];
+  const unused=new Set(pts.map((_,i)=>i)); const runs=[];
+  while(unused.size){
+    const st=unused.values().next().value; unused.delete(st);
+    const chain=[pts[st]]; let cur=st;
+    for(;;){
+      let best=-1,bd=Infinity;
+      for(const idx of unused){ const d=Math.acos(clamp(vdot(pts[cur],pts[idx]),-1,1)); if(d<bd){bd=d;best=idx;} }
+      if(best<0||bd>0.12) break;
+      chain.push(pts[best]); unused.delete(best); cur=best;
+    }
+    if(chain.length>=2) runs.push({pts:chain,closed:false});
+  }
+  return runs;
+}
+
 // ================= P2: 2D fold / collapsed (column, lowitz) =================
 const LU2D={gridN:180,rankTol:1e-7,residualTol:1e-12,gradTol:1e-9,speedTol:1e-9,
   initialStep:0.02,minStep:1e-6,maxStep:0.04,maxTurningAngle:0.15,maxNewtonIters:12,
@@ -1484,11 +1509,13 @@ function traceCaustic2D(pint,man){
   if(rankMaxRatio<LU2D.rankTol){
     const colSky=(a,b)=>{ const pd=poseDerivs(man,[a,b]); const tr=traceRay(crystal,pint.idx,n,k,pd.R);
       if(!tr.ok||tr.tir) return null; const ap=aperture(crystal,pint.idx,tr.segs); if(!(ap.area>0)) return null; return tr.u; };
-    const runs=collapsedImageFromGrid(U,cntA,cntB,perA,perB,{a0:loA,a1:hiA,b0:loB,b1:hiB,sky:colSky});
+    let runs=collapsedImageFromGrid(U,cntA,cntB,perA,perB,{a0:loA,a1:hiA,b0:loB,b1:hiB,sky:colSky});
+    let generalFallback=false;
+    if(!runs.length){ runs=generalCollapsedImageFromGrid(U,cntA,cntB,perA,perB); generalFallback=runs.length>0; }
     const curves=runs.map(r=>({kind:'kCollapsed2D',segments:[{kind:'kArc',pts:r.pts,qs:[]}],events:[],
-      closed:!!r.closed,coverage:{nodes:r.pts.length,scanSamples:N,budgetHit:false,bisectionIters:LU2D.bisectionIters}}));
+      closed:!!r.closed,coverage:{nodes:r.pts.length,scanSamples:N,budgetHit:false,bisectionIters:LU2D.bisectionIters,chart:generalFallback?'general-sampled-uncertified':'axis-aligned',certified:!generalFallback}}));
     return {curves,scanSamples:N,nodeCount:curves.reduce((s,c)=>s+c.segments[0].pts.length,0),boundaryCount:boundaries.length,boundaries,kinks,corners,
-      budgetHit:false,preset:state.preset,pathStd:pint.std.slice(),note:runs.length?'':'rank-1 collapse: no axis-aligned base image'};
+      budgetHit:false,preset:state.preset,pathStd:pint.std.slice(),note:generalFallback?'rank-1 general fiber fallback: sampled sky points, uncertified':(runs.length?'':'rank-1 collapse: no axis-aligned base image')};
   }
 
   // ---------- generic rank-2 family: fold locus J_reg=0 ----------
@@ -1508,21 +1535,26 @@ function traceCaustic2D(pint,man){
   const seeds=mPolys.map(m=>{ const p=m.pts[Math.floor(m.pts.length/2)]; return [p[0],p[1]]; });
   // fallback seeds are tried only AFTER every primary midpoint seed, so already-covered curves skip them
   for(const m of mPolys){ const np=m.pts.length; for(const fr of [0.2,0.8]){ const p=m.pts[Math.min(np-1,Math.floor(np*fr))]; seeds.push([p[0],p[1]]); } }
-  dbg.mPolys=mPolys.length; dbg.mPts=mPolys.map(m=>m.pts.length); dbg.seeds=seeds.length; dbg.seedParams=seeds.map(s=>[+s[0].toFixed(3),+s[1].toFixed(3)]);
+  dbg.mPolys=mPolys.length; dbg.mPts=mPolys.map(m=>m.pts.length); dbg.seeds=seeds.length; dbg.seedParams=seeds.map(s=>[+s[0].toFixed(3),+s[1].toFixed(3)]); dbg.mPolySamples=mPolys.map(m=>m.pts.filter((_,i)=>i%10===0).map(p=>[+p[0].toFixed(2),+p[1].toFixed(2)]));
 
+  window.__projDebug=[];
   const project=(p)=>{
     let q=norm2(p.slice());
+    const rec={q0:p.slice(),steps:[]}; window.__projDebug.push(rec);
     let f=foldAt(q[0],q[1]);
     for(let it=0;it<LU2D.maxNewtonIters;it++){
-      if(!f) return null;
-      const g2=f.ga*f.ga+f.gb*f.gb; if(!(g2>gradTol2)) return null;
-      if(acceptable(f,g2)) return q;
+      if(!f){ rec.end='nullf'; return null; }
+      const g2=f.ga*f.ga+f.gb*f.gb; rec.steps.push({q:q.slice(),v:f.v,J:f.J,g2});
+      if(!(g2>gradTol2)){ rec.end='g2'; return null; }
+      if(acceptable(f,g2)){ rec.end='ok'; return q; }
       let st=[-f.v*f.ga/g2,-f.v*f.gb/g2];
       const sl=Math.hypot(st[0],st[1]),mx=0.25; if(sl>mx){ st=[st[0]*mx/sl,st[1]*mx/sl]; }
       q=norm2([q[0]+st[0],q[1]+st[1]]);
       if(!inRange(q)) return null;
       f=foldAt(q[0],q[1]);
     }
+    rec.end='loop';
+    if(f){ const g2=f.ga*f.ga+f.gb*f.gb; if(g2>gradTol2 && Math.abs(f.J)<=1e-8 && Math.abs(f.v)/Math.sqrt(g2)<=5e-10){ rec.end='ok-relaxed'; return q; } }
     return f && acceptable(f,f.ga*f.ga+f.gb*f.gb) ? q : null;
   };
 
@@ -1574,21 +1606,26 @@ function traceCaustic2D(pint,man){
   const visited=[];
   const nearVisited=(p)=>{ for(const q of visited){ if(dist2(p,q)<LU2D.dedupTol) return true; } return false; };
   let chains=[];
+  dbg.seedTries=[];
   for(const sd of seeds){
-    if(nearVisited(sd)) continue;
-    if(chains.length>=LU2D.maxCurves){ budgetHit=true; break; }
-    const p0=project(sd); if(!p0||nearVisited(p0)) continue;
-    const f0=foldAt(p0[0],p0[1]); if(!f0) continue;
-    let t0=[f0.gb,-f0.ga]; const tl=Math.hypot(t0[0],t0[1]); if(!(tl>1e-12)) continue;
+    const tr0={sd:[+sd[0].toFixed(3),+sd[1].toFixed(3)]};
+    dbg.seedTries.push(tr0);
+    if(nearVisited(sd)){ tr0.skip='visited0'; continue; }
+    if(chains.length>=LU2D.maxCurves){ tr0.skip='maxCurves'; budgetHit=true; break; }
+    const p0=project(sd); tr0.p0=p0?[+p0[0].toFixed(4),+p0[1].toFixed(4)]:null;
+    if(!p0||nearVisited(p0)){ tr0.skip=p0?'visitedP0':'projnull'; continue; }
+    const f0=foldAt(p0[0],p0[1]); if(!f0){ tr0.skip='f0null'; continue; }
+    let t0=[f0.gb,-f0.ga]; const tl=Math.hypot(t0[0],t0[1]); if(!(tl>1e-12)){ tr0.skip='tangent'; continue; }
     t0=[t0[0]/tl,t0[1]/tl];
-    const fw=trace(p0,t0);
+    const fw=trace(p0,t0); tr0.fw={n:fw.pts.length,closed:fw.closed,reason:fw.reason};
     let chain;
     if(fw.closed) chain={pts:fw.pts,closed:true,reason:'closed'};
     else{
-      const bw=trace(p0,[-t0[0],-t0[1]]);
+      const bw=trace(p0,[-t0[0],-t0[1]]); tr0.bw={n:bw.pts.length,closed:bw.closed,reason:bw.reason};
       chain={pts:bw.pts.slice().reverse().concat(fw.pts.slice(1)),closed:false,reason:(bw.reason||'?')+' / '+(fw.reason||'?')};
     }
-    if(chain.pts.length<2) continue;
+    if(chain.pts.length<2){ tr0.skip='short'; continue; }
+    tr0.added=chain.pts.length;
     chains.push(chain);
     for(const p of chain.pts) visited.push(p);
   }
@@ -1904,13 +1941,14 @@ function buildPathListV2(){
   window.__v2Sym={properList,improperList,pathList:pathListV2,renderList:renderListV2,mirrorWord:mirrorWordV2,mirrorWords:mirrorWordsV2,perms:perms.length,opAll,opCovered,opNew,opOverflow};
 }
 function mergeV2Results(list){
-  const out={curves:[],boundaries:[],kinks:[],corners:[],junctions:[],scanSamples:0,nodeCount:0,boundaryCount:0,budgetHit:false,ms:0};
+  const out={curves:[],boundaries:[],kinks:[],corners:[],junctions:[],notes:[],scanSamples:0,nodeCount:0,boundaryCount:0,budgetHit:false,ms:0};
   for(const r of list){
     if(r.curves) out.curves.push(...r.curves);
     if(r.boundaries) out.boundaries.push(...r.boundaries);
     if(r.kinks) out.kinks.push(...r.kinks);
     if(r.corners) out.corners.push(...r.corners);
     if(r.junctions) out.junctions.push(...r.junctions);
+    if(r.note) out.notes.push(r.note);
     out.scanSamples+=r.scanSamples||0; out.nodeCount+=r.nodeCount||0; out.boundaryCount+=r.boundaryCount||0;
     if(r.budgetHit) out.budgetHit=true;
   }
@@ -1963,7 +2001,7 @@ function updateInspector(){
     }
     const evc={}; for(const e of c.events) evc[e.kind]=(evc[e.kind]||0)+1;
     if(Object.keys(evc).length) h+='<div class="cvrow">events: '+Object.keys(evc).map(k=>k+' ×'+evc[k]).join(' · ')+'</div>';
-    h+='<div class="cvrow dim">coverage: nodes '+c.coverage.nodes+' · scan '+c.coverage.scanSamples+' · bisection '+c.coverage.bisectionIters+' · budgetHit '+c.coverage.budgetHit+'</div>';
+    h+='<div class="cvrow dim">coverage: nodes '+c.coverage.nodes+' · scan '+c.coverage.scanSamples+' · bisection '+c.coverage.bisectionIters+' · budgetHit '+c.coverage.budgetHit+(c.coverage.chart?' · chart '+c.coverage.chart+' · certified '+c.coverage.certified:'')+'</div>';
     h+='</div>';
   }
   if(results.boundaries && results.boundaries.length){
@@ -2040,6 +2078,7 @@ function compute(){
   if(Object.keys(evc).length) s+='\nevents: '+Object.keys(evc).map(k=>k+' ×'+evc[k]).join(' · ');
   s+='\nscan '+results.scanSamples+' · nodes '+results.nodeCount+' · boundary '+results.boundaryCount+(results.kinks?' · kink '+results.kinks.length:'')+(results.budgetHit?' · budgetHit YES':'')+(results.junctions&&results.junctions.length?' · X '+results.junctions.length:'')+'\n';
   { const src={}; for(const c of results.curves){ const sr=c.coverage&&c.coverage.stopReason; if(sr) src[sr]=(src[sr]||0)+1; } if(Object.keys(src).length) s+='\nstop: '+Object.keys(src).map(k=>k+' ×'+src[k]).join(' · '); }
+  if(results.notes && results.notes.length) s+='\nnote: '+results.notes.join(' · ');
   setStat(s+altMsg); updateInspector(); draw();
 }
 

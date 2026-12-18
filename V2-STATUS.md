@@ -98,7 +98,7 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
   还试过真正沿 H=0 边界走（grad H 切向步进 0.01、Newton 投影回 H=0、最多 160 步、
   查 A-epsA 变号）来认证角点：column 3-5 的候选都没有找到变号，仍 0 certified。
   试过对边界折线每段插入一个 Newton 投影中点（densify，A 值场 + central-diff grad）以降低 chord 误差：corner q 基本不变（q≈5.7836,0.00006），A 残差仍 ≈0.255，未认证，已回滚。这说明折线交点里可能混有 chord 造成的伪角点；已回滚。
-- **rank-1 一般曲线 fiber**：未做；只有轴对齐 base + 边界细 fiber。
+- **rank-1 一般曲线 fiber**：轴对齐 base + 边界细 fiber 已做；**实验 fallback** 在 axis-aligned collapsedImageFromGrid 返回空时启用：有效 sky 网格点按角度去重 → 最近邻串链（gap>0.12 断开），`coverage.chart:'general-sampled-uncertified'`, `certified:false`，note 明示 uncertified。合成 U（t=a+0.8 sin b 的圆）→ 1 run/760 pts；真实输入没有命中（搜索未找到 general case）。
   一般 fiber 搜索：随机/枚举 ~48 条 4–5 面 column/lowitz 路径（sym/op off）中，
   collapsed 案例（如 column 7-6-3-4）都落入轴对齐 base；没有找到“rank-1 但
   collapsedImageFromGrid 返回 no axis-aligned base image”的实测 case。
@@ -118,3 +118,15 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
 `http://127.0.0.1:8765/caustic_halo_v2.html`。探针脚本在 `tools/`（未入库）：`probe-v2accept.mjs`、
 `probe-v2altcheck.mjs` 等；验收日志在 `out/v2_acceptance.txt`（未入库）。
 
+
+## 2026-12-18：column 3-5 @ sun 63° 无焦散线修复
+
+- 复现：v2 默认 all-on、sun=63° 时只剩一个 7 节点闭环 kArc（点状）；v1 同条件有 168 点 fold。
+- 根因：180 网格给出 1 条 235 点粗链；种子 [1.501,1.185] 与 [3.399,0.628] 的 Newton 投影在 double 下
+  驻留在 |v|/|∇J_reg| ≈6.8e-11 与 1.98e-10（严格门限 1e-12 无法达到），project() 返回 null，
+  只剩第三个种子 [5.899,0.564] 追出 7 点闭环。不是 F 场差异：v1/v2 的 18×18 J_reg 网格逐点一致（0 mismatch）。
+- 修复：project() 在 strict 循环失败后增加数值 fallback：若 |J_reg|<=1e-8 且
+  |v|/|∇J_reg|<=5e-10，接受该数值投影点（仍记录 ok-relaxed）。
+- 结果：sun63 column3-5 → 3 条 kCaustic2D（1 条 108 节点长弧 + 2 条 7 节点闭环）、2 boundaries、0 kink；
+  不再是单点。sun20 column3-5 仍 5 kCaustic2D。注意 3-5-1-7 在放宽后从 26 变 28 条 kPointImage（覆盖增加）。
+- 还加入了 `window.__v2KernelDebug.seedTries / mPolySamples`、project 的 `window.__projDebug` 便于诊断。
