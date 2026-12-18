@@ -12,7 +12,8 @@ body{display:flex;min-height:100vh;overflow:hidden}
 #stage{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;background:#000;position:relative}
 #view{display:block;width:min(92vh,calc(100vw - 360px));height:min(92vh,calc(100vw - 360px));max-width:100%;image-rendering:auto;background:#000;border:1px solid #142331}
 #hud{position:absolute;left:14px;top:12px;padding:7px 10px;border:1px solid #223546;border-radius:7px;background:rgba(7,13,19,.72);color:#9db3c4;font:11px ui-monospace,monospace;pointer-events:none}
-aside{width:330px;flex:none;height:100vh;overflow:auto;background:var(--panel);border-left:1px solid var(--line);padding:18px 16px 30px}
+aside{width:330px;flex:none;height:100vh;overflow:hidden;background:var(--panel);border-left:1px solid var(--line);padding:0;display:flex;flex-direction:column}
+#scroll{flex:1;overflow:auto;padding:18px 16px 12px;min-height:0}
 h1{font-size:17px;margin:0 0 2px;letter-spacing:.4px}
 h1 span{color:var(--accent);font-weight:400}
 .sub{color:var(--dim);font-size:11px;margin:0 0 14px}
@@ -29,10 +30,12 @@ button{flex:1;background:#12222e;color:var(--text);border:1px solid #2a4357;bord
 button:hover{background:#192f40}
 button.primary{border-color:#347b74;background:#123a37;color:#bff6e9}
 #stat{font:11px ui-monospace,monospace;color:#9db3c4;margin-top:9px;min-height:30px}
+#actions{flex:none;padding:0 16px 14px;background:var(--panel);border-top:1px solid var(--line)}
 .hint{color:var(--dim);font-size:11px;margin-top:4px}
 .checks{display:flex;flex-wrap:wrap;gap:10px;margin:5px 0}
 .checks label{display:flex;align-items:center;gap:4px;color:#a9bccb}
 #shapePrev{display:block;width:100%;height:150px;background:#081119;border:1px solid #263b4d;border-radius:7px;cursor:crosshair}
+#profile{display:block;width:100%;height:132px;background:#081119;border:1px solid #263b4d;border-radius:7px}
 </style>
 </head>
 <body>
@@ -41,6 +44,7 @@ button.primary{border-color:#347b74;background:#123a37;color:#bff6e9}
   <div id="hud">CPU 光线追迹</div>
 </div>
 <aside>
+  <div id="scroll">
   <h1>水滴彩虹 <span>Rainbow</span></h1>
   <div class="sub">凸轴对称水滴 · 平行光 · 有限太阳圆面 · 几何光学蒙特卡洛</div>
 
@@ -77,7 +81,7 @@ button.primary{border-color:#347b74;background:#123a37;color:#bff6e9}
       <label><input type="checkbox" id="o2" checked> 副虹(2)</label>
       <label><input type="checkbox" id="o3" checked> 高阶(3)</label>
     </div>
-    <div class="hint">数字为进入水滴后发生的内反射次数；彩虹看 1/2 阶即可。</div>
+    <div class="hint">数字为进入水滴后发生的内反射次数；彩虹看 1/2 阶即可。入口外反射暂不作为出射分量显示。</div>
   </div>
 
   <div class="sec">
@@ -95,20 +99,34 @@ button.primary{border-color:#347b74;background:#123a37;color:#bff6e9}
       <option value="512" selected>512</option>
       <option value="768">768</option>
     </select></div>
+    <div class="row"><label>计算</label><select id="mode">
+      <option value="gpu">GPU · WebGL2</option>
+      <option value="cpu">CPU · Worker</option>
+    </select></div>
     <div class="row"><label>曝光</label><input type="checkbox" id="autoExp" checked style="width:auto"></div>
     <div class="row"><label>曝光偏移</label><span class="val" id="vExp">0.0 EV</span></div>
     <input type="range" id="exp" min="-6" max="6" step="0.1" value="0">
+    <div class="btns"><button id="btnProfile">散射角剖面</button></div>
   </div>
 
-  <div class="btns">
-    <button id="btnRun" class="primary">开始</button>
-    <button id="btnStop">暂停</button>
+  <div class="sec" id="profileSec" style="display:none">
+    <h2>散射角剖面</h2>
+    <canvas id="profile" width="300" height="132"></canvas>
+    <div class="hint" id="profileHint">球形：从当前二维散射图做径向平均（已含太阳圆面与色散）；受自动曝光影响，显示相对亮度。</div>
   </div>
-  <div class="btns">
-    <button id="btnReset">清零</button>
-    <button id="btnShot">保存 PNG</button>
   </div>
-  <div id="stat">就绪</div>
+
+  <div id="actions">
+    <div class="btns">
+      <button id="btnRun" class="primary">开始</button>
+      <button id="btnStop">暂停</button>
+    </div>
+    <div class="btns">
+      <button id="btnReset">清零</button>
+      <button id="btnShot">保存 PNG</button>
+    </div>
+    <div id="stat">就绪</div>
+  </div>
 </aside>
 
 <!-- 共享追踪内核：同一份源转译成 CPU worker JS 与 GPU GLSL -->
@@ -341,7 +359,7 @@ function emit(slot, x, y, z, w){
   exD[slot*3] = x; exD[slot*3+1] = y; exD[slot*3+2] = z; exW[slot] = w;
 }
 function traceDrop(ox, oy, oz, dx, dy, dz, nrefr){
-  for(let i=0;i<K;i++) exW[i] = 0;
+  for(let i=0;i<K;i++){ exW[i] = 0; exD[i*3] = 0; exD[i*3+1] = 0; exD[i*3+2] = 0; }
   const n = kTraceDrop(ox, oy, oz, dx, dy, dz, nrefr, K, wmin);
   return n > 0 ? K : 0;
 }
@@ -405,49 +423,83 @@ function addPixel(dx, dy, dz, w, cr, cg, cb){
   acc[o] += w*cr; acc[o+1] += w*cg; acc[o+2] += w*cb;
 }
 
+let curCr = 0, curCg = 0, curCb = 0;
+function traceRay(ray){
+  st = hash32((seed + Math.imul(ray, 0x9e3779b9)) >>> 0) || 1;
+  const band = hash32((ray ^ 0x85ebca6b) >>> 0) % nB;
+  const nrefr = bandN[band];
+  curCr = bandR[band]; curCg = bandG[band]; curCb = bandB[band];
+  // 太阳圆面采样（围绕中心入射方向）；0 时退化为点光源
+  let sx = sunX, sy = sunY, sz = sunZ;
+  if(sunRad > 1e-6){
+    const cz = 1 - rnd()*(1 - cosSunRad);
+    const sp = Math.sqrt(Math.max(0, 1 - cz*cz));
+    const ph = TAU*rnd();
+    const cp = Math.cos(ph), sp2 = Math.sin(ph);
+    sx = sunX*cz + (se1x*cp + se2x*sp2)*sp;
+    sy = sunY*cz + (se1y*cp + se2y*sp2)*sp;
+    sz = sunZ*cz + (se1z*cp + se2z*sp2)*sp;
+  }
+  // 垂直于该入射方向的投影面上采样碰撞参数（单位圆盘）
+  const upz = Math.abs(sz) < 0.999;
+  const ux = upz ? 0 : 1, uy = 0, uz = upz ? 1 : 0;
+  let e1x = uy*sz - uz*sy, e1y = uz*sx - ux*sz, e1z = ux*sy - uy*sx;
+  const e1l = Math.hypot(e1x,e1y,e1z) || 1; e1x/=e1l; e1y/=e1l; e1z/=e1l;
+  const e2x = sy*e1z - sz*e1y, e2y = sz*e1x - sx*e1z, e2z = sx*e1y - sy*e1x;
+  const rb = Math.sqrt(rnd());
+  const sphereFast = (shapeType === 0) || (shapeType === 1 && Math.abs(sha - shc) < 1e-6);
+  let b1, b2, psi = 0;
+  if(sphereFast){
+    // 球形：碰撞参数 b² 均匀；入射平面取固定方位，出射再绕入射方向随机转 ψ。
+    psi = TAU*rnd();
+    b1 = rb; b2 = 0;
+  } else {
+    const phb = TAU*rnd();
+    b1 = rb*Math.cos(phb); b2 = rb*Math.sin(phb);
+  }
+  const L = 2.0;
+  const ox = -sx*L + e1x*b1 + e2x*b2;
+  const oy = -sy*L + e1y*b1 + e2y*b2;
+  const oz = -sz*L + e1z*b1 + e2z*b2;
+  const n = traceDrop(ox, oy, oz, sx, sy, sz, nrefr);
+  if(n > 0 && sphereFast){
+    const cs = Math.cos(psi), sn = Math.sin(psi);
+    for(let j=0;j<K;j++){
+      const o = j*3;
+      const vx = exD[o], vy = exD[o+1], vz = exD[o+2];
+      const dot = vx*sx + vy*sy + vz*sz;
+      exD[o]   = vx*cs + (sy*vz - sz*vy)*sn + sx*dot*(1-cs);
+      exD[o+1] = vy*cs + (sz*vx - sx*vz)*sn + sy*dot*(1-cs);
+      exD[o+2] = vz*cs + (sx*vy - sy*vx)*sn + sz*dot*(1-cs);
+    }
+  }
+  return n;
+}
 function renderChunk(count){
   for(let rr=0; rr<count; rr++){
     const ray = rays + rr;
-    st = hash32((seed + Math.imul(ray, 0x9e3779b9)) >>> 0) || 1;
-    const band = hash32((ray ^ 0x85ebca6b) >>> 0) % nB;
-    const nrefr = bandN[band], cr = bandR[band], cg = bandG[band], cb = bandB[band];
-
-    // 太阳圆面采样（围绕中心入射方向）；0 时退化为点光源
-    let sx = sunX, sy = sunY, sz = sunZ;
-    if(sunRad > 1e-6){
-      const cz = 1 - rnd()*(1 - cosSunRad);
-      const sp = Math.sqrt(Math.max(0, 1 - cz*cz));
-      const ph = TAU*rnd();
-      const cp = Math.cos(ph), sp2 = Math.sin(ph);
-      sx = sunX*cz + (se1x*cp + se2x*sp2)*sp;
-      sy = sunY*cz + (se1y*cp + se2y*sp2)*sp;
-      sz = sunZ*cz + (se1z*cp + se2z*sp2)*sp;
-    }
-    // 垂直于该入射方向的投影面上采样碰撞参数（单位圆盘）
-    const upz = Math.abs(sz) < 0.999;
-    const ux = upz ? 0 : 1, uy = 0, uz = upz ? 1 : 0;
-    let e1x = uy*sz - uz*sy, e1y = uz*sx - ux*sz, e1z = ux*sy - uy*sx;
-    const e1l = Math.hypot(e1x,e1y,e1z) || 1; e1x/=e1l; e1y/=e1l; e1z/=e1l;
-    const e2x = sy*e1z - sz*e1y, e2y = sz*e1x - sx*e1z, e2z = sx*e1y - sy*e1x;
-    const rb = Math.sqrt(rnd());
-    const phb = TAU*rnd();
-    const b1 = rb*Math.cos(phb), b2 = rb*Math.sin(phb);
-    const L = 2.0;
-    const ox = -sx*L + e1x*b1 + e2x*b2;
-    const oy = -sy*L + e1y*b1 + e2y*b2;
-    const oz = -sz*L + e1z*b1 + e2z*b2;
-
-    const n = traceDrop(ox, oy, oz, sx, sy, sz, nrefr);
+    const n = traceRay(ray);
     if(n <= 0) continue;
     for(let j=0;j<K;j++){
       if(!((orders >> j) & 1)) continue;
       const w = exW[j];
       if(!(w > 0)) continue;
       const o = j*3;
-      addPixel(exD[o], exD[o+1], exD[o+2], w, cr, cg, cb);
+      addPixel(exD[o], exD[o+1], exD[o+2], w, curCr, curCg, curCb);
     }
   }
   rays += count;
+}
+function traceRaw(count){
+  const raw = new Float32Array(count*K*4);
+  for(let rr=0; rr<count; rr++){
+    traceRay(rr);
+    for(let j=0;j<K;j++){
+      const o = (rr*K + j)*4;
+      raw[o] = exD[j*3]; raw[o+1] = exD[j*3+1]; raw[o+2] = exD[j*3+2]; raw[o+3] = exW[j];
+    }
+  }
+  return raw;
 }
 
 function postFrame(){
@@ -468,6 +520,7 @@ self.onmessage = function(e){
   else if(m.type === 'run'){ if(!running){ running=true; tick(); } }
   else if(m.type === 'pause'){ running=false; postFrame(); }
   else if(m.type === 'reset'){ acc.fill(0); rays=0; st=1; postFrame(); }
+  else if(m.type === 'traceRaw'){ setup(m.cfg); const raw = traceRaw(m.n | 0); self.postMessage({type:'raw', count:m.n|0, k:K, buf:raw.buffer}, [raw.buffer]); }
 };
 self.postMessage({type:'ready'});
 </script>
@@ -503,6 +556,7 @@ function blackbodyRel(lamNm, T){
   return 1/(Math.pow(l,5)*Math.max(e-1,1e-30));
 }
 const bandR = new Float32Array(NB), bandG = new Float32Array(NB), bandB = new Float32Array(NB), bandN = new Float32Array(NB);
+const bandData = new Float32Array(NB*4);
 {
   const raw = [], Y = [];
   let sumY = 0;
@@ -523,6 +577,7 @@ const bandR = new Float32Array(NB), bandG = new Float32Array(NB), bandB = new Fl
     const w = ws[i]*kSpec, k = kSum*w;
     bandR[i] = raw[i][0]*k; bandG[i] = raw[i][1]*k; bandB[i] = raw[i][2]*k;
     bandN[i] = waterN(LAMBDA[i]);
+    bandData[i*4] = bandR[i]; bandData[i*4+1] = bandG[i]; bandData[i*4+2] = bandB[i]; bandData[i*4+3] = bandN[i];
   }
 }
 
@@ -538,7 +593,7 @@ const DEFAULT_PROFILE = [
 ];
 const state = {
   alt: 20, dia: 0.53, shape: 0, aspect: 0.9,
-  orders: 0b1110, fov: 120, lens: 1, res: 512,
+  orders: 0b1110, fov: 120, lens: 1, res: 512, mode: 'gpu',
   seed: 12345, autoExp: true, expBias: 0, running: false
 };
 state.profilePts = DEFAULT_PROFILE.map(p=>({...p}));
@@ -628,6 +683,17 @@ function getProfile(){
   if(key !== profileCacheKey){ profileCache = buildProfile(state.profilePts); profileCacheKey = key; }
   return profileCache;
 }
+function profileControlConvex(pts){
+  let prev = Infinity;
+  for(let i=0;i<pts.length-1;i++){
+    const dz = pts[i+1].z - pts[i].z;
+    if(!(dz > 1e-6)) return false;
+    const d = (pts[i+1].r - pts[i].r)/dz;
+    if(d > prev + 1e-5) return false;
+    prev = d;
+  }
+  return true;
+}
 
 function shapeParams(){
   if(state.shape === 0) return { type:0, a:1, c:1 };
@@ -662,7 +728,19 @@ function kernelToJS(src){
     .replace(/\bproc\b/g,'function')
     .replace(/\bfunc\b/g,'function');
 }
+function kernelToGLSL(src){
+  return src
+    .replace(/@f /g, 'float ')
+    .replace(/\bconst\b/g, 'float')
+    .replace(/@fv /g, 'float ')
+    .replace(/@iv /g, 'int ')
+    .replace(/@bv /g, 'bool ')
+    .replace(/@i /g, 'int ')
+    .replace(/\bproc\b/g, 'void')
+    .replace(/\bfunc(?:tion)?\b/g, 'float');
+}
 const KERNEL_JS = kernelToJS($('kern').textContent);
+const KERNEL_GLSL = kernelToGLSL($('kern').textContent);
 const WORKER_SRC = document.getElementById('workerSrc').textContent;
 
 function buildConfig(){
@@ -698,35 +776,23 @@ function ensureWorker(){
   return worker;
 }
 
-function restart(){
+function startCPU(){
   const w = ensureWorker();
   acc = null;
   w.postMessage({type:'config', cfg: buildConfig()});
   w.postMessage({type:'reset'});
   w.postMessage({type:'run'});
   state.running = true;
-  evInitialized = false;
   $('btnRun').textContent = '渲染中…';
   setStat('开始采样…');
 }
-
-function stopRender(){
-  if(worker) worker.postMessage({type:'pause'});
-  state.running = false;
-  $('btnRun').textContent = '继续';
-}
-
-function resetRender(){
-  if(worker) worker.postMessage({type:'reset'});
-  acc = null;
-  lastRays = 0;
-  if(ctx2d){ ctx2d.fillStyle='#000'; ctx2d.fillRect(0,0,canvas.width,canvas.height); }
-  setStat('已清零');
-}
+function stopCPU(){ if(worker) worker.postMessage({type:'pause'}); }
+function resetCPU(){ if(worker) worker.postMessage({type:'reset'}); }
 
 function setStat(s){ $('stat').textContent = s; }
 
 function onFrame(m){
+  if(state.mode === 'gpu' && gpuReady) return; // 切换模式时丢弃仍在路上的 CPU 帧
   const n = m.w*m.h;
   const buf = new Float32Array(m.buf);
   lastRays = m.rays;
@@ -767,6 +833,617 @@ function onFrame(m){
   if(dt>0.3){ rate=(m.rays-rateRays0)/dt; rateT0=now; rateRays0=m.rays; }
   $('hud').textContent = `${m.rays>=1e6?(m.rays/1e6).toFixed(2)+'M':(m.rays/1e3).toFixed(0)+'k'} 光线 · EV ${autoEV.toFixed(1)}`;
   setStat(`采样 ${(m.rays/1e6).toFixed(2)}M 光线 · ${rate>=1e6?(rate/1e6).toFixed(1)+' M/s':(rate/1e3).toFixed(0)+' k/s'} · EV ${autoEV.toFixed(1)}`);
+}
+
+// ================= GPU (WebGL2 transform feedback) =================
+const GPU_K = 4, GPU_BATCH = 1<<17, PROF_N = 257;
+const TRACE_FS = `#version 300 es
+precision highp float;
+out vec4 o;
+void main(){ o = vec4(0.0); }`;
+
+const TRACE_VS = `#version 300 es
+precision highp float;
+precision highp int;
+out vec4 v0; out vec4 v1; out vec4 v2; out vec4 v3;
+uniform uint uSeed;
+uniform int uRayBase;
+uniform vec3 uSunDir;
+uniform float uSunRad;
+uniform int uShapeType;
+uniform float uA;
+uniform float uC;
+uniform float uProfZ0;
+uniform float uProfZ1;
+uniform int uProfN;
+uniform float uProfR[257];
+uniform float uProfDR[257];
+uniform sampler2D uBandTex;
+uniform int uNB;
+uniform int uK;
+uniform float uWmin;
+const float TAU = 6.283185307179586;
+uint hash32(uint x){
+  x ^= x >> 16; x *= 0x7feb352du;
+  x ^= x >> 15; x *= 0x846ca68bu;
+  x ^= x >> 16; return x;
+}
+uint pcgNext(inout uint s){
+  s = s*747796405u + 2891336453u;
+  uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return (w >> 22u) ^ w;
+}
+float rnd(inout uint s){ return float(pcgNext(s) >> 8u) * (1.0/16777216.0); }
+vec3 gN = vec3(0.0, 0.0, 1.0);
+
+float dropHitEllipsoid(float ox, float oy, float oz, float dx, float dy, float dz, float tmin){
+  float ia2 = 1.0/(uA*uA), ic2 = 1.0/(uC*uC);
+  float A = (dx*dx + dy*dy)*ia2 + dz*dz*ic2;
+  float B = (ox*dx + oy*dy)*ia2 + oz*dz*ic2;
+  float C = (ox*ox + oy*oy)*ia2 + oz*oz*ic2 - 1.0;
+  float disc = B*B - A*C;
+  if(!(disc >= 0.0)) return -1.0;
+  float sq = sqrt(disc);
+  float t1 = (-B - sq)/A, t2 = (-B + sq)/A;
+  if(t1 > t2){ float tmp = t1; t1 = t2; t2 = tmp; }
+  float t = (t1 > tmin) ? t1 : ((t2 > tmin) ? t2 : -1.0);
+  if(!(t > 0.0)) return -1.0;
+  vec3 p = vec3(ox,oy,oz) + t*vec3(dx,dy,dz);
+  gN = normalize(vec3(p.x*ia2, p.y*ia2, p.z*ic2));
+  return t;
+}
+
+vec2 profPair(float z){
+  float u = clamp((z - uProfZ0)/(uProfZ1 - uProfZ0)*float(uProfN - 1), 0.0, float(uProfN - 1));
+  int i = int(floor(u));
+  if(i >= uProfN - 1) i = uProfN - 2;
+  float s = u - float(i);
+  float s2 = s*s, s3 = s2*s;
+  float h = (uProfZ1 - uProfZ0)/float(uProfN - 1);
+  float R0 = uProfR[i], R1 = uProfR[i+1], m0 = uProfDR[i], m1 = uProfDR[i+1];
+  float h00 = 2.0*s3 - 3.0*s2 + 1.0, h10 = s3 - 2.0*s2 + s, h01 = -2.0*s3 + 3.0*s2, h11 = s3 - s2;
+  float val = h00*R0 + h10*h*m0 + h01*R1 + h11*h*m1;
+  float d00 = 6.0*s2 - 6.0*s, d10 = 3.0*s2 - 4.0*s + 1.0, d01 = -6.0*s2 + 6.0*s, d11 = 3.0*s2 - 2.0*s;
+  float der = (d00*R0 + d10*h*m0 + d01*R1 + d11*h*m1)/h;
+  return vec2(max(0.0, val), der);
+}
+float profileF(float ox, float oy, float oz, float dx, float dy, float dz, float t){
+  float x = ox + dx*t, y = oy + dy*t, z = oz + dz*t;
+  float R = profPair(z).x;
+  return x*x + y*y - R*R;
+}
+float dropHitProfile(float ox, float oy, float oz, float dx, float dy, float dz, float tmin){
+  float b = ox*dx + oy*dy + oz*dz;
+  float c = ox*ox + oy*oy + oz*oz - 1.0;
+  float disc = b*b - c;
+  if(!(disc >= 0.0)) return -1.0;
+  float sq = sqrt(disc);
+  float tSphere = -b + sq;
+  if(!(tSphere > tmin)) return -1.0;
+  float tLo = tmin, tHi = tSphere;
+  if(abs(dz) > 1e-9){
+    float za = (uProfZ0 - oz)/dz, zb = (uProfZ1 - oz)/dz;
+    if(za > zb){ float tmp = za; za = zb; zb = tmp; }
+    tLo = max(tLo, za); tHi = min(tHi, zb);
+  } else if(oz < uProfZ0 || oz > uProfZ1){
+    return -1.0;
+  }
+  float sideT = -1.0;
+  if(tHi > tLo){
+    float tPrev = tLo;
+    float fPrev = profileF(ox, oy, oz, dx, dy, dz, tLo);
+    for(int i=1; i<=16; i++){
+      float tt = tLo + (tHi - tLo)*(float(i)/16.0);
+      float ff = profileF(ox, oy, oz, dx, dy, dz, tt);
+      if((fPrev < 0.0) != (ff < 0.0)){
+        float a = tPrev, bb = tt, fa = fPrev;
+        for(int it=0; it<22; it++){
+          float m = 0.5*(a + bb);
+          float fm = profileF(ox, oy, oz, dx, dy, dz, m);
+          if((fa < 0.0) == (fm < 0.0)){ a = m; fa = fm; } else { bb = m; }
+        }
+        sideT = 0.5*(a + bb);
+        break;
+      }
+      tPrev = tt; fPrev = ff;
+    }
+  }
+  float bestT = -1.0;
+  vec3 bestN = vec3(0.0, 0.0, 1.0);
+  if(sideT > 0.0){
+    bestT = sideT;
+    vec3 p = vec3(ox,oy,oz) + sideT*vec3(dx,dy,dz);
+    vec2 pp = profPair(p.z);
+    vec3 nn = vec3(p.x, p.y, -pp.x*pp.y);
+    if(length(nn) > 0.0) nn = normalize(nn);
+    bestN = nn;
+  }
+  if(abs(dz) > 1e-9){
+    for(int cap=0; cap<2; cap++){
+      float zc = (cap == 0) ? uProfZ0 : uProfZ1;
+      float Rc = (cap == 0) ? uProfR[0] : uProfR[uProfN - 1];
+      if(!(Rc > 1e-6)) continue;
+      float tt = (zc - oz)/dz;
+      if(!(tt > tmin) || tt > tSphere) continue;
+      float px = ox + dx*tt, py = oy + dy*tt;
+      if(px*px + py*py <= Rc*Rc*(1.0 + 1e-6) + 1e-12){
+        if(bestT < 0.0 || tt < bestT){
+          bestT = tt; bestN = vec3(0.0, 0.0, (cap == 0) ? -1.0 : 1.0);
+        }
+      }
+    }
+  }
+  if(!(bestT > 0.0)) return -1.0;
+  gN = bestN;
+  return bestT;
+}
+float dropHit(float ox, float oy, float oz, float dx, float dy, float dz, float tmin){
+  if(uShapeType == 2) return dropHitProfile(ox, oy, oz, dx, dy, dz, tmin);
+  return dropHitEllipsoid(ox, oy, oz, dx, dy, dz, tmin);
+}
+float hitNX(){ return gN.x; }
+float hitNY(){ return gN.y; }
+float hitNZ(){ return gN.z; }
+void emit(int slot, float x, float y, float z, float w){
+  if(slot == 0) v0 = vec4(x,y,z,w);
+  else if(slot == 1) v1 = vec4(x,y,z,w);
+  else if(slot == 2) v2 = vec4(x,y,z,w);
+  else if(slot == 3) v3 = vec4(x,y,z,w);
+}
+${KERNEL_GLSL}
+void main(){
+  uint ray = uint(uRayBase + gl_VertexID);
+  uint st = hash32(uSeed + ray*0x9e3779b9u);
+  if(st == 0u) st = 1u;
+  int band = int(hash32(ray ^ 0x85ebca6bu) % uint(uNB));
+  float nrefr = texelFetch(uBandTex, ivec2(band, 0), 0).a;
+  vec3 s = uSunDir;
+  if(uSunRad > 1e-6){
+    vec3 up = abs(s.z) < 0.999 ? vec3(0.0,0.0,1.0) : vec3(1.0,0.0,0.0);
+    vec3 se1 = normalize(cross(up, s));
+    vec3 se2 = cross(s, se1);
+    float cz = 1.0 - rnd(st)*(1.0 - cos(uSunRad));
+    float sp = sqrt(max(0.0, 1.0 - cz*cz));
+    float ph = TAU*rnd(st);
+    s = s*cz + (se1*cos(ph) + se2*sin(ph))*sp;
+  }
+  vec3 up2 = abs(s.z) < 0.999 ? vec3(0.0,0.0,1.0) : vec3(1.0,0.0,0.0);
+  vec3 f1 = normalize(cross(up2, s));
+  vec3 f2 = cross(s, f1);
+  float rb = sqrt(rnd(st));
+  bool sphereFast = (uShapeType == 0) || (uShapeType == 1 && abs(uA - uC) < 1e-6);
+  float b1, b2, cosPsi = 1.0, sinPsi = 0.0;
+  if(sphereFast){
+    float psi = TAU*rnd(st); b1 = rb; b2 = 0.0;
+    cosPsi = cos(psi); sinPsi = sin(psi);
+  } else {
+    float phb = TAU*rnd(st); b1 = rb*cos(phb); b2 = rb*sin(phb);
+  }
+  vec3 o = -s*2.0 + f1*b1 + f2*b2;
+  v0 = vec4(0.0); v1 = vec4(0.0); v2 = vec4(0.0); v3 = vec4(0.0);
+  kTraceDrop(o.x, o.y, o.z, s.x, s.y, s.z, nrefr, uK, uWmin);
+  if(sphereFast){
+    // Rodrigues: 绕入射方向 s 旋转出射方向；球形碰撞方位在 impact 采样中已折叠为一维。
+    vec3 c0 = cross(s, v0.xyz), c1 = cross(s, v1.xyz), c2 = cross(s, v2.xyz), c3 = cross(s, v3.xyz);
+    v0.xyz = v0.xyz*cosPsi + c0*sinPsi + s*dot(s, v0.xyz)*(1.0-cosPsi);
+    v1.xyz = v1.xyz*cosPsi + c1*sinPsi + s*dot(s, v1.xyz)*(1.0-cosPsi);
+    v2.xyz = v2.xyz*cosPsi + c2*sinPsi + s*dot(s, v2.xyz)*(1.0-cosPsi);
+    v3.xyz = v3.xyz*cosPsi + c3*sinPsi + s*dot(s, v3.xyz)*(1.0-cosPsi);
+  }
+}`;
+
+const SPLAT_VS = `#version 300 es
+precision highp float;
+precision highp int;
+layout(location=0) in vec4 a_dw;
+uniform mat3 uCam;
+uniform float uFov;
+uniform float uCosMax;
+uniform float uOneMinusCosMax;
+uniform float uTanMax;
+uniform int uLens;
+uniform int uK;
+uniform int uNB;
+uniform int uOrders;
+uniform int uRayBase;
+uniform sampler2D uBandTex;
+out vec3 vColor;
+uint hash32(uint x){
+  x ^= x >> 16; x *= 0x7feb352du;
+  x ^= x >> 15; x *= 0x846ca68bu;
+  x ^= x >> 16; return x;
+}
+void main(){
+  vColor = vec3(0.0);
+  int slot = gl_VertexID % uK;
+  if(((uOrders >> slot) & 1) == 0){ gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 1.0; return; }
+  if(a_dw.w <= 0.0){ gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 1.0; return; }
+  vec3 skyDir = -a_dw.xyz;
+  vec3 c = uCam*skyDir;
+  float cz = clamp(c.z, -1.0, 1.0);
+  float rxy = sqrt(max(1.0 - cz*cz, 0.0));
+  float r;
+  if(uLens == 0){
+    if(cz < uCosMax){ gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 1.0; return; }
+    r = sqrt(max(1.0 - cz, 0.0) / max(uOneMinusCosMax, 1e-12));
+  } else if(uLens == 1){
+    float th = acos(cz);
+    float thmax = 0.5*uFov;
+    if(thmax <= 1e-6 || th > thmax){ gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 1.0; return; }
+    r = th/thmax;
+  } else {
+    if(cz < uCosMax || uTanMax <= 1e-6){ gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 1.0; return; }
+    r = (rxy / max(cz, 1e-6)) / uTanMax;
+  }
+  vec2 ndc = rxy > 1e-7 ? (c.xy/rxy)*r : vec2(0.0);
+  gl_Position = vec4(ndc, 0.0, 1.0);
+  gl_PointSize = 1.0;
+  int ray = uRayBase + gl_VertexID/uK;
+  int band = int(hash32(uint(ray) ^ 0x85ebca6bu) % uint(uNB));
+  vec4 bc = texelFetch(uBandTex, ivec2(band, 0), 0);
+  vColor = bc.rgb * a_dw.w;
+}`;
+
+const SPLAT_FS = `#version 300 es
+precision highp float;
+in vec3 vColor;
+out vec4 o;
+void main(){ o = vec4(vColor, 1.0); }`;
+
+const TONE_VS = `#version 300 es
+precision highp float;
+out vec2 vUV;
+void main(){
+  vec2 p = vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2));
+  vUV = p;
+  gl_Position = vec4(p*2.0-1.0, 0.0, 1.0);
+}`;
+const TONE_FS = `#version 300 es
+precision highp float;
+precision highp int;
+uniform sampler2D uAccum;
+uniform float uScale;
+uniform float uExposure;
+out vec4 o;
+void main(){
+  ivec2 ip = ivec2(gl_FragCoord.xy);
+  vec3 x = texelFetch(uAccum, ip, 0).rgb * uScale * exp2(uExposure);
+  x = max(x, 0.0);
+  x = x/(1.0+x);
+  o = vec4(pow(x, vec3(1.0/2.2)), 1.0);
+}`;
+
+let glCanvas = null, gl = null, gpuReady = false, gpuError = '';
+let gpuTraceProg = null, gpuSplatProg = null, gpuToneProg = null;
+let gpuTraceU = null, gpuSplatU = null, gpuToneU = null;
+let accumTex = null, accumFBO = null, bandTex = null, tfBuf = null, tf = null;
+let traceVAO = null, splatVAO = null, toneVAO = null;
+let gpuW = 0, gpuH = 0, gpuSamples = 0, gpuRayBase = 0, gpuRaf = 0;
+let gpuRateT0 = 0, gpuRateRays0 = 0, gpuRate = 0, gpuStatAt = 0;
+
+function gpuLoc(prog, name){
+  let l = gl.getUniformLocation(prog, name);
+  if(l === null && name.endsWith('[0]')) l = gl.getUniformLocation(prog, name.slice(0, -3));
+  return l;
+}
+function gpuCompile(type, src, name){
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)){
+    gpuError = name + ': ' + (gl.getShaderInfoLog(s) || 'compile failed');
+    console.error(gpuError);
+    return null;
+  }
+  return s;
+}
+function gpuProgram(vsSrc, fsSrc, tfVaryings, name){
+  const vs = gpuCompile(gl.VERTEX_SHADER, vsSrc, name + '.vs');
+  const fs = gpuCompile(gl.FRAGMENT_SHADER, fsSrc, name + '.fs');
+  if(!vs || !fs) return null;
+  const p = gl.createProgram();
+  gl.attachShader(p, vs); gl.attachShader(p, fs);
+  if(tfVaryings) gl.transformFeedbackVaryings(p, tfVaryings, gl.INTERLEAVED_ATTRIBS);
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p, gl.LINK_STATUS)){
+    gpuError = name + ' link: ' + (gl.getProgramInfoLog(p) || 'link failed');
+    console.error(gpuError);
+    return null;
+  }
+  return p;
+}
+function gpuU(prog, names){
+  const o = {};
+  for(const n of names) o[n] = gpuLoc(prog, n);
+  return o;
+}
+function gpuResize(){
+  const size = state.res;
+  glCanvas.width = size; glCanvas.height = size;
+  if(gpuW === size && accumFBO) return true;
+  if(accumTex) gl.deleteTexture(accumTex);
+  if(accumFBO) gl.deleteFramebuffer(accumFBO);
+  accumTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, accumTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, size, size, 0, gl.RGBA, gl.FLOAT, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  accumFBO = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, accumFBO);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, accumTex, 0);
+  const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  if(st !== gl.FRAMEBUFFER_COMPLETE){
+    gpuError = 'float FBO incomplete: 0x' + st.toString(16);
+    console.error(gpuError);
+    return false;
+  }
+  gpuW = size; gpuH = size;
+  return true;
+}
+function initGPU(){
+  try{
+    glCanvas = document.createElement('canvas');
+    gl = glCanvas.getContext('webgl2', {antialias:false, depth:false, stencil:false, preserveDrawingBuffer:false, powerPreference:'high-performance'});
+    if(!gl){ gpuError = 'WebGL2 unavailable'; return false; }
+    if(!gl.getExtension('EXT_color_buffer_float')){ gpuError = 'EXT_color_buffer_float unavailable'; return false; }
+    gpuTraceProg = gpuProgram(TRACE_VS, TRACE_FS, ['v0','v1','v2','v3'], 'trace');
+    gpuSplatProg = gpuProgram(SPLAT_VS, SPLAT_FS, null, 'splat');
+    gpuToneProg = gpuProgram(TONE_VS, TONE_FS, null, 'tone');
+    if(!gpuTraceProg || !gpuSplatProg || !gpuToneProg) return false;
+    gpuTraceU = gpuU(gpuTraceProg, ['uSeed','uRayBase','uSunDir','uSunRad','uShapeType','uA','uC','uProfZ0','uProfZ1','uProfN','uProfR[0]','uProfDR[0]','uBandTex','uNB','uK','uWmin']);
+    gpuSplatU = gpuU(gpuSplatProg, ['uCam','uFov','uCosMax','uOneMinusCosMax','uTanMax','uLens','uK','uNB','uOrders','uRayBase','uBandTex']);
+    gpuToneU = gpuU(gpuToneProg, ['uAccum','uScale','uExposure']);
+    traceVAO = gl.createVertexArray();
+    splatVAO = gl.createVertexArray();
+    toneVAO = gl.createVertexArray();
+    tfBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, tfBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, GPU_BATCH*GPU_K*4*4, gl.DYNAMIC_COPY);
+    gl.bindVertexArray(splatVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, tfBuf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    gl.bindVertexArray(null);
+    tf = gl.createTransformFeedback();
+    bandTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, bandTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, NB, 1, 0, gl.RGBA, gl.FLOAT, bandData);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gpuReady = true;
+    gpuW = 0; gpuH = 0;
+    return true;
+  }catch(e){
+    gpuError = String(e && e.stack || e);
+    console.error(gpuError);
+    return false;
+  }
+}
+function clearGPUAccum(){
+  if(!gpuReady || !gpuResize()) return;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, accumFBO);
+  gl.viewport(0,0,gpuW,gpuH);
+  gl.clearColor(0,0,0,0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+function setGPUCommonUniforms(){
+  gl.useProgram(gpuTraceProg);
+  gl.uniform1ui(gpuTraceU.uSeed, state.seed >>> 0);
+  gl.uniform1i(gpuTraceU.uRayBase, gpuRayBase);
+  const alt = state.alt*DEG;
+  gl.uniform3f(gpuTraceU.uSunDir, -Math.cos(alt), 0, -Math.sin(alt));
+  gl.uniform1f(gpuTraceU.uSunRad, state.dia*0.5*DEG);
+  const sp = shapeParams();
+  gl.uniform1i(gpuTraceU.uShapeType, sp.type);
+  gl.uniform1f(gpuTraceU.uA, sp.a || 1);
+  gl.uniform1f(gpuTraceU.uC, sp.c || 1);
+  gl.uniform1i(gpuTraceU.uNB, NB);
+  gl.uniform1i(gpuTraceU.uK, GPU_K);
+  gl.uniform1f(gpuTraceU.uWmin, 1e-4);
+  if(sp.type === 2){
+    const p = getProfile();
+    gl.uniform1f(gpuTraceU.uProfZ0, p.zMin);
+    gl.uniform1f(gpuTraceU.uProfZ1, p.zMax);
+    gl.uniform1i(gpuTraceU.uProfN, p.N);
+    if(gpuTraceU['uProfR[0]']) gl.uniform1fv(gpuTraceU['uProfR[0]'], p.R);
+    if(gpuTraceU['uProfDR[0]']) gl.uniform1fv(gpuTraceU['uProfDR[0]'], p.DR);
+  }
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, bandTex);
+  gl.uniform1i(gpuTraceU.uBandTex, 0);
+  gl.useProgram(gpuSplatProg);
+  gl.uniformMatrix3fv(gpuSplatU.uCam, false, new Float32Array(cameraMatrix(-state.alt, 180)));
+  const thmax = state.fov*DEG*0.5;
+  gl.uniform1f(gpuSplatU.uFov, 2.0*thmax);
+  gl.uniform1f(gpuSplatU.uCosMax, Math.cos(thmax));
+  gl.uniform1f(gpuSplatU.uOneMinusCosMax, 1.0 - Math.cos(thmax));
+  gl.uniform1f(gpuSplatU.uTanMax, Math.max(Math.tan(thmax), 1e-6));
+  gl.uniform1i(gpuSplatU.uLens, state.lens);
+  gl.uniform1i(gpuSplatU.uK, GPU_K);
+  gl.uniform1i(gpuSplatU.uNB, NB);
+  gl.uniform1i(gpuSplatU.uOrders, state.orders);
+  gl.uniform1i(gpuSplatU.uRayBase, gpuRayBase);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, bandTex);
+  gl.uniform1i(gpuSplatU.uBandTex, 0);
+}
+function gpuAutoExpose(){
+  if(!state.autoExp) return;
+  const now = performance.now();
+  if(now - lastEvAt < 300) return;
+  lastEvAt = now;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, accumFBO);
+  const px = new Float32Array(gpuW*gpuH*4);
+  gl.readPixels(0, 0, gpuW, gpuH, gl.RGBA, gl.FLOAT, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  let sum = 0, cnt = 0;
+  for(let i=0;i<gpuW*gpuH;i++){
+    const o=i*4, v=px[o]+px[o+1]+px[o+2];
+    if(v > 1e-20){ sum += v; cnt++; }
+  }
+  if(cnt > 0 && gpuSamples > 20000){
+    const mean = (sum/Math.max(cnt,1))/Math.max(gpuSamples,1);
+    const ev = Math.max(-20, Math.min(60, Math.log2(0.35/Math.max(mean,1e-30))));
+    if(!evInitialized){ autoEV = ev; evInitialized = true; }
+    else { const d = Math.max(-1, Math.min(1, ev - autoEV)); autoEV += d*0.4; }
+  }
+}
+function renderGPUBatch(n){
+  if(!gpuReady) return;
+  if(!gpuResize()) return;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, accumFBO);
+  gl.viewport(0, 0, gpuW, gpuH);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.disable(gl.DEPTH_TEST);
+  setGPUCommonUniforms();
+  gl.useProgram(gpuTraceProg);
+  gl.bindVertexArray(traceVAO);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tf);
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, tfBuf);
+  gl.enable(gl.RASTERIZER_DISCARD);
+  gl.beginTransformFeedback(gl.POINTS);
+  gl.drawArrays(gl.POINTS, 0, n);
+  gl.endTransformFeedback();
+  gl.disable(gl.RASTERIZER_DISCARD);
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+  gl.useProgram(gpuSplatProg);
+  gl.bindVertexArray(splatVAO);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, bandTex);
+  gl.uniform1i(gpuSplatU.uBandTex, 0);
+  gl.drawArrays(gl.POINTS, 0, n*GPU_K);
+  gl.bindVertexArray(null);
+  gl.disable(gl.BLEND);
+  gpuSamples += n;
+  gpuRayBase += n;
+  gpuAutoExpose();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, gpuW, gpuH);
+  gl.disable(gl.BLEND);
+  gl.useProgram(gpuToneProg);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, accumTex);
+  gl.uniform1i(gpuToneU.uAccum, 0);
+  gl.uniform1f(gpuToneU.uScale, 1.0/Math.max(gpuSamples,1));
+  gl.uniform1f(gpuToneU.uExposure, autoEV + state.expBias);
+  gl.bindVertexArray(toneVAO);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindVertexArray(null);
+  ctx2d.drawImage(glCanvas, 0, 0, canvas.width, canvas.height);
+  const now = performance.now();
+  if(!gpuRateT0){ gpuRateT0 = now; gpuRateRays0 = gpuSamples; }
+  const dt = (now - gpuRateT0)/1000;
+  if(dt > 0.3){ gpuRate = (gpuSamples - gpuRateRays0)/dt; gpuRateT0 = now; gpuRateRays0 = gpuSamples; }
+  if(now - gpuStatAt > 100){
+    gpuStatAt = now;
+    $('hud').textContent = `${gpuSamples>=1e6?(gpuSamples/1e6).toFixed(2)+'M':(gpuSamples/1e3).toFixed(0)+'k'} 光线 · GPU · EV ${autoEV.toFixed(1)}`;
+    setStat(`采样 ${(gpuSamples/1e6).toFixed(2)}M 光线 · ${gpuRate>=1e6?(gpuRate/1e6).toFixed(1)+' M/s':(gpuRate/1e3).toFixed(0)+' k/s'} · EV ${autoEV.toFixed(1)}`);
+  }
+}
+function gpuLoop(){
+  if(!state.running){ gpuRaf = 0; return; }
+  gpuRaf = requestAnimationFrame(gpuLoop);
+  renderGPUBatch(GPU_BATCH);
+}
+function startGPU(){
+  if(!gpuReady) return;
+  if(worker) worker.postMessage({type:'pause'});
+  if(gpuRaf) cancelAnimationFrame(gpuRaf);
+  if(!gpuResize()) return;
+  clearGPUAccum();
+  gpuSamples = 0; gpuRayBase = 0; gpuRateT0 = 0; gpuRateRays0 = 0; gpuRate = 0; gpuStatAt = 0;
+  gpuRaf = requestAnimationFrame(gpuLoop);
+}
+function stopGPU(){
+  if(gpuRaf){ cancelAnimationFrame(gpuRaf); gpuRaf = 0; }
+}
+function gpuTraceRaw(n){
+  if(!gpuReady) throw new Error('GPU unavailable');
+  if(state.running) throw new Error('pause rendering before raw trace');
+  if(n > GPU_BATCH) throw new Error('n > GPU_BATCH');
+  const savedBase = gpuRayBase;
+  gpuRayBase = 0;
+  setGPUCommonUniforms();
+  gl.useProgram(gpuTraceProg);
+  gl.bindVertexArray(traceVAO);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tf);
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, tfBuf);
+  gl.enable(gl.RASTERIZER_DISCARD);
+  gl.beginTransformFeedback(gl.POINTS);
+  gl.drawArrays(gl.POINTS, 0, n);
+  gl.endTransformFeedback();
+  gl.disable(gl.RASTERIZER_DISCARD);
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+  gl.bindBuffer(gl.ARRAY_BUFFER, tfBuf);
+  const out = new Float32Array(n*GPU_K*4);
+  gl.getBufferSubData(gl.ARRAY_BUFFER, 0, out);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  gl.bindVertexArray(null);
+  gpuRayBase = savedBase;
+  return out;
+}
+function cpuTraceRaw(n){
+  return new Promise((resolve, reject)=>{
+    const src = KERNEL_JS + '\n' + WORKER_SRC;
+    const wurl = URL.createObjectURL(new Blob([src], {type:'text/javascript'}));
+    const w = new Worker(wurl);
+    const finish = ()=>{ try{ w.terminate(); }catch(_){} URL.revokeObjectURL(wurl); };
+    w.onerror = (ev)=>{ finish(); reject(new Error('worker: ' + (ev.message || 'error'))); };
+    w.onmessage = (ev)=>{
+      const m = ev.data;
+      if(m && m.type === 'raw'){ const arr = new Float32Array(m.buf); finish(); resolve(arr); }
+    };
+    w.postMessage({type:'traceRaw', cfg: buildConfig(), n});
+  });
+}
+function resetGPU(){
+  if(!gpuReady) return;
+  clearGPUAccum();
+  gpuSamples = 0; gpuRayBase = 0; gpuRateT0 = 0; gpuRateRays0 = 0; gpuRate = 0;
+  if(ctx2d){ ctx2d.fillStyle = '#000'; ctx2d.fillRect(0, 0, canvas.width, canvas.height); }
+}
+function startRender(){
+  const useGpu = !!(state.mode === 'gpu' && gpuReady);
+  if(!useGpu && state.mode === 'gpu'){
+    state.mode = 'cpu';
+    $('mode').value = 'cpu';
+    setStat('GPU 不可用，已回退 CPU');
+  }
+  if(useGpu){
+    startGPU();
+    state.running = true;
+  } else {
+    stopGPU();
+    startCPU();
+  }
+  evInitialized = false;
+  lastEvAt = 0;
+  $('btnRun').textContent = '渲染中…';
+  setStat(useGpu ? 'GPU 开始采样…' : 'CPU 开始采样…');
+}
+function stopRender(){
+  if(gpuReady) stopGPU();
+  stopCPU();
+  state.running = false;
+  $('btnRun').textContent = '继续';
+}
+function resetRender(){
+  resetCPU();
+  if(gpuReady) resetGPU();
+  acc = null;
+  lastRays = 0;
+  if(ctx2d){ ctx2d.fillStyle = '#000'; ctx2d.fillRect(0,0,canvas.width,canvas.height); }
+  setStat('已清零');
 }
 
 // ---------- 2D 子午截面预览 / 自定义编辑 ----------
@@ -852,7 +1529,7 @@ let restartTimer = 0;
 function scheduleRestart(){
   if(!state.running) { drawShapePreview(); return; }
   clearTimeout(restartTimer);
-  restartTimer = setTimeout(()=>{ stopRender(); restart(); }, 120);
+  restartTimer = setTimeout(()=>{ stopRender(); startRender(); }, 120);
 }
 bindRange('alt','alt', v=>v.toFixed(1)+'°', ()=>{ drawShapePreview(); scheduleRestart(); });
 bindRange('dia','dia', v=>v.toFixed(2)+'°', ()=>{ scheduleRestart(); });
@@ -863,7 +1540,7 @@ function applyShapeUI(){
   const box = $('aspectBox'), hint = $('shapeHint');
   if(state.shape === 0){
     box.style.display = 'none';
-    hint.textContent = '球形：旋转对称，太阳高度不会改变散射图案。';
+    hint.textContent = '球形：解析求交 + b² 一维碰撞采样（出射方位绕入射方向随机）；太阳高度不改变散射图案。';
   } else if(state.shape === 1){
     box.style.display = '';
     hint.textContent = '旋转椭球：对称轴固定竖直；改变竖直/赤道比会改变彩虹形状。';
@@ -910,7 +1587,13 @@ shapePrev.addEventListener('pointermove', e=>{
   if(zHi <= zLo) return;
   const z = Math.max(zLo, Math.min(zHi, Math.max(-1, Math.min(1, p.z))));
   const maxR = Math.sqrt(Math.max(0, 1 - z*z));
+  const old = pts[i];
   pts[i] = { r: Math.max(0, Math.min(maxR, p.r)), z };
+  if(!profileControlConvex(pts)){
+    pts[i] = old;
+    $('shapeHint').textContent = '截面需保持凸：拖动被拒绝（母线斜率必须单调不增）。';
+    return;
+  }
   drawShapePreview();
   scheduleRestart();
   e.preventDefault();
@@ -924,9 +1607,91 @@ $('btnResetShape').addEventListener('click', ()=>{
 });
 $('shape').value = '0';
 applyShapeUI();
+
+// 球形径向（散射角）剖面：从当前二维散射图按镜头投影反算角度并做径向平均。
+function drawScatteringProfile(){
+  const sec = $('profileSec'); sec.style.display = '';
+  const cv = $('profile'), g = cv.getContext('2d');
+  const w = cv.width, h = cv.height;
+  g.clearRect(0,0,w,h);
+  g.fillStyle='#081119'; g.fillRect(0,0,w,h);
+  if(state.shape !== 0){
+    g.fillStyle='#9db3c4'; g.font='11px ui-monospace,monospace';
+    g.fillText('1D 径向剖面仅用于球形；其他形状请看二维散射图。', 12, 58);
+    $('profileHint').textContent = '球形：从当前二维散射图做径向平均（已含太阳圆面与色散）；受自动曝光影响，显示相对亮度。';
+    return;
+  }
+  const W = canvas.width, H = canvas.height;
+  const d = ctx2d.getImageData(0,0,W,H).data;
+  const R = Math.min(W,H)*0.5;
+  const fovHalf = state.fov*DEG*0.5;
+  const cosHalf = Math.cos(fovHalf), tanHalf = Math.max(Math.tan(fovHalf),1e-6);
+  const bins = 180;
+  const sum = new Float64Array(bins), cnt = new Float64Array(bins);
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+    const dx=(x+0.5-W*0.5)/R, dy=(y+0.5-H*0.5)/R;
+    const r = Math.hypot(dx,dy);
+    if(r > 1.0001) continue;
+    let th;
+    if(state.lens === 0){
+      th = Math.acos(Math.max(-1, Math.min(1, 1 - r*r*(1-cosHalf))));
+    } else if(state.lens === 1){
+      th = r*fovHalf;
+    } else {
+      th = Math.atan(r*tanHalf);
+    }
+    if(th > fovHalf + 1e-6) continue;
+    const b = Math.max(0, Math.min(bins-1, Math.floor(th/fovHalf*bins)));
+    const o=(y*W+x)*4;
+    sum[b] += (d[o]+d[o+1]+d[o+2])/765;
+    cnt[b]++;
+  }
+  let maxV = 0;
+  for(let b=0;b<bins;b++){ if(cnt[b]>0){ sum[b]/=cnt[b]; if(sum[b]>maxV) maxV=sum[b]; } }
+  if(!(maxV>0)){ g.fillStyle='#7890a4'; g.fillText('等待采样…',12,58); return; }
+  // 绘图区
+  const L=36, Rt=w-10, T=10, B=h-22;
+  g.strokeStyle='#1c3040'; g.lineWidth=1;
+  for(let k=0;k<=4;k++){
+    const yy = T + (B-T)*k/4;
+    g.beginPath(); g.moveTo(L,yy); g.lineTo(Rt,yy); g.stroke();
+  }
+  g.beginPath(); g.moveTo(L,T); g.lineTo(L,B); g.lineTo(Rt,B); g.stroke();
+  // 42°/51° 参考线
+  g.strokeStyle='rgba(255,179,92,.38)'; g.setLineDash([3,3]);
+  for(const deg of [42,51]){
+    const ang=deg*DEG;
+    if(ang<=fovHalf+1e-6){
+      const xx=L+(Rt-L)*(ang/fovHalf);
+      g.beginPath(); g.moveTo(xx,T); g.lineTo(xx,B); g.stroke();
+    }
+  }
+  g.setLineDash([]);
+  g.strokeStyle='#5fd3c4'; g.lineWidth=1.5;
+  g.beginPath();
+  let first=true;
+  for(let b=0;b<bins;b++){
+    if(!(cnt[b]>0)) continue;
+    const xx = L + (Rt-L)*((b+0.5)/bins);
+    const yy = B - (B-T)*(sum[b]/maxV);
+    if(first){ g.moveTo(xx,yy); first=false; } else g.lineTo(xx,yy);
+  }
+  g.stroke();
+  g.fillStyle='#7890a4'; g.font='10px ui-monospace,monospace';
+  g.fillText('0°', L-2, h-7); g.fillText((state.fov*0.5).toFixed(0)+'°', Rt-18, h-7);
+  g.fillText('I', 8, T+10);
+  $('profileHint').textContent = '球形：从当前二维散射图做径向平均（已含太阳圆面与色散）。';
+}
+$('btnProfile').addEventListener('click', ()=>{ if(state.shape===0) drawScatteringProfile(); else { $('profileSec').style.display=''; drawScatteringProfile(); } });
 $('lens').addEventListener('change', e=>{ state.lens = parseInt(e.target.value,10); scheduleRestart(); });
 $('res').addEventListener('change', e=>{ state.res = parseInt(e.target.value,10); canvas.width=state.res; canvas.height=state.res; scheduleRestart(); });
 $('autoExp').addEventListener('change', e=>{ state.autoExp = e.target.checked; });
+$('mode').addEventListener('change', e=>{
+  const was = state.running;
+  state.mode = e.target.value;
+  if(was){ stopRender(); startRender(); }
+  else resetRender();
+});
 for(let j=0;j<4;j++){
   $('o'+j).addEventListener('change', ()=>{
     let mask=0; for(let k=0;k<4;k++) if($('o'+k).checked) mask |= (1<<k);
@@ -934,21 +1699,32 @@ for(let j=0;j<4;j++){
   });
 }
 $('btnRun').addEventListener('click', ()=>{
-  if(state.running){ return; }
-  if(!worker || !acc) restart(); else { worker.postMessage({type:'run'}); state.running=true; $('btnRun').textContent='渲染中…'; }
+  if(state.running) return;
+  startRender();
 });
 $('btnStop').addEventListener('click', stopRender);
-$('btnReset').addEventListener('click', ()=>{ stopRender(); resetRender(); });
+$('btnReset').addEventListener('click', ()=>{ stopRender(); resetRender(); $('btnRun').textContent = '开始'; });
 $('btnShot').addEventListener('click', ()=>{
   const a = document.createElement('a');
   a.href = canvas.toDataURL('image/png'); a.download = 'rainbow.png'; a.click();
 });
 
-// 初始状态：球、太阳高度 20°、点太阳圆面 0.53°
+// 初始状态：球、太阳高度 20°、点太阳圆面 0.53°；优先 GPU
 canvas.width = state.res; canvas.height = state.res;
 ctx2d.fillStyle = '#000'; ctx2d.fillRect(0,0,state.res,state.res);
 drawShapePreview();
-setStat('就绪');
+initGPU();
+if(gpuReady){
+  state.mode = 'gpu'; $('mode').value = 'gpu';
+  setStat('就绪 · GPU / CPU 同源内核');
+} else {
+  state.mode = 'cpu'; $('mode').value = 'cpu';
+  const opt = $('mode').querySelector('option[value="gpu"]');
+  if(opt) opt.disabled = true;
+  console.warn('rainbow GPU unavailable:', gpuError);
+  setStat('就绪 · CPU（GPU 不可用）');
+}
+window.__rb = { state, startRender, stopRender, resetRender, initGPU, getProfile, buildProfile, buildConfig, gpuTraceRaw, cpuTraceRaw };
 </script>
 </body>
 </html>
