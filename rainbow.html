@@ -224,7 +224,7 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
       <div class="dsdGrid">
         <label>Dmin (mm)<input type="number" id="dsdDmin" min="0.05" max="6" step="0.05" value="0.10"></label>
         <label>Dmax (mm)<input type="number" id="dsdDmax" min="0.05" max="6" step="0.05" value="6.00"></label>
-        <label>类数<input type="number" id="dsdBins" min="2" max="64" step="1" value="12"></label>
+        <label>类数<input type="number" id="dsdBins" min="2" max="64" step="1" value="64"></label>
       </div>
       <div class="btns"><button type="button" id="btnMakeDsd">生成雨滴种群（按截面积加权）</button></div>
       <div class="hint" id="dsdHint">Gamma：N(D)∝D^μ e^(−ΛD)（整体浓度不影响归一后权重）。将 [Dmin,Dmax] 等宽分档，按每档数量浓度 n_i 乘投影截面积 A_i 赋权重；D≤0.5 mm 作球形，0.5–3.5 mm 为平衡形状，3.5–6 mm 用同轴比椭球近似，>6 mm 截断。将替换当前种群。</div>
@@ -2286,9 +2286,11 @@ function dsdGammaFunction(mu, lambda){
 // ---------- N(D) 对数谱图编辑器 ----------
 const DSD_X_MIN = 0.05, DSD_X_MAX = 6.0;
 const DSD_LOG_MIN = -6, DSD_LOG_MAX = 6; // 1e-6 … 1e6，另在底部保留 0
+// 默认谱形（近似用户给出的示例）：小滴端 N=100，0.5 mm 降至 10，
+// 1 mm 附近回升至 18，1.2 mm 降至 4.2，1.5 mm 起为 0；用零值点保留到 5.6 mm。
 const DSD_DEFAULT_POINTS = [
-  {d:0.1,n:100}, {d:0.5,n:80}, {d:1,n:30}, {d:2,n:10},
-  {d:3,n:3}, {d:4,n:0.8}, {d:5,n:0.15}, {d:6,n:0.02}
+  {d:0.1,n:100}, {d:0.5,n:10}, {d:1.0,n:18}, {d:1.2,n:4.2}, {d:1.5,n:0},
+  {d:3.0,n:0}, {d:3.6,n:0}, {d:4.5,n:0}, {d:5.6,n:0}
 ];
 let dsdPoints = DSD_DEFAULT_POINTS.map(p=>({...p}));
 let dsdSel = -1, dsdDrag = -1;
@@ -2502,7 +2504,7 @@ function makeDsdPopulation(){
     if(!Number.isFinite(dmin) || !Number.isFinite(dmax) || !(dmax > dmin)) throw new Error('需要 Dmin < Dmax');
     dmin = Math.max(0.05, dmin); dmax = Math.min(RAIN_D_MAX, dmax);
     if(!(dmax > dmin)) throw new Error(`有效范围需在 0.05–${RAIN_D_MAX.toFixed(1)} mm 内，且 Dmin<Dmax`);
-    if(!Number.isFinite(nbin)) nbin = 8;
+    if(!Number.isFinite(nbin)) nbin = 64;
     nbin = Math.max(2, Math.min(MAX_CLASSES, nbin));
     const step = (dmax-dmin)/nbin;
     const rows = [];
