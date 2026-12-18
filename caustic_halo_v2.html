@@ -1395,6 +1395,8 @@ function traceCaustic2D(pint,man){
       }
     }
   }
+  for(const b of boundaries) b.coverage={method:'grid-contour+52bisection',bisectionIters:LU2D.bisectionIters,walker:false};
+  for(const k of kinks) k.coverage={method:'grid-contour+52bisection',bisectionIters:LU2D.bisectionIters,walker:false};
   if(rankValid===0){
     return {curves:[],scanSamples:N,nodeCount:0,boundaryCount:0,budgetHit:false,preset:state.preset,pathStd:pint.std.slice(),
       boundaries:[], kinks:[], note:'no valid grid pose (domain empty at this sampling)'};
@@ -1831,13 +1833,14 @@ function updateInspector(){
   }
   if(results.boundaries && results.boundaries.length){
     const bc={}; for(const b of results.boundaries) bc[b.cause]=(bc[b.cause]||0)+1;
+    const bClosed=results.boundaries.filter(b=>b.closed).length;
     h+='<div class="cv"><div class="cvhead"><b>kDomainBoundary</b> <span>'+results.boundaries.length+' curve(s)</span></div>'+
-       '<div class="cvrow">'+Object.keys(bc).map(k=>k+' ×'+bc[k]).join(' · ')+'</div>'+
+       '<div class="cvrow">'+Object.keys(bc).map(k=>k+' ×'+bc[k]).join(' · ')+' · closed '+bClosed+' / open '+(results.boundaries.length-bClosed)+'</div>'+
        '<div class="cvrow dim">由出口 Snell TIR 与口径 cutoff 的网格等值线得到；每条 crossing 已做 52 次二分精化；尚无 boundary walker / 角点 / 闭环状态</div></div>';
   }
   if(results.kinks && results.kinks.length){
     const faces={}; for(const k of results.kinks) faces[k.face]=(faces[k.face]||0)+1;
-    h+='<div class="cv"><div class="cvhead"><b>kTirKink</b> <span>'+results.kinks.length+' curve(s)</span></div>'+'<div class="cvrow">internal face(s): '+Object.keys(faces).map(f=>'face '+f+' ×'+faces[f]).join(' · ')+'</div>'+'<div class="cvrow dim">内部面 TIR 判别式 d_k=1−n²(1−cos² i_k)=0 的网格等值线；每条 crossing 已做 52 次二分精化；尚无 walker / 角点状态</div></div>';
+    h+='<div class="cv"><div class="cvhead"><b>kTirKink</b> <span>'+results.kinks.length+' curve(s)</span></div>'+'<div class="cvrow">internal face(s): '+Object.keys(faces).map(f=>'face '+f+' ×'+faces[f]).join(' · ')+' · closed '+results.kinks.filter(k=>k.closed).length+' / open '+results.kinks.filter(k=>!k.closed).length+'</div>'+'<div class="cvrow dim">内部面 TIR 判别式 d_k=1−n²(1−cos² i_k)=0 的网格等值线；每条 crossing 已做 52 次二分精化；尚无 walker / 角点状态</div></div>';
   }
   el.innerHTML=h||'<div class="hint">没有曲线</div>';
 }
