@@ -56,6 +56,7 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
   等值线（不删域，是权重折点，语义同 Lumice 的 Kinks），同样每条 crossing 52 次二分精化。
   boundary/kink 每条带 `coverage={method:'grid-contour+52bisection', bisectionIters:52,
   walker:false}`，inspector 显示 closed/open。
+- **停止原因 coverage**：2D trace 的 `coverage.stopReason` 记录 closed / boundary / gradFloor / turnLimit / newtonUnconverged / degenerateTangent / stepFloor（可组合，如 newtonUnconverged/stepFloor）/ maxSteps；双向链为 bw / fw；stat 增加 `stop: reason ×n` 行。column 3-5：1 closed + 4 newtonUnconverged/stepFloor。
 - **对称性（kernel 之上）**：D6h 24 元素标签代数；P/B/D 物理保留表（plate P,D；parry B,D；
   column P,B,D；lowitz D；B 还要上下对称）；UI 开关；
   - **proper 类只渲染一个代表**（取输入 literal word），修复了早期对 12 个 proper word
@@ -96,3 +97,4 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
 本地静态服务器 `node tools/serve.mjs 8765`，打开
 `http://127.0.0.1:8765/caustic_halo_v2.html`。探针脚本在 `tools/`（未入库）：`probe-v2accept.mjs`、
 `probe-v2altcheck.mjs` 等；验收日志在 `out/v2_acceptance.txt`（未入库）。
+
