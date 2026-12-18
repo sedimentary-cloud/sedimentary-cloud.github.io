@@ -51,6 +51,8 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
 .specGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px 9px;margin:7px 0 4px}
 .bandCell{display:flex;flex-direction:column;gap:2px;color:#7890a4;font:9px ui-monospace,monospace}
 .bandCell input[type=range]{height:2px}
+.orderInputs{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:11px;margin:5px 0}
+.orderInputs input[type=number]{width:64px;padding:3px 4px;text-align:center}
 </style>
 </head>
 <body>
@@ -61,7 +63,7 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
 <aside>
   <div id="scroll">
   <h1>水滴彩虹 <span>Rainbow</span></h1>
-  <div class="sub">凸轴对称水滴 · 平行光 · 有限太阳圆面 · 可编辑光源光谱</div>
+  <div class="sub">凸轴对称水滴 · 平行光 · 有限太阳圆面 · 可编辑光源光谱 · 内反射至 20 阶</div>
 
   <div class="sec">
     <h2>太阳</h2>
@@ -108,13 +110,12 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
 
   <div class="sec">
     <h2>折射光路</h2>
-    <div class="checks">
-      <label><input type="checkbox" id="o0"> 直达(0)</label>
-      <label><input type="checkbox" id="o1" checked> 主虹(1)</label>
-      <label><input type="checkbox" id="o2" checked> 副虹(2)</label>
-      <label><input type="checkbox" id="o3" checked> 高阶(3)</label>
+    <div class="row"><label>内反射阶次</label><span class="val" id="vOrders">1–3</span></div>
+    <div class="orderInputs">
+      <span>从</span><input type="number" id="orderMin" min="0" max="20" step="1" value="1">
+      <span>到</span><input type="number" id="orderMax" min="0" max="20" step="1" value="3">
     </div>
-    <div class="hint">数字为进入水滴后发生的内反射次数；彩虹看 1/2 阶即可。入口外反射暂不作为出射分量显示。</div>
+    <div class="hint">阶次为进入水滴后发生的内反射次数（含 TIR），0=直达、1=主虹、2=副虹；填写数字，最大 20。两端相等时只显示该阶；0 表示直达。</div>
   </div>
 
   <details class="sec fold">
@@ -194,7 +195,8 @@ func kTraceDrop(@f ox, @f oy, @f oz, @f dx, @f dy, @f dz, @f nrefr, @i K, @f wmi
   fdx = fdx/fl; fdy = fdy/fl; fdz = fdz/fl;
   @fv w = 1.0 - R0;
   @iv order = 0;
-  for(@iv b = 0; b < 8; b++){
+  // 最多 20 次内反射；输出槽位由调用方 K 控制（K<=21）。
+  for(@iv b = 0; b < 21; b++){
     if(order >= K) break;
     if(!(w > wmin)) break;
     t = dropHit(px, py, pz, fdx, fdy, fdz, 1e-6);
@@ -243,7 +245,7 @@ let bandR=null,bandG=null,bandB=null,bandN=null,nB=9;
 let sha=1,shc=1;
 let shapeType=0, profZ0=0, profZ1=1, profN=0, profR=null, profDR=null;
 let hitNx=0,hitNy=0,hitNz=0;
-const exD = new Float32Array(12), exW = new Float32Array(4);
+const exD = new Float32Array(63), exW = new Float32Array(21);
 
 function hash32(x){
   x = x >>> 0;
@@ -704,9 +706,21 @@ const DEFAULT_PROFILE = [
   {r:0.12, z: 0.99},
   {r:0.00, z: 1.00},
 ];
+const MAX_ORDER = 20;
+function clampOrder(v){
+  v = parseInt(v, 10);
+  if(!Number.isFinite(v)) v = 0;
+  return Math.max(0, Math.min(MAX_ORDER, v));
+}
+function orderMask(){
+  const lo = clampOrder(state.orderMin), hi = clampOrder(state.orderMax);
+  let m = 0; for(let o=lo; o<=hi; o++) m |= (1 << o);
+  return m;
+}
+function orderDepth(){ return clampOrder(state.orderMax) + 1; } // 输出槽数：0..max
 const state = {
   alt: 20, dia: 0.53, shape: 0, aspect: 0.9,
-  orders: 0b1110, fov: 120, lens: 1, res: 512, mode: 'gpu',
+  orderMin: 1, orderMax: 3, fov: 120, lens: 1, res: 512, mode: 'gpu',
   spec: spectrumWeights(5800),
   seed: 12345, autoExp: true, expBias: 0, running: false
 };
@@ -891,8 +905,8 @@ function buildConfig(){
     sun, sunRad: state.dia*0.5*DEG,
     a: sp.a, c: sp.c, shapeType: sp.type, prof,
     camR: [cam[0],cam[3],cam[6]], camU: [cam[1],cam[4],cam[7]], camF: [cam[2],cam[5],cam[8]],
-    lens: state.lens, fov: state.fov*DEG, orders: state.orders,
-    k: 4, wmin: 1e-4,
+    lens: state.lens, fov: state.fov*DEG, orders: orderMask(),
+    k: orderDepth(), wmin: 1e-4,
     bandR: Array.from(bandR), bandG: Array.from(bandG), bandB: Array.from(bandB), bandN: Array.from(bandN),
   };
 }
@@ -969,16 +983,26 @@ function onFrame(m){
 }
 
 // ================= GPU (WebGL2 transform feedback) =================
-const GPU_K = 4, GPU_BATCH = 1<<17, PROF_N = 257;
+const GPU_LOWK = 4, GPU_MAXK = 21, GPU_BATCH = 1<<17, PROF_N = 257;
 const TRACE_FS = `#version 300 es
 precision highp float;
 out vec4 o;
 void main(){ o = vec4(0.0); }`;
 
-const TRACE_VS = `#version 300 es
+function makeTraceVS(cap){
+  const outs = [], init = [], rot = [], emitLines = [];
+  for(let i=0;i<cap;i++){
+    outs.push(`out vec4 v${i};`);
+    init.push(`v${i} = vec4(0.0);`);
+    rot.push(`v${i}.xyz = v${i}.xyz*cosPsi + cross(s, v${i}.xyz)*sinPsi + s*dot(s, v${i}.xyz)*(1.0-cosPsi);`);
+    emitLines.push(`if(slot == ${i}) v${i} = vec4(x,y,z,w);`);
+  }
+  for(let i=1;i<cap;i++) emitLines[i] = emitLines[i].replace('if(', 'else if(');
+  const emit = emitLines.join('\n  ');
+  return `#version 300 es
 precision highp float;
 precision highp int;
-out vec4 v0; out vec4 v1; out vec4 v2; out vec4 v3;
+${outs.join('\n')}
 uniform uint uSeed;
 uniform int uRayBase;
 uniform vec3 uSunDir;
@@ -1118,10 +1142,7 @@ float hitNX(){ return gN.x; }
 float hitNY(){ return gN.y; }
 float hitNZ(){ return gN.z; }
 void emit(int slot, float x, float y, float z, float w){
-  if(slot == 0) v0 = vec4(x,y,z,w);
-  else if(slot == 1) v1 = vec4(x,y,z,w);
-  else if(slot == 2) v2 = vec4(x,y,z,w);
-  else if(slot == 3) v3 = vec4(x,y,z,w);
+  ${emit}
 }
 ${KERNEL_GLSL}
 void main(){
@@ -1153,17 +1174,16 @@ void main(){
     float phb = TAU*rnd(st); b1 = rb*cos(phb); b2 = rb*sin(phb);
   }
   vec3 o = -s*2.0 + f1*b1 + f2*b2;
-  v0 = vec4(0.0); v1 = vec4(0.0); v2 = vec4(0.0); v3 = vec4(0.0);
+  ${init.join('\n  ')}
   kTraceDrop(o.x, o.y, o.z, s.x, s.y, s.z, nrefr, uK, uWmin);
   if(sphereFast){
     // Rodrigues: 绕入射方向 s 旋转出射方向；球形碰撞方位在 impact 采样中已折叠为一维。
-    vec3 c0 = cross(s, v0.xyz), c1 = cross(s, v1.xyz), c2 = cross(s, v2.xyz), c3 = cross(s, v3.xyz);
-    v0.xyz = v0.xyz*cosPsi + c0*sinPsi + s*dot(s, v0.xyz)*(1.0-cosPsi);
-    v1.xyz = v1.xyz*cosPsi + c1*sinPsi + s*dot(s, v1.xyz)*(1.0-cosPsi);
-    v2.xyz = v2.xyz*cosPsi + c2*sinPsi + s*dot(s, v2.xyz)*(1.0-cosPsi);
-    v3.xyz = v3.xyz*cosPsi + c3*sinPsi + s*dot(s, v3.xyz)*(1.0-cosPsi);
+    ${rot.join('\n    ')}
   }
 }`;
+}
+const TRACE_VS_LOW = makeTraceVS(GPU_LOWK);
+const TRACE_VS_HIGH = makeTraceVS(GPU_MAXK);
 
 const SPLAT_VS = `#version 300 es
 precision highp float;
@@ -1247,8 +1267,9 @@ void main(){
 }`;
 
 let glCanvas = null, gl = null, gpuReady = false, gpuError = '';
-let gpuTraceProg = null, gpuSplatProg = null, gpuToneProg = null;
-let gpuTraceU = null, gpuSplatU = null, gpuToneU = null;
+let gpuTraceProgLow = null, gpuTraceProgHigh = null, gpuSplatProg = null, gpuToneProg = null;
+let gpuTraceULow = null, gpuTraceUHigh = null, gpuSplatU = null, gpuToneU = null;
+let gpuTraceProg = null, gpuTraceU = null, gpuActiveCap = GPU_LOWK;
 let accumTex = null, accumFBO = null, bandTex = null, tfBuf = null, tf = null;
 let traceVAO = null, splatVAO = null, toneVAO = null;
 let gpuW = 0, gpuH = 0, gpuSamples = 0, gpuRayBase = 0, gpuRaf = 0;
@@ -1321,11 +1342,16 @@ function initGPU(){
     gl = glCanvas.getContext('webgl2', {antialias:false, depth:false, stencil:false, preserveDrawingBuffer:false, powerPreference:'high-performance'});
     if(!gl){ gpuError = 'WebGL2 unavailable'; return false; }
     if(!gl.getExtension('EXT_color_buffer_float')){ gpuError = 'EXT_color_buffer_float unavailable'; return false; }
-    gpuTraceProg = gpuProgram(TRACE_VS, TRACE_FS, ['v0','v1','v2','v3'], 'trace');
+    const tf4 = ['v0','v1','v2','v3'];
+    const tf21 = Array.from({length:GPU_MAXK}, (_,i)=>'v'+i);
+    gpuTraceProgLow = gpuProgram(TRACE_VS_LOW, TRACE_FS, tf4, 'trace4');
+    gpuTraceProgHigh = gpuProgram(TRACE_VS_HIGH, TRACE_FS, tf21, 'trace21');
     gpuSplatProg = gpuProgram(SPLAT_VS, SPLAT_FS, null, 'splat');
     gpuToneProg = gpuProgram(TONE_VS, TONE_FS, null, 'tone');
-    if(!gpuTraceProg || !gpuSplatProg || !gpuToneProg) return false;
-    gpuTraceU = gpuU(gpuTraceProg, ['uSeed','uRayBase','uSunDir','uSunRad','uShapeType','uA','uC','uProfZ0','uProfZ1','uProfN','uProfR[0]','uProfDR[0]','uBandTex','uNB','uK','uWmin']);
+    if(!gpuTraceProgLow || !gpuTraceProgHigh || !gpuSplatProg || !gpuToneProg) return false;
+    const traceNames = ['uSeed','uRayBase','uSunDir','uSunRad','uShapeType','uA','uC','uProfZ0','uProfZ1','uProfN','uProfR[0]','uProfDR[0]','uBandTex','uNB','uK','uWmin'];
+    gpuTraceULow = gpuU(gpuTraceProgLow, traceNames);
+    gpuTraceUHigh = gpuU(gpuTraceProgHigh, traceNames);
     gpuSplatU = gpuU(gpuSplatProg, ['uCam','uFov','uCosMax','uOneMinusCosMax','uTanMax','uLens','uK','uNB','uOrders','uRayBase','uBandTex']);
     gpuToneU = gpuU(gpuToneProg, ['uAccum','uScale','uExposure']);
     traceVAO = gl.createVertexArray();
@@ -1333,7 +1359,7 @@ function initGPU(){
     toneVAO = gl.createVertexArray();
     tfBuf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, tfBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, GPU_BATCH*GPU_K*4*4, gl.DYNAMIC_COPY);
+    gl.bufferData(gl.ARRAY_BUFFER, GPU_BATCH*GPU_MAXK*4*4, gl.DYNAMIC_COPY);
     gl.bindVertexArray(splatVAO);
     gl.bindBuffer(gl.ARRAY_BUFFER, tfBuf);
     gl.enableVertexAttribArray(0);
@@ -1373,6 +1399,10 @@ function clearGPUAccum(){
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 function setGPUCommonUniforms(){
+  const K = orderDepth(); // 0..max -> K 个输出槽
+  gpuActiveCap = K <= GPU_LOWK ? GPU_LOWK : GPU_MAXK;
+  gpuTraceProg = gpuActiveCap === GPU_LOWK ? gpuTraceProgLow : gpuTraceProgHigh;
+  gpuTraceU = gpuActiveCap === GPU_LOWK ? gpuTraceULow : gpuTraceUHigh;
   gl.useProgram(gpuTraceProg);
   gl.uniform1ui(gpuTraceU.uSeed, state.seed >>> 0);
   gl.uniform1i(gpuTraceU.uRayBase, gpuRayBase);
@@ -1384,7 +1414,7 @@ function setGPUCommonUniforms(){
   gl.uniform1f(gpuTraceU.uA, sp.a || 1);
   gl.uniform1f(gpuTraceU.uC, sp.c || 1);
   gl.uniform1i(gpuTraceU.uNB, NB);
-  gl.uniform1i(gpuTraceU.uK, GPU_K);
+  gl.uniform1i(gpuTraceU.uK, K);
   gl.uniform1f(gpuTraceU.uWmin, 1e-4);
   if(sp.type === 2){
     const p = getProfile();
@@ -1405,9 +1435,9 @@ function setGPUCommonUniforms(){
   gl.uniform1f(gpuSplatU.uOneMinusCosMax, 1.0 - Math.cos(thmax));
   gl.uniform1f(gpuSplatU.uTanMax, Math.max(Math.tan(thmax), 1e-6));
   gl.uniform1i(gpuSplatU.uLens, state.lens);
-  gl.uniform1i(gpuSplatU.uK, GPU_K);
+  gl.uniform1i(gpuSplatU.uK, gpuActiveCap);
   gl.uniform1i(gpuSplatU.uNB, NB);
-  gl.uniform1i(gpuSplatU.uOrders, state.orders);
+  gl.uniform1i(gpuSplatU.uOrders, orderMask());
   gl.uniform1i(gpuSplatU.uRayBase, gpuRayBase);
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, bandTex);
@@ -1458,7 +1488,7 @@ function renderGPUBatch(n){
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, bandTex);
   gl.uniform1i(gpuSplatU.uBandTex, 0);
-  gl.drawArrays(gl.POINTS, 0, n*GPU_K);
+  gl.drawArrays(gl.POINTS, 0, n*gpuActiveCap);
   gl.bindVertexArray(null);
   gl.disable(gl.BLEND);
   gpuSamples += n;
@@ -1524,7 +1554,7 @@ function gpuTraceRaw(n){
   gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
   gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
   gl.bindBuffer(gl.ARRAY_BUFFER, tfBuf);
-  const out = new Float32Array(n*GPU_K*4);
+  const out = new Float32Array(n*gpuActiveCap*4);
   gl.getBufferSubData(gl.ARRAY_BUFFER, 0, out);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
   gl.bindVertexArray(null);
@@ -1890,12 +1920,21 @@ $('mode').addEventListener('change', e=>{
   if(was){ stopRender(); startRender(); }
   else resetRender();
 });
-for(let j=0;j<4;j++){
-  $('o'+j).addEventListener('change', ()=>{
-    let mask=0; for(let k=0;k<4;k++) if($('o'+k).checked) mask |= (1<<k);
-    state.orders = mask; scheduleRestart();
-  });
+function syncOrderRange(changed){
+  let lo = clampOrder($('orderMin').value);
+  let hi = clampOrder($('orderMax').value);
+  if(lo > hi){ if(changed === 'min') hi = lo; else lo = hi; }
+  $('orderMin').value = String(lo);
+  $('orderMax').value = String(hi);
+  state.orderMin = lo; state.orderMax = hi;
+  $('vOrders').textContent = (lo === hi) ? String(lo) : (lo + '–' + hi);
+  scheduleRestart();
 }
+$('orderMin').addEventListener('change', ()=>syncOrderRange('min'));
+$('orderMax').addEventListener('change', ()=>syncOrderRange('max'));
+$('orderMin').value = String(state.orderMin);
+$('orderMax').value = String(state.orderMax);
+$('vOrders').textContent = state.orderMin === state.orderMax ? String(state.orderMin) : (state.orderMin + '–' + state.orderMax);
 $('btnRun').addEventListener('click', ()=>{
   if(state.running) return;
   startRender();
