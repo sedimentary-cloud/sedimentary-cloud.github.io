@@ -95,6 +95,9 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
   `attempt:{steps,residual,method}` 记录失败证据。未实现 walker 认证角点。
   还试过从原候选沿 H=0 切向做一维 bracketed bisection 寻 A=epsA（扫描 ±0.6，再 ±3.0），
   再沿 grad H 投影回 H=0；column 3-5 均未找到 sign change / 未认证，已回滚。
+  还试过真正沿 H=0 边界走（grad H 切向步进 0.01、Newton 投影回 H=0、最多 160 步、
+  查 A-epsA 变号）来认证角点：column 3-5 的候选都没有找到变号，仍 0 certified。
+  这说明折线交点里可能混有 chord 造成的伪角点；已回滚。
 - **rank-1 一般曲线 fiber**：未做；只有轴对齐 base + 边界细 fiber。
   一般 fiber 搜索：随机/枚举 ~48 条 4–5 面 column/lowitz 路径（sym/op off）中，
   collapsed 案例（如 column 7-6-3-4）都落入轴对齐 base；没有找到“rank-1 但
