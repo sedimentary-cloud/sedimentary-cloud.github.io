@@ -1427,6 +1427,39 @@ function traceCaustic2D(pint,man){
         }
       }
     }
+    // 2D Newton refinement of corner candidates: exact AD grad H (from cij) + central-difference
+    // grad A (area has no AD). A candidate is certified only if both residuals are <=1e-8.
+    const wrapAxis=(x,lo,hi,per)=>per?lo+((((x-lo)%(hi-lo))+(hi-lo))%(hi-lo)):clamp(x,lo,hi);
+    for(const c of corners){
+      const origQ=c.q.slice(),origSky=c.sky;
+      let a=c.q[0],bb=c.q[1],steps=0;
+      for(let it=0;it<12;it++){
+        steps=it+1;
+        const Hv=hvAt(a,bb),Av=avAt(a,bb)-epsA;
+        if(!isFinite(Hv)||!isFinite(Av)) break;
+        const pd=poseDerivs(man,[a,bb]);
+        const tr=traceRayAD2(crystal,pint.idx,n,k,pd.R,pd.first[0],pd.first[1],pd.second[0],pd.second[1],pd.second[2]);
+        if(!tr||!tr.ok) break;
+        const h=1e-5;
+        const ap=wrapAxis(a+h,loA,hiA,perA),am=wrapAxis(a-h,loA,hiA,perA),bp=wrapAxis(bb+h,loB,hiB,perB),bm=wrapAxis(bb-h,loB,hiB,perB);
+        let gh;
+        if(tr.cij){ const ci=tr.cij; gh=[-2*n*n*ci[0]*ci[1],-2*n*n*ci[0]*ci[2]]; }
+        else { gh=[(hvAt(ap,bb)-hvAt(am,bb))/(2*h),(hvAt(a,bp)-hvAt(a,bm))/(2*h)]; }
+        if(!isFinite(gh[0])||!isFinite(gh[1])) break;
+        const gA=[(avAt(ap,bb)-avAt(am,bb))/(2*h),(avAt(a,bp)-avAt(a,bm))/(2*h)];
+        if(!isFinite(gA[0])||!isFinite(gA[1])) break;
+        const det=gh[0]*gA[1]-gh[1]*gA[0]; if(!(Math.abs(det)>1e-14)) break;
+        const d0=(-gA[1]*Hv+gh[1]*Av)/det, d1=(gA[0]*Hv-gh[0]*Av)/det;
+        const cap=(x)=>clamp(x,-0.2,0.2);
+        a=wrapAxis(a+cap(d0),loA,hiA,perA); bb=wrapAxis(bb+cap(d1),loB,hiB,perB);
+        if(Math.max(Math.abs(d0),Math.abs(d1))<1e-13) break;
+      }
+      const Hr=hvAt(a,bb),Ar=avAt(a,bb)-epsA;
+      const cert=isFinite(Hr)&&isFinite(Ar)&&Math.abs(Hr)<=1e-8&&Math.abs(Ar)<=1e-8*Math.max(1,epsA);
+      c.attempt={steps,residual:{H:Hr,A:Ar},method:'2D Newton: AD grad H (cij) / central-diff grad H at TIR + central-diff grad A (h=1e-5)'};
+      if(cert){ c.q=[a,bb]; c.sky=skyAt2(a,bb); c.status='newton-certified'; c.certified=true; }
+      else { c.q=origQ; c.sky=origSky; c.status='polyline-intersection-unresolved'; c.certified=false; }
+    }
   }
   if(rankValid===0){
     return {curves:[],scanSamples:N,nodeCount:0,boundaryCount:0,budgetHit:false,preset:state.preset,pathStd:pint.std.slice(),
