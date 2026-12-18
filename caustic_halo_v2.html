@@ -82,7 +82,7 @@ TIR kink kTirKink ┈ 橙
       <h1>冰晶焦散 <span>v2 · Analyze 风格</span></h1>
       <a class="back" href="index.html">← 随笔</a>
     </header>
-    <div class="sub">几何内核：PathIntrinsic (M, n_a, Mᵀn_b) → 姿态流形 → Jet AD → 曲线分类。<br>当前：1D 家族 <b>plate / parry</b>；2D <b>column / lowitz</b> 的 fold + 轴对齐 collapse（P2 草稿；边界/TIR kink 尚未接入）。</div>
+    <div class="sub">几何内核：PathIntrinsic (M, n_a, Mᵀn_b) → 姿态流形 → Jet AD → 曲线分类。<br>当前：1D 家族 <b>plate / parry</b>；2D <b>column / lowitz</b> 的 fold + 轴对齐 collapse（P2 草稿；边界/TIR kink 为 52 次二分细化的网格等值线，无 walker）。</div>
 
     <details class="sec" open>
       <summary>冰晶 <span class="sumv" id="sumShape"></span></summary>
@@ -1310,9 +1310,44 @@ function traceCaustic2D(pint,man){
   const skyAt2=(a,b)=>{ const pd=poseDerivs(man,[a,b]); const tr=traceRay(crystal,pint.idx,n,k,pd.R); return tr.ok?tr.u:null; };
   // Domain-boundary curves from the grid: exit-Snell TIR (H=0) and aperture cutoff (A=epsA).
   // (Internal-TIR kink curves are not yet exposed by the chain diagnostics — later P2 item.)
-  const boundaryCurves=(field,level,cause)=>{
+  const hvAt=(a,b)=>{ const pd=poseDerivs(man,[a,b]); const tr=traceRay(crystal,pint.idx,n,k,pd.R); return tr.ok?(n*n*(1-tr.ci*tr.ci)-1):NaN; };
+  const avAt=(a,b)=>{ const pd=poseDerivs(man,[a,b]); const tr=traceRay(crystal,pint.idx,n,k,pd.R); if(!tr.ok) return NaN; return aperture(crystal,pint.idx,tr.segs).area; };
+  const kvAt=(jj)=>(a,b)=>{ const pd=poseDerivs(man,[a,b]); const diag=traceRayDiag(crystal,pint.idx,n,k,pd.R); if(!diag.ok) return NaN; const c=diag.internals[jj]; return 1-n*n*(1-c*c); };
+  // Grid contour vertices are only interpolations on grid edges. Refine every crossing by
+  // 52-step bisection against the exact field (not against a finite-difference gradient).
+  const refinedPolys=(field,level,evalAt)=>{
+    const segs=contourSegs(field,cntA,cntB,perA,perB,aAt,bAt,level);
+    const rk=new Map();
+    for(const sg of segs) for(const e of [sg.a,sg.b]){
+      if(rk.has(e.k)) continue;
+      let p=e.p.slice();
+      const m=/^([hv])(-?[0-9]+),(-?[0-9]+)$/.exec(e.k);
+      if(m && evalAt){
+        const i=parseInt(m[2],10),j=parseInt(m[3],10);
+        let A0,B0,A1,B1,v0,v1;
+        if(m[1]==='h'){ A0=aAt(i); B0=bAt(j); A1=aAt(i+1); B1=B0;
+          v0=field[j*cntA+(i%cntA)]; v1=field[j*cntA+((i+1)%cntA)]; }
+        else { A0=aAt(i); B0=bAt(j); A1=A0; B1=bAt(j+1);
+          v0=field[(j%cntB)*cntA+i]; v1=field[((j+1)%cntB)*cntA+i]; }
+        if(isFinite(v0)&&isFinite(v1)&&((v0>=level)!==(v1>=level))){
+          let lo=0,hi=1,ok=true;
+          for(let it=0;it<LU2D.bisectionIters;it++){
+            const mid=0.5*(lo+hi);
+            const fm=evalAt(A0+mid*(A1-A0),B0+mid*(B1-B0));
+            if(!isFinite(fm)){ ok=false; break; }
+            if((fm>=level)===(v0>=level)) lo=mid; else hi=mid;
+          }
+          if(ok){ const t=0.5*(lo+hi); p=[A0+t*(A1-A0),B0+t*(B1-B0)]; }
+        }
+      }
+      rk.set(e.k,p);
+    }
+    for(const sg of segs){ sg.a.p=rk.get(sg.a.k).slice(); sg.b.p=rk.get(sg.b.k).slice(); }
+    return chainSegs(segs);
+  };
+  const boundaryCurves=(field,level,cause,evalAt)=>{
     const out=[]; if(!field) return out;
-    const polys=chainSegs(contourSegs(field,cntA,cntB,perA,perB,aAt,bAt,level));
+    const polys=refinedPolys(field,level,evalAt);
     for(const poly of polys){
       const sk=poly.pts.map(p=>skyAt2(p[0],p[1]));
       if(poly.closed && sk.every(u=>u)){ out.push({kind:'kDomainBoundary',cause,pts:sk,closed:true}); }
@@ -1326,12 +1361,12 @@ function traceCaustic2D(pint,man){
     }
     return out.filter(b=>b.pts.length>=2);
   };
-  const boundaries=[].concat(rankValid>0?boundaryCurves(H,0,'exitTIR'):[],rankValid>0?boundaryCurves(Ap,epsA,'aperture'):[]);
+  const boundaries=[].concat(rankValid>0?boundaryCurves(H,0,'exitTIR',hvAt):[],rankValid>0?boundaryCurves(Ap,epsA,'aperture',avAt):[]);
   // internal-TIR kink curves: C_k = {d_k = 1 - n^2(1-cos^2 i_k) = 0} on the valid domain
   const kinks=[];
   if(rankValid>0){
     for(let jj=0;jj<nInt;jj++){
-      const polys=chainSegs(contourSegs(KF[jj],cntA,cntB,perA,perB,aAt,bAt,0));
+      const polys=refinedPolys(KF[jj],0,kvAt(jj));
       for(const poly of polys){
         const sk=poly.pts.map(p=>skyAt2(p[0],p[1]));
         if(poly.closed && sk.every(u=>u)) kinks.push({kind:'kTirKink',face:pint.std[jj+1],pts:sk,closed:true});
@@ -1781,11 +1816,11 @@ function updateInspector(){
     const bc={}; for(const b of results.boundaries) bc[b.cause]=(bc[b.cause]||0)+1;
     h+='<div class="cv"><div class="cvhead"><b>kDomainBoundary</b> <span>'+results.boundaries.length+' curve(s)</span></div>'+
        '<div class="cvrow">'+Object.keys(bc).map(k=>k+' ×'+bc[k]).join(' · ')+'</div>'+
-       '<div class="cvrow dim">由出口 Snell TIR 与口径 cutoff 的网格等值线得到；尚无边界 walker / 事件细化的严格闭合与角点状态</div></div>';
+       '<div class="cvrow dim">由出口 Snell TIR 与口径 cutoff 的网格等值线得到；每条 crossing 已做 52 次二分精化；尚无 boundary walker / 角点 / 闭环状态</div></div>';
   }
   if(results.kinks && results.kinks.length){
     const faces={}; for(const k of results.kinks) faces[k.face]=(faces[k.face]||0)+1;
-    h+='<div class="cv"><div class="cvhead"><b>kTirKink</b> <span>'+results.kinks.length+' curve(s)</span></div>'+'<div class="cvrow">internal face(s): '+Object.keys(faces).map(f=>'face '+f+' ×'+faces[f]).join(' · ')+'</div>'+'<div class="cvrow dim">内部面 TIR 判别式 d_k=1−n²(1−cos² i_k)=0 的网格等值线；仍为未细化草稿</div></div>';
+    h+='<div class="cv"><div class="cvhead"><b>kTirKink</b> <span>'+results.kinks.length+' curve(s)</span></div>'+'<div class="cvrow">internal face(s): '+Object.keys(faces).map(f=>'face '+f+' ×'+faces[f]).join(' · ')+'</div>'+'<div class="cvrow dim">内部面 TIR 判别式 d_k=1−n²(1−cos² i_k)=0 的网格等值线；每条 crossing 已做 52 次二分精化；尚无 walker / 角点状态</div></div>';
   }
   el.innerHTML=h||'<div class="hint">没有曲线</div>';
 }
