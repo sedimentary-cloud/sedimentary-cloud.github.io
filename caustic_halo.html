@@ -1230,6 +1230,66 @@ function processFields2D(o){
   return {curves,pts,stat};
 }
 
+// 用主网格的合法 U 值直接组塌缩像：每个 base 的 fiber 上天空方向一致 → 该 base 一个点。
+// 这避免固定 NF=16 的 fiber 采样漏掉边界处很窄的合法 ψ 区间（会截掉塌缩曲线的尾段）。
+function collapsedImageFromGrid(U,cntA,cntB,perA,perB,aux){
+  const skyAt=(i,j)=>{ const k=(j*cntA+i)*3; return isFinite(U[k])?[U[k],U[k+1],U[k+2]]:null; };
+  const tol=1e-5;
+  const runsFrom=(samples,per)=>{
+    const NB=samples.length; const runs=[];
+    if(!per){
+      let cur=null;
+      for(let i=0;i<NB;i++){ if(samples[i]){ if(!cur){cur=[]; runs.push({pts:cur,closed:false});} cur.push(samples[i]); } else cur=null; }
+    } else {
+      const gap=samples.indexOf(null);
+      if(gap<0) runs.push({pts:samples.slice(),closed:true});
+      else { let cur=null; for(let k=0;k<NB;k++){ const i=(gap+1+k)%NB; if(samples[i]){ if(!cur){cur=[]; runs.push({pts:cur,closed:false});} cur.push(samples[i]); } else cur=null; } }
+    }
+    return runs.filter(r=>r.pts.length>=2).map(r=>({pts:r.pts,style:'collapse',closed:r.closed}));
+  };
+  // 网格 fiber 采样会漏掉边界处很窄的合法 ψ 区间（例如 1-3-2-4-1 的两端）：对与合法 base 相邻的
+  // 空 base 用 720 点细纤维扫描再补；连续补若干轮直到边界不再增长。
+  const extend=(samples,baseIsA)=>{
+    if(!aux||!aux.sky) return;
+    const per=baseIsA?perA:perB, cnt=baseIsA?cntA:cntB;
+    const lo=baseIsA?aux.a0:aux.b0, hi=baseIsA?aux.a1:aux.b1;
+    const flo=baseIsA?aux.b0:aux.a0, fhi=baseIsA?aux.b1:aux.a1;
+    for(let pass=0;pass<8;pass++){
+      let changed=false;
+      for(let i=0;i<cnt;i++){
+        if(samples[i]) continue;
+        const pv=per?samples[(i-1+cnt)%cnt]:samples[i-1];
+        const nx=per?samples[(i+1)%cnt]:samples[i+1];
+        if(!pv&&!nx) continue;
+        const base=lo+(hi-lo)*i/(per?cnt:cnt-1);
+        let found=null;
+        for(let j=0;j<720;j++){
+          const fb=flo+(fhi-flo)*j/720;
+          const u=baseIsA?aux.sky(base,fb):aux.sky(fb,base);
+          if(u){ found=u; break; }
+        }
+        if(found){ samples[i]=found; changed=true; }
+      }
+      if(!changed) break;
+    }
+  };
+  const tryA=()=>{
+    const samples=new Array(cntA).fill(null);
+    for(let i=0;i<cntA;i++){ let f=null; for(let j=0;j<cntB;j++){ const u=skyAt(i,j); if(!u) continue; if(!f) f=u; else if(Math.acos(clamp(vdot(f,u),-1,1))>tol) return null; } samples[i]=f; }
+    extend(samples,true);
+    return runsFrom(samples,perA);
+  };
+  const tryB=()=>{
+    const samples=new Array(cntB).fill(null);
+    for(let j=0;j<cntB;j++){ let f=null; for(let i=0;i<cntA;i++){ const u=skyAt(i,j); if(!u) continue; if(!f) f=u; else if(Math.acos(clamp(vdot(f,u),-1,1))>tol) return null; } samples[j]=f; }
+    extend(samples,false);
+    return runsFrom(samples,perB);
+  };
+  const a=tryA(); if(a&&a.length) return a;
+  const b=tryB(); if(b&&b.length) return b;
+  return [];
+}
+
 // 二维取向族整体 rank-1（塌缩）：像是 1D 曲线，而不是 J=0 的 fold。
 // 对 Column/Lowitz（轴对齐纤维）尝试以 a 或 b 为 base：固定 base 扫 fiber，所有合法点天空方向一致
 // 时，像只依赖 base；沿 base 采样得到 collapse 曲线；并检查周期切缝。
@@ -1381,7 +1441,9 @@ function compute2D(){
     return;
   }
   const collapsedRank1=rankValid>0 && rankMaxRatio<LUMICE_CAUSTIC.rankTol;
-  const colCurves=collapsedRank1?collapsedImageCurves(crystal,state.preset,pathIdx,n,k):[];
+  const colSky=(a,b)=>{ const tr=traceRay(crystal,pathIdx,n,k,P.R(a,b)); if(!tr.ok||tr.tir) return null; if(!(aperture(crystal,pathIdx,tr.segs).area>0)) return null; return tr.u; };
+  let colCurves=collapsedRank1?collapsedImageFromGrid(U,cntA,cntB,perA,perB,{a0,a1,b0,b1,sky:colSky}):[];
+  if(collapsedRank1 && !colCurves.length) colCurves=collapsedImageCurves(crystal,state.preset,pathIdx,n,k);
   const Fuse=collapsedRank1?new Float64Array(size).fill(NaN):F;
   const r=processFields2D({F:Fuse,H,Ap,epsA,cntA,cntB,perA,perB,aAt,bAt,evalF:foldEval,evalH:hEval,evalAp:apEval,
     skyAt:(a,b,allow)=>dirAt(a,b,allow), nullAt:(a,b)=>nullVecAt(a,b), jacAt:jacAtAD, gradAt:gradAtAD,
