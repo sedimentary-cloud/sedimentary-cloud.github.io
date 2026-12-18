@@ -54,7 +54,7 @@ const NOTES = [
   {
     title: '冰晶焦散',
     en: 'Caustics',
-    desc: '给定冰晶形状（六角棱柱/锥面）、光路（标准面号序列，可含内反射）、P/B/D 对称性与取向流形（片状/柱状/Parry/Lowitz/随机），在天球上求 fold 焦散线、cusp 点、TIR 边界与口径截断；P/B/D 对称按形状与取向流形做物理保留（proper 同类 / improper 镜像伙伴）并合并渲染等价光路；支持点光源（发散光）：以入射点为参数并给出 3D 焦散面（像散两叶），纯前端 2D/3D 画布。',
+    desc: '给定冰晶形状（六角棱柱/锥面）、光路（标准面号序列，可含内反射）、P/B/D 对称性与取向流形（片状/柱状/Parry/Lowitz/随机），在天球上求 fold 焦散线、cusp 点、TIR 边界与口径截断；P/B/D 对称按形状与取向流形做物理保留（proper 同类 / improper 镜像伙伴）并合并渲染等价光路；另做 L1-a/L1-b 算符等价（同一内部反射矩阵 M）展开，补 PBD 之外的路径；支持点光源（发散光）：以入射点为参数并给出 3D 焦散面（像散两叶），纯前端 2D/3D 画布。',
     href: 'caustic_halo.html',
     date: '2026-12',
     tags: ['optics', 'halo', 'caustics']
