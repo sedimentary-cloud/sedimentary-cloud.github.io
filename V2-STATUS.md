@@ -81,8 +81,10 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
   **折线交点候选**（status:'polyline-intersection', certified:false；不是 walker 认证角点）。
   column 3-5 有 4 个候选；3-5-1-7 / 3-1-6 / 1-3-2-4-1 为 0。boundary/kink 对象现在带 `params`。
   对角点尝试了 2D Newton（AD grad H from cij；TIR 分支无 cij 时 H 也用 central diff；
-  grad A 用 central diff h=1e-5）。column 3-5 的 4 个候选都未收敛到 residual≤1e-8：保留原
-  折线候选坐标，`status:'polyline-intersection-unresolved'`、`certified:false`，
+  grad A 用 central diff h=1e-5），之后加了 damped line search（20 iters, 12 halvings）。
+  column 3-5 的 4 个候选仍未收敛：初始 residual 显示 H≈4e-7（已在 H=0 上）但 A−epsA≈0.255；
+  折线交点的 chord 误差太大，Newton 步无法在两个场同时下降。保留原折线候选坐标，
+  `status:'polyline-intersection-unresolved'`、`certified:false`，
   `attempt:{steps,residual,method}` 记录失败证据。未实现 walker 认证角点。
 - **rank-1 一般曲线 fiber**：未做；只有轴对齐 base + 边界细 fiber。
 - **scope 外**：random/SO(3) sky fiber、BandSum、点光源 3D、波长/强度/Fresnel/谱学 TIR。

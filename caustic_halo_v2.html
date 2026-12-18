@@ -1433,10 +1433,11 @@ function traceCaustic2D(pint,man){
     for(const c of corners){
       const origQ=c.q.slice(),origSky=c.sky;
       let a=c.q[0],bb=c.q[1],steps=0;
-      for(let it=0;it<12;it++){
+      for(let it=0;it<20;it++){
         steps=it+1;
         const Hv=hvAt(a,bb),Av=avAt(a,bb)-epsA;
         if(!isFinite(Hv)||!isFinite(Av)) break;
+        const n0=Hv*Hv+Av*Av; if(n0<1e-16) break;
         const pd=poseDerivs(man,[a,bb]);
         const tr=traceRayAD2(crystal,pint.idx,n,k,pd.R,pd.first[0],pd.first[1],pd.second[0],pd.second[1],pd.second[2]);
         if(!tr||!tr.ok) break;
@@ -1449,14 +1450,21 @@ function traceCaustic2D(pint,man){
         const gA=[(avAt(ap,bb)-avAt(am,bb))/(2*h),(avAt(a,bp)-avAt(a,bm))/(2*h)];
         if(!isFinite(gA[0])||!isFinite(gA[1])) break;
         const det=gh[0]*gA[1]-gh[1]*gA[0]; if(!(Math.abs(det)>1e-14)) break;
-        const d0=(-gA[1]*Hv+gh[1]*Av)/det, d1=(gA[0]*Hv-gh[0]*Av)/det;
-        const cap=(x)=>clamp(x,-0.2,0.2);
-        a=wrapAxis(a+cap(d0),loA,hiA,perA); bb=wrapAxis(bb+cap(d1),loB,hiB,perB);
+        let d0=(-gA[1]*Hv+gh[1]*Av)/det, d1=(gA[0]*Hv-gh[0]*Av)/det;
+        const cap=(x)=>clamp(x,-0.2,0.2); d0=cap(d0); d1=cap(d1);
         if(Math.max(Math.abs(d0),Math.abs(d1))<1e-13) break;
+        let alpha=1,accepted=false;
+        for(let ls=0;ls<12;ls++){
+          const na=wrapAxis(a+alpha*d0,loA,hiA,perA),nb=wrapAxis(bb+alpha*d1,loB,hiB,perB);
+          const Hn=hvAt(na,nb),An=avAt(na,nb)-epsA;
+          if(isFinite(Hn)&&isFinite(An)&&(Hn*Hn+An*An)<n0){ a=na; bb=nb; accepted=true; break; }
+          alpha*=0.5;
+        }
+        if(!accepted) break;
       }
       const Hr=hvAt(a,bb),Ar=avAt(a,bb)-epsA;
       const cert=isFinite(Hr)&&isFinite(Ar)&&Math.abs(Hr)<=1e-8&&Math.abs(Ar)<=1e-8*Math.max(1,epsA);
-      c.attempt={steps,residual:{H:Hr,A:Ar},method:'2D Newton: AD grad H (cij) / central-diff grad H at TIR + central-diff grad A (h=1e-5)'};
+      c.attempt={steps,residual:{H:Hr,A:Ar},lineSearch:true,method:'2D Newton damped line search: AD grad H (cij) / central-diff grad H at TIR + central-diff grad A (h=1e-5)'};
       if(cert){ c.q=[a,bb]; c.sky=skyAt2(a,bb); c.status='newton-certified'; c.certified=true; }
       else { c.q=origQ; c.sky=origSky; c.status='polyline-intersection-unresolved'; c.certified=false; }
     }
