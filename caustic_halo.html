@@ -549,6 +549,22 @@ function aperture(cr,path,segs){
 }
 
 // ---------------- 取向流形预设 ----------------
+// Lumice Analyze v2 的默认数值参数（src/analytic/caustic_continuation.hpp）
+// 2D fold 延拓：seed_grid_n / rank_tol / residual_tol / grad_tol / speed_tol /
+// initial_step / min_step / max_step / max_turning_angle / max_newton_iters /
+// max_steps_per_branch / max_curves / dedup_tol / closure_tol / bisection_iters
+const LUMICE_CAUSTIC={
+  // seed_grid_n：Lumice 默认 36；本 app 的种子发现只是简化 marching-squares 粗链，
+  // 36 会漏细支（例：pyramid column 3-26 丢失 cusp 支），故沿用主网格 180 生成种子。
+  seedGridN:0, rankTol:1e-7, residualTol:1e-12, gradTol:1e-9, speedTol:1e-9,
+  initialStep:0.02, minStep:1e-6, maxStep:0.04, maxTurningAngle:0.15,
+  maxNewtonIters:12, maxStepsPerBranch:8000, maxCurves:64,
+  dedupTol:0.04, closureTol:0.05, bisectionIters:52
+};
+// 1D 族：scan_samples / max_step / min_step / max_turning_angle / speed_tol /
+// stationary_tol / bisection_iters / max_nodes_per_branch
+const LUMICE_FAMILY1D={scanSamples:360,speedTol:1e-6,stationaryTol:1e-5,bisectionIters:52,maxNodesPerBranch:8000,maxStep:0.05,minStep:1e-6,maxTurningAngle:0.15};
+
 const PRESETS={
   plate:{label:'片状 plate', dim:1, vary:['ψ'],
     info:'c 轴竖直（θ=0）。ψ = 绕 c 轴（=竖直轴）滚转 0–360°，φ 无关。1 维流形 → 天空像为曲线。',
@@ -867,7 +883,9 @@ function foldContinuation(o){
     return Math.hypot(da,db);
   };
   const hg=o.gradStep||2e-5;
-  const resTol=o.residualTol||1e-10;
+  const resTol=o.residualTol??LUMICE_CAUSTIC.residualTol;
+  const gradTol=o.gradTol??LUMICE_CAUSTIC.gradTol;
+  const gradTol2=gradTol*gradTol;
   const gradF=(a,b)=>{
     const f=evalF(a,b); if(!isFinite(f)) return null;
     const ap=evalF(a+hg,b), am=evalF(a-hg,b), bp=evalF(a,b+hg), bm=evalF(a,b-hg);
@@ -882,7 +900,7 @@ function foldContinuation(o){
     if(gb==null) return null;
     return [ga,gb];
   };
-  const jTol=o.rawJTol||1e-8;
+  const jTol=o.rawJTol??1e-8;   // 额外 safety gate（Lumice 用 residual + grad_tol 门限）
   const evalField=(a,b)=>{
     if(o.foldData){ const r=o.foldData(a,b); return r?{v:r.v,g:r.g,j:r.j}:null; }
     const v=evalF(a,b); if(!isFinite(v)) return null;
@@ -895,12 +913,13 @@ function foldContinuation(o){
     if(fld.j!==undefined && !(Math.abs(fld.j) < jTol)) return false;
     return true;
   };
+  const maxNewtonIters=o.maxNewtonIters??LUMICE_CAUSTIC.maxNewtonIters;
   const project=(p)=>{
     let q=wrap(p);
     let fld=evalField(q[0],q[1]);
-    for(let it=0;it<8;it++){
+    for(let it=0;it<maxNewtonIters;it++){
       if(!fld) return null;
-      const g=fld.g, g2=g[0]*g[0]+g[1]*g[1]; if(!(g2>1e-18)) return null;
+      const g=fld.g, g2=g[0]*g[0]+g[1]*g[1]; if(!(g2>gradTol2)) return null;
       if(acceptable(fld,g2)) break;
       const f=fld.v;
       let st=[-f*g[0]/g2,-f*g[1]/g2];
@@ -911,57 +930,82 @@ function foldContinuation(o){
       fld=evalField(q[0],q[1]);
     }
     if(!fld) return null;
-    const g=fld.g, g2=g[0]*g[0]+g[1]*g[1]; if(!(g2>1e-18)) return null;
+    const g=fld.g, g2=g[0]*g[0]+g[1]*g[1]; if(!(g2>gradTol2)) return null;
     if(!acceptable(fld,g2)) return null;
     return q;
   };
-  const maxStep=o.maxFoldSteps||30000;
+  const maxStep=o.maxFoldSteps??LUMICE_CAUSTIC.maxStepsPerBranch;
+  const initialStep=o.initialStep??LUMICE_CAUSTIC.initialStep;
+  const minStep=o.minStep??LUMICE_CAUSTIC.minStep;
+  const maxContStep=o.maxStep??LUMICE_CAUSTIC.maxStep;
+  const maxTurning=o.maxTurningAngle??LUMICE_CAUSTIC.maxTurningAngle;
+  const closureTol=o.closureTol??LUMICE_CAUSTIC.closureTol;
   const trace=(p0,t0,ds0)=>{
     const pts=[p0.slice()];
     let p=p0.slice(), t=t0.slice(), ds=ds0, closed=false;
+    const tStart=t0.slice();
     for(let step=0;step<maxStep;step++){
       let ok=false;
-      for(let attempt=0;attempt<8;attempt++){
+      for(let attempt=0;attempt<24;attempt++){
         const pred=wrap([p[0]+ds*t[0], p[1]+ds*t[1]]);
         if(!inRange(pred)) break;
         let q=pred.slice(), good=false, gfld=null;
         {
           let fld=evalField(q[0],q[1]);
-          for(let it=0;it<8;it++){
+          for(let it=0;it<maxNewtonIters;it++){
             if(!fld) break;
-            const g=fld.g, g2=g[0]*g[0]+g[1]*g[1]; if(!(g2>1e-18)) break;
+            const g=fld.g, g2=g[0]*g[0]+g[1]*g[1]; if(!(g2>gradTol2)) break;
             if(acceptable(fld,g2)){ good=true; gfld=fld; break; }
             const f=fld.v;
             q=wrap([q[0]-f*g[0]/g2, q[1]-f*g[1]/g2]);
             fld=evalField(q[0],q[1]);
           }
-          if(!good && fld){ const g=fld.g, g2=g[0]*g[0]+g[1]*g[1]; if(g2>1e-18 && acceptable(fld,g2)){ good=true; gfld=fld; } }
+          if(!good && fld){ const g=fld.g, g2=g[0]*g[0]+g[1]*g[1]; if(g2>gradTol2 && acceptable(fld,g2)){ good=true; gfld=fld; } }
         }
         if(good){
           const g=gfld.g;
-          let tn=[g[1],-g[0]]; const tl=Math.hypot(tn[0],tn[1]); if(!(tl>1e-12)) break;
-          tn=[tn[0]/tl, tn[1]/tl];
-          if(tn[0]*t[0]+tn[1]*t[1]<0) tn=[-tn[0],-tn[1]];
-          p=q; t=tn; pts.push(p.slice());
-          if(step>4 && dist(p,pts[0])<0.8*ds+1e-9){ closed=true; break; }
-          if(attempt===0) ds=Math.min(ds*1.5, ds0*3);
-          ok=true; break;
-        }else{
+          let tn=[g[1],-g[0]]; const tl=Math.hypot(tn[0],tn[1]);
+          if(!(tl>1e-12)) good=false;
+          else{
+            tn=[tn[0]/tl, tn[1]/tl];
+            if(tn[0]*t[0]+tn[1]*t[1]<0) tn=[-tn[0],-tn[1]];
+            const turn=Math.acos(clamp(tn[0]*t[0]+tn[1]*t[1],-1,1));
+            if(turn>maxTurning) good=false;   // 切线转动预算
+            else{
+              p=q; t=tn; pts.push(p.slice());
+              if(step>4 && dist(p,pts[0])<closureTol && (t[0]*tStart[0]+t[1]*tStart[1])>0.7){ closed=true; break; }
+              if(attempt===0) ds=Math.min(ds*1.5, maxContStep);
+              ok=true; break;
+            }
+          }
+        }
+        if(!good){
           ds*=0.5;
-          if(ds<ds0*0.02) break;
+          if(ds<minStep) break;
         }
       }
       if(closed||!ok) break;
     }
     return {pts,closed};
   };
-  const segs=contourSegs(o.F,o.cntA,o.cntB,o.perA,o.perB,o.aAt,o.bAt,0);
+  // seed_grid_n = 36 的粗网格（独立于 TIR/口径的 180 网格）
+  let Fg=o.F, cntA=o.cntA, cntB=o.cntB, aAtg=o.aAt, bAtg=o.bAt;
+  const seedN=o.seedGridN??LUMICE_CAUSTIC.seedGridN;
+  if(seedN){
+    const ca=o.perA?seedN:seedN+1, cb=o.perB?seedN:seedN+1;
+    const da=(ra1-ra0)/seedN, db=(rb1-rb0)/seedN;
+    Fg=new Float64Array(ca*cb).fill(NaN);
+    for(let j=0;j<cb;j++) for(let i=0;i<ca;i++){ Fg[j*ca+i]=evalF(ra0+i*da, rb0+j*db); }
+    cntA=ca; cntB=cb; aAtg=(i)=>ra0+i*da; bAtg=(j)=>rb0+j*db;
+  }
+  const segs=contourSegs(Fg,cntA,cntB,o.perA,o.perB,aAtg,bAtg,0);
   const mpolys=chainSegs(segs);
   const seeds=[];
   for(const m of mpolys){ const p=m.pts[Math.floor(m.pts.length/2)]; seeds.push([p[0],p[1]]); }   // 每条粗链一个种子，延拓会往两边走完
-  const ds0=(o.gridStep?Math.max(o.gridStep[0],o.gridStep[1]):0.03)*1.5;
+  const ds0=initialStep;
+  const dedupTol=o.dedupTol??LUMICE_CAUSTIC.dedupTol;
   const chains=[], visited=[];
-  const nearVisited=(p)=>{ for(const q of visited){ if(dist(p,q)<ds0*0.45) return true; } return false; };
+  const nearVisited=(p)=>{ for(const q of visited){ if(dist(p,q)<dedupTol) return true; } return false; };
   for(const sd of seeds){
     if(nearVisited(sd)) continue;
     const p0=project(sd); if(!p0) continue;
@@ -982,7 +1026,7 @@ function foldContinuation(o){
   }
   // 同一条真曲线可能被多条粗链的种子各追踪一次：按参数空间重叠过滤
   const kept2=[];
-  const tolOv=o.overlapTol||0.02;
+  const tolOv=o.overlapTol??LUMICE_CAUSTIC.dedupTol;
   for(const ch of chains){
     let dup=false;
     if(kept2.length){
@@ -1000,7 +1044,7 @@ function foldContinuation(o){
     }
     if(!dup) kept2.push(ch);
   }
-  return kept2;
+  return kept2.slice(0, o.maxCurves??LUMICE_CAUSTIC.maxCurves);
 }
 
 function processFields2D(o){
@@ -1042,10 +1086,23 @@ function processFields2D(o){
         stat[style]++;
         if(style!=='fold') continue;   // 只有 fold 链才做 cusp / point-image 判定
         const p2=run.pp, n=p2.length;
+        // 整段天空方向几乎不变（像差 < 1e-7 rad）→ 点像；不依赖可能病态的梯度切向
+        if(n>=2){
+          let spread=0;
+          for(const u of run.sky) spread=Math.max(spread, Math.acos(clamp(vdot(u,run.sky[0]),-1,1)));
+          if(spread<1e-7){
+            stat.pointImage=(stat.pointImage||0)+1;
+            curves.pop(); stat.fold--;
+            const mu=run.sky[Math.floor(n/2)]||run.sky[0];
+            if(mu) pts.push({u:mu,style:'pointimage'});
+            continue;
+          }
+        }
         if(n<3) continue;
         if(o.jacAt && o.gradAt){
           // Lumice sky_speed 判据：s = e_sky·(dF·τ)，e_sky 为 dF 的主左奇异向量、τ 为临界集切向
-          const ratTol=1e-7, movTol=1e-6;   // 相对 σ1：静止 / 移动门限
+          const speedTol=LUMICE_CAUSTIC.speedTol;   // 相对 σ1：静止 / 移动门限（Lumice speed_tol）
+          const bisIters=LUMICE_CAUSTIC.bisectionIters;
           const vert=new Array(n);
           for(let k=0;k<n;k++){
             const J=o.jacAt(p2[k][0],p2[k][1]); if(!J){ vert[k]=null; continue; }
@@ -1080,7 +1137,25 @@ function processFields2D(o){
             if(prevE && vdot(V.e,prevE)<0) V.e=[-V.e[0],-V.e[1],-V.e[2]];
             V.ss=vdot(V.e,V.v); prevE=V.e;
           }
-          const isMoving=(V)=>V && V.speed>movTol*V.s1;
+          const isMoving=(V)=>V && V.speed>speedTol*V.s1;
+          // 在折痕上的参数点重新求 e_sky·(dF·τ)（cusp 事件二分用；e_sky 对齐参考向量）
+          const localSkySpeed=(a,b,refE)=>{
+            const J=o.jacAt(a,b); if(!J) return null;
+            const g=o.gradAt(a,b); if(!g) return null;
+            const gl=Math.hypot(g[0],g[1]); if(!(gl>1e-12)) return null;
+            const ua=J[0], ub=J[1];
+            const A=vdot(ua,ua), B=vdot(ua,ub), C=vdot(ub,ub);
+            const disc=Math.sqrt(Math.max(0,((A-C)/2)**2+B*B));
+            const l1=(A+C)/2+disc; const s1=Math.sqrt(Math.max(0,l1));
+            let r0,r1; if(Math.abs(B)>1e-15){ r0=B; r1=l1-A; } else if(A>=C){ r0=1; r1=0; } else { r0=0; r1=1; }
+            const rl=Math.hypot(r0,r1)||1; r0/=rl; r1/=rl;
+            let e=[ua[0]*r0+ub[0]*r1, ua[1]*r0+ub[1]*r1, ua[2]*r0+ub[2]*r1];
+            const el=Math.hypot(e[0],e[1],e[2]); if(!(el>1e-12)) return null; e=[e[0]/el,e[1]/el,e[2]/el];
+            if(refE && vdot(e,refE)<0) e=[-e[0],-e[1],-e[2]];
+            const t=[-g[1]/gl,g[0]/gl];
+            const v=[ua[0]*t[0]+ub[0]*t[1], ua[1]*t[0]+ub[1]*t[1], ua[2]*t[0]+ub[2]*t[1]];
+            return {s:vdot(e,v), speed:Math.hypot(v[0],v[1],v[2]), s1};
+          };
           // cusp：s_sky 在相邻移动顶点间变号，且 e_sky 对齐（二分/线性插值）
           const edges=run.closed?n:n-1;
           for(let k=0;k<edges;k++){
@@ -1088,13 +1163,23 @@ function processFields2D(o){
             if(!V0||!V1||!isMoving(V0)||!isMoving(V1)) continue;
             if(!(V0.ss*V1.ss<0)) continue;
             if(vdot(V0.e,V1.e)<0.5) continue;
-            const tt=V0.ss/(V0.ss-V1.ss);
+            // cusp 事件：沿相邻顶点间的参数线段做 bisectionIters 次二分（Lumice 的 52 次）
+            let lo=0, hi=1, sLo=V0.ss, bisOK=true;
+            for(let it=0;it<bisIters;it++){
+              const mid=0.5*(lo+hi);
+              const ma=p2[k][0]+mid*(p2[k2][0]-p2[k][0]), mb=p2[k][1]+mid*(p2[k2][1]-p2[k][1]);
+              const z=localSkySpeed(ma,mb,V0.e);
+              if(!z){ bisOK=false; break; }
+              if(z.s===0){ lo=hi=mid; break; }
+              if((sLo<0)===(z.s<0)){ lo=mid; sLo=z.s; } else hi=mid;
+            }
+            const tt=bisOK?0.5*(lo+hi):V0.ss/(V0.ss-V1.ss);
             const a=p2[k][0]+tt*(p2[k2][0]-p2[k][0]), b=p2[k][1]+tt*(p2[k2][1]-p2[k][1]);
             const uc=o.skyAt(a,b,false);
             if(uc) pts.push({u:uc,style:'cusp'});
           }
           // point-image：连续静止顶点段（speed/σ1 很小）
-          const statFlag=vert.map(V=>!!V && V.speed<=ratTol*V.s1);
+          const statFlag=vert.map(V=>!!V && V.speed<=speedTol*V.s1);
           if(statFlag.every(Boolean)){
             // 整条临界链的受限速度恒为零：像是 0 维点，不是 fold 曲线
             stat.pointImage=(stat.pointImage||0)+1;
@@ -1295,7 +1380,7 @@ function compute2D(){
     results={kind:'2d', segs:[], pts:[{u:rankFirstSky,style:'pointimage'}], dots:[], curves:[], annuli:[], stats:{fold:0,cusp:0,tir:0,ap:0,pointImage:1,collapse:0}, dims:2};
     return;
   }
-  const collapsedRank1=rankValid>0 && rankMaxRatio<1e-6;
+  const collapsedRank1=rankValid>0 && rankMaxRatio<LUMICE_CAUSTIC.rankTol;
   const colCurves=collapsedRank1?collapsedImageCurves(crystal,state.preset,pathIdx,n,k):[];
   const Fuse=collapsedRank1?new Float64Array(size).fill(NaN):F;
   const r=processFields2D({F:Fuse,H,Ap,epsA,cntA,cntB,perA,perB,aAt,bAt,evalF:foldEval,evalH:hEval,evalAp:apEval,
@@ -1508,7 +1593,7 @@ function computePoint(){
 // ---------------- 1D 取向流形 ----------------
 function compute1D(){
   const P=PRESETS[state.preset];
-  const N=720;
+  const N=LUMICE_FAMILY1D.scanSamples;
   const [lo,hi]=P.range[0]; const per=P.periodic[0];
   const da=(hi-lo)/N; const n=state.shape.n, k=lightDir();
   const S=[];
