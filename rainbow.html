@@ -28,13 +28,21 @@ input[type=checkbox]{accent-color:var(--accent)}
 .btns{display:flex;gap:7px;margin-top:9px}
 button{flex:1;background:#12222e;color:var(--text);border:1px solid #2a4357;border-radius:6px;padding:7px 8px;font:12px -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;cursor:pointer}
 button:hover{background:#192f40}
+button:disabled{opacity:.4;cursor:default}
 button.primary{border-color:#347b74;background:#123a37;color:#bff6e9}
 #stat{font:11px ui-monospace,monospace;color:#9db3c4;margin-top:9px;min-height:30px}
 #actions{flex:none;padding:0 16px 14px;background:var(--panel);border-top:1px solid var(--line)}
 .hint{color:var(--dim);font-size:11px;margin-top:4px}
 .checks{display:flex;flex-wrap:wrap;gap:10px;margin:5px 0}
 .checks label{display:flex;align-items:center;gap:4px;color:#a9bccb}
-#shapePrev{display:block;width:100%;height:150px;background:#081119;border:1px solid #263b4d;border-radius:7px;cursor:crosshair}
+#shapePrev{display:block;width:100%;height:150px;background:#081119;border:1px solid #263b4d;border-radius:7px;cursor:crosshair;touch-action:none}
+#shapeZoomBackdrop{display:none;position:fixed;inset:0;z-index:2000;background:rgba(3,8,12,.84)}
+#shapeZoomBar{display:none;position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:2002;max-width:96vw;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:7px 10px;background:#0c141d;border:1px solid #2a4357;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+#shapeZoomBar .shapeZoomTitle{color:var(--dim);font-size:11px;margin-right:4px}
+#shapeZoomBar button{flex:none;padding:5px 9px;font-size:11px}
+body.shape-zoom #shapeZoomBackdrop{display:block}
+body.shape-zoom #shapeZoomBar{display:flex}
+body.shape-zoom #shapePrev{position:fixed;left:50%;top:47%;width:min(86vw,74vh);height:min(86vw,74vh);transform:translate(-50%,-50%);z-index:2001;border-color:#3d7c76;border-radius:10px;background:#081119;box-shadow:0 12px 48px rgba(0,0,0,.55);cursor:grab}
 details.sec>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-size:11px;color:var(--accent);letter-spacing:1px;text-transform:uppercase;font-weight:600;user-select:none}
 details.sec>summary::-webkit-details-marker{display:none}
 details.sec>summary::before{content:'▸';font-size:10px;width:10px;color:var(--dim);transition:transform .15s}
@@ -128,7 +136,16 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
       <input type="range" id="aspect" min="0.45" max="1.6" step="0.01" value="0.9">
     </div>
     <canvas id="shapePrev" width="300" height="170"></canvas>
-    <div class="btns" id="shapeBtns" style="display:none"><button id="btnResetShape">重置光滑馒头形</button></div>
+    <div id="shapeBtns" style="display:none">
+      <div class="btns">
+        <button type="button" id="btnAddShapePoint" title="在选中点相邻的控制段中添加一个控制点">＋ 添加点</button>
+        <button type="button" id="btnDelShapePoint" title="删除选中的控制点（至少保留 4 个）">－ 删除选中</button>
+      </div>
+      <div class="btns">
+        <button type="button" id="btnZoomShape">放大编辑</button>
+        <button type="button" id="btnResetShape">重置光滑馒头形</button>
+      </div>
+    </div>
     <div class="hint" id="shapeHint">水滴轴固定竖直；不采样水滴取向。</div>
     </div>
   </details>
@@ -196,6 +213,14 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
     <div id="stat">就绪</div>
   </div>
 </aside>
+<div id="shapeZoomBackdrop"></div>
+<div id="shapeZoomBar">
+  <span class="shapeZoomTitle" id="shapeZoomInfo">放大编辑 · 点击选中，拖动移动</span>
+  <button type="button" id="btnZoomAdd">＋ 添加点</button>
+  <button type="button" id="btnZoomDel">－ 删除选中</button>
+  <button type="button" id="btnZoomReset">重置预设</button>
+  <button type="button" id="btnZoomClose">关闭</button>
+</div>
 
 <!-- 共享追踪内核：同一份源转译成 CPU worker JS 与 GPU GLSL -->
 <script type="text/kernel" id="kern">
@@ -827,6 +852,7 @@ const DEFAULT_PROFILE = [
 const MAX_ORDER = 20;
 const MAX_CLASSES = 16;
 const PROFILE_N = 257;
+const MAX_PROFILE_POINTS = 64;
 function clampOrder(v){
   v = parseInt(v, 10);
   if(!Number.isFinite(v)) v = 0;
@@ -1876,25 +1902,55 @@ function resetRender(){
 }
 
 // ---------- 2D 子午截面预览 / 自定义编辑 ----------
-let shapeDrag = -1;
+let shapeDrag = -1, shapeSel = -1, shapeZoomed = false;
 const shapePrev = $('shapePrev');
+const SHAPE_MIN_POINTS = 4;
 function shapeViewport(){
   const w = shapePrev.width, h = shapePrev.height;
   return { cx:w*0.42, cy:h*0.5, s:Math.min(w,h)*0.39 };
 }
+function shapeSelectedIndex(){
+  if(shapeSel < 0 || shapeSel >= state.profilePts.length) return -1;
+  return shapeSel;
+}
+function updateShapeTools(){
+  const custom = state.shape === 2;
+  const pts = custom ? state.profilePts : [];
+  const i = shapeSelectedIndex();
+  const canAdd = custom && pts.length < MAX_PROFILE_POINTS;
+  const canDel = custom && i >= 0 && pts.length > SHAPE_MIN_POINTS;
+  const addDis = !canAdd, delDis = !canDel;
+  for(const [id, dis] of [['btnAddShapePoint',addDis],['btnDelShapePoint',delDis],['btnZoomAdd',addDis],['btnZoomDel',delDis]]){
+    const el = $(id); if(el) el.disabled = dis;
+  }
+  const addTip = '在选中点相邻的控制段中添加一个控制点；未选点时在最长的控制段中添加';
+  const delTip = '删除选中的控制点（至少保留 4 个）';
+  if($('btnAddShapePoint')) $('btnAddShapePoint').title = addTip;
+  if($('btnZoomAdd')) $('btnZoomAdd').title = addTip;
+  if($('btnDelShapePoint')) $('btnDelShapePoint').title = delTip;
+  if($('btnZoomDel')) $('btnZoomDel').title = delTip;
+  if($('shapeZoomInfo')){
+    $('shapeZoomInfo').textContent = custom
+      ? (i >= 0 ? `放大编辑 · 点 ${i+1}/${pts.length} · 点击选中，拖动移动` : `放大编辑 · ${pts.length} 个控制点 · 点击选中，拖动移动`)
+      : '放大编辑';
+  }
+}
 function drawShapePreview(){
   const c = shapePrev, g = c.getContext('2d');
-  const w = c.width, h = c.height;
+  const w = c.width, h = c.height, k = Math.max(1, w/300);
   g.clearRect(0,0,w,h);
   const {cx, cy, s} = shapeViewport();
   // 坐标网格
-  g.strokeStyle='#132331'; g.lineWidth=1;
+  g.strokeStyle='#132331'; g.lineWidth=Math.max(1, 0.8*k);
   g.beginPath(); g.moveTo(0,cy); g.lineTo(w,cy); g.moveTo(cx,0); g.lineTo(cx,h); g.stroke();
 
   if(state.shape === 2){
+    const pts = state.profilePts;
+    if(shapeSel >= pts.length) shapeSel = -1;
+    if(shapeDrag >= pts.length) shapeDrag = -1;
     const prof = getProfile();
     const N = prof.N, z0 = prof.zMin, z1 = prof.zMax;
-    g.strokeStyle='#5fd3c4'; g.fillStyle='rgba(95,211,196,.12)'; g.lineWidth=2;
+    g.strokeStyle='#5fd3c4'; g.fillStyle='rgba(95,211,196,.12)'; g.lineWidth=Math.max(2, 1.4*k);
     g.beginPath();
     // 完整截面 = 右侧母线 + 左侧镜像；平底/平顶自动成为圆盘截面
     g.moveTo(cx + prof.R[0]*s, cy - z0*s);
@@ -1909,37 +1965,98 @@ function drawShapePreview(){
     }
     g.closePath(); g.fill(); g.stroke();
     // 控制点（只画 r≥0 一侧）
-    g.font='11px ui-monospace,monospace';
-    state.profilePts.forEach((p,i)=>{
+    g.font=Math.round(11*k)+'px ui-monospace,monospace';
+    pts.forEach((p,i)=>{
       const px = cx + p.r*s, py = cy - p.z*s;
-      g.beginPath(); g.arc(px, py, i===shapeDrag ? 6 : 4.5, 0, TAU);
-      g.fillStyle = (i===shapeDrag) ? '#ffb35c' : '#0c141d'; g.fill();
-      g.strokeStyle = (i===shapeDrag) ? '#ffb35c' : '#8de9dd'; g.lineWidth=2; g.stroke();
+      const selected = i === shapeSel, dragging = i === shapeDrag;
+      const rad = (dragging ? 6 : selected ? 5.4 : 4.5) * k;
+      g.beginPath(); g.arc(px, py, rad, 0, TAU);
+      g.fillStyle = dragging ? '#ffb35c' : selected ? '#284649' : '#0c141d'; g.fill();
+      g.strokeStyle = dragging ? '#ffb35c' : selected ? '#ffd08a' : '#8de9dd';
+      g.lineWidth = Math.max(2, (dragging || selected ? 1.7 : 1.3) * k); g.stroke();
     });
     // 竖直轴
-    g.strokeStyle='#ffb35c'; g.lineWidth=1;
+    g.strokeStyle='#ffb35c'; g.lineWidth=Math.max(1, 0.8*k);
     g.beginPath(); g.moveTo(cx, cy-(z1+0.1)*s); g.lineTo(cx, cy-(z0-0.1)*s); g.stroke();
     g.fillStyle='#7890a4';
-    g.fillText('r', w-18, cy-5);
-    g.fillText('z', cx+5, 14);
+    g.fillText('r', w-18*k, cy-5*k);
+    g.fillText('z', cx+5*k, 14*k);
     if(!prof.convex){
-      g.fillStyle='#ffb35c'; g.fillText('非凸', 8, 15);
+      g.fillStyle='#ffb35c'; g.fillText('非凸', 8*k, 15*k);
       $('shapeHint').textContent = '警告：当前截面非凸；目前算法基于凸水滴假设。';
-    } else if(state.shape === 2){
-      $('shapeHint').textContent = '拖动控制点编辑右侧母线；首尾同高的控制点使端部相切；底部/顶部半径>0 时自动形成平圆盘。';
+    } else {
+      $('shapeHint').textContent = '点击控制点选中后拖动；＋添加点，－删除选中点（至少保留 4 个）；首尾同高时端部相切；放大编辑可精细调整。';
     }
   } else {
     const sp = shapeParams();
     const a = sp.a, cc = sp.c;
-    g.strokeStyle='#5fd3c4'; g.fillStyle='rgba(95,211,196,.12)'; g.lineWidth=2;
+    g.strokeStyle='#5fd3c4'; g.fillStyle='rgba(95,211,196,.12)'; g.lineWidth=Math.max(2, 1.4*k);
     g.beginPath(); g.ellipse(cx, cy, a*s, cc*s, 0, 0, TAU); g.fill(); g.stroke();
     // 竖直轴
-    g.strokeStyle='#ffb35c'; g.lineWidth=1;
+    g.strokeStyle='#ffb35c'; g.lineWidth=Math.max(1, 0.8*k);
     g.beginPath(); g.moveTo(cx,cy-(cc+0.1)*s); g.lineTo(cx,cy+(cc+0.1)*s); g.stroke();
-    g.fillStyle='#7890a4'; g.font='11px ui-monospace,monospace';
-    g.fillText('r', cx + a*s + 6, cy - 4);
-    g.fillText('z', cx - 8, cy - (cc+0.15)*s);
+    g.fillStyle='#7890a4'; g.font=Math.round(11*k)+'px ui-monospace,monospace';
+    g.fillText('r', cx + a*s + 6*k, cy - 4*k);
+    g.fillText('z', cx - 8*k, cy - (cc+0.15)*s);
   }
+  updateShapeTools();
+}
+
+function setShapeZoom(on){
+  if(on && state.shape !== 2) return;
+  if(!!on === shapeZoomed) return;
+  shapeZoomed = !!on;
+  document.body.classList.toggle('shape-zoom', shapeZoomed);
+  if(shapeZoomed){ shapePrev.width = 900; shapePrev.height = 900; }
+  else { shapePrev.width = 300; shapePrev.height = 170; }
+  drawShapePreview();
+}
+function resetShapeProfile(){
+  state.profilePts = DEFAULT_PROFILE.map(p=>({...p}));
+  shapeSel = -1; shapeDrag = -1;
+  drawShapePreview(); scheduleRestart();
+}
+function addShapePoint(){
+  if(state.shape !== 2) return;
+  const pts = state.profilePts;
+  if(pts.length >= MAX_PROFILE_POINTS) return;
+  let seg = -1;
+  if(shapeSel >= 0 && shapeSel < pts.length-1) seg = shapeSel;
+  else if(shapeSel === pts.length-1) seg = pts.length-2;
+  else {
+    let best = -1, bestLen = -1;
+    for(let i=0;i<pts.length-1;i++){
+      const dr = pts[i+1].r-pts[i].r, dz = pts[i+1].z-pts[i].z, l = dr*dr+dz*dz;
+      if(l > bestLen){ bestLen = l; best = i; }
+    }
+    seg = best >= 0 ? best : 0;
+  }
+  if(seg < 0 || seg >= pts.length-1) return;
+  const p = pts[seg], q = pts[seg+1];
+  const old = pts.slice();
+  pts.splice(seg+1, 0, {r:(p.r+q.r)/2, z:(p.z+q.z)/2});
+  if(!profileControlConvex(pts)){
+    state.profilePts = old;
+    $('shapeHint').textContent = '无法在所选段添加控制点：需保持凸截面。';
+    return;
+  }
+  shapeSel = seg+1; shapeDrag = -1;
+  drawShapePreview(); scheduleRestart();
+}
+function deleteShapePoint(){
+  if(state.shape !== 2) return;
+  const pts = state.profilePts, i = shapeSelectedIndex();
+  if(i < 0 || pts.length <= SHAPE_MIN_POINTS) return;
+  const old = pts.slice();
+  pts.splice(i, 1);
+  if(!profileControlConvex(pts)){
+    state.profilePts = old;
+    $('shapeHint').textContent = '无法删除该控制点：需保持凸截面。';
+    return;
+  }
+  shapeSel = Math.max(0, Math.min(i, pts.length-1));
+  shapeDrag = -1;
+  drawShapePreview(); scheduleRestart();
 }
 
 // ---------- UI ----------
@@ -2053,6 +2170,8 @@ function syncPopEditor(){
   if(!$('shape')) return;
   if(state.sel < 0 || state.sel >= state.pop.length) state.sel = Math.max(0, state.pop.length-1);
   const c = curPop();
+  shapeSel = -1; shapeDrag = -1;
+  if(shapeZoomed) setShapeZoom(false);
   $('shape').value = String(c.type);
   $('aspect').value = String(+c.aspect || 0.9);
   $('vAspect').textContent = (+c.aspect || 0.9).toFixed(2);
@@ -2069,14 +2188,16 @@ function applyShapeUI(){
     hint.textContent = '旋转椭球：对称轴固定竖直；改变竖直/赤道比会改变彩虹形状。';
   } else {
     box.style.display = 'none';
-    hint.textContent = '拖动控制点编辑右侧母线；绕竖直轴旋转。';
+    hint.textContent = '点击控制点选中后拖动；＋添加点，－删除选中点；放大编辑可精细调整。';
   }
+  if(state.shape !== 2 && shapeZoomed) setShapeZoom(false);
   $('shapeBtns').style.display = state.shape === 2 ? '' : 'none';
   shapePrev.style.cursor = state.shape === 2 ? 'grab' : 'default';
   drawShapePreview();
 }
 $('shape').addEventListener('change', e=>{
   state.shape = parseInt(e.target.value, 10);
+  shapeSel = -1; shapeDrag = -1;
   updatePopLabels();
   applyShapeUI(); scheduleRestart();
 });
@@ -2110,8 +2231,11 @@ shapePrev.addEventListener('pointerdown', e=>{
     const dx = q.r - p.r, dz = q.z - p.z, d = dx*dx + dz*dz;
     if(d < bd){ bd = d; best = i; }
   });
-  if(best < 0 || bd > 0.18*0.18) return;
-  shapeDrag = best;
+  if(best < 0 || bd > 0.18*0.18){
+    if(shapeSel !== -1){ shapeSel = -1; drawShapePreview(); }
+    return;
+  }
+  shapeSel = best; shapeDrag = best;
   try{ shapePrev.setPointerCapture(e.pointerId); }catch(_){}
   drawShapePreview();
   e.preventDefault();
@@ -2120,9 +2244,10 @@ shapePrev.addEventListener('pointermove', e=>{
   if(state.shape !== 2 || shapeDrag < 0) return;
   const p = pointerToProfile(e);
   const pts = state.profilePts, i = shapeDrag, n = pts.length;
-  let zLo = (i === 0) ? -1.0 : pts[i-1].z + 0.005;
-  let zHi = (i === n-1) ? 1.0 : pts[i+1].z - 0.005;
-  if(zHi <= zLo) return;
+  // 允许相邻点同 z（平底/顶部相切段）；是否仍为凸链由 profileControlConvex 判定。
+  const zLo = (i === 0) ? -1.0 : pts[i-1].z;
+  const zHi = (i === n-1) ? 1.0 : pts[i+1].z;
+  if(zHi < zLo) return;
   const z = Math.max(zLo, Math.min(zHi, Math.max(-1, Math.min(1, p.z))));
   const maxR = Math.sqrt(Math.max(0, 1 - z*z));
   const old = pts[i];
@@ -2139,9 +2264,17 @@ shapePrev.addEventListener('pointermove', e=>{
 function endShapeDrag(){ if(shapeDrag >= 0){ shapeDrag = -1; drawShapePreview(); } }
 shapePrev.addEventListener('pointerup', endShapeDrag);
 shapePrev.addEventListener('pointercancel', endShapeDrag);
-$('btnResetShape').addEventListener('click', ()=>{
-  state.profilePts = DEFAULT_PROFILE.map(p=>({...p}));
-  drawShapePreview(); scheduleRestart();
+$('btnResetShape').addEventListener('click', resetShapeProfile);
+$('btnZoomReset').addEventListener('click', resetShapeProfile);
+$('btnAddShapePoint').addEventListener('click', addShapePoint);
+$('btnZoomAdd').addEventListener('click', addShapePoint);
+$('btnDelShapePoint').addEventListener('click', deleteShapePoint);
+$('btnZoomDel').addEventListener('click', deleteShapePoint);
+$('btnZoomShape').addEventListener('click', ()=>setShapeZoom(true));
+$('btnZoomClose').addEventListener('click', ()=>setShapeZoom(false));
+$('shapeZoomBackdrop').addEventListener('click', ()=>setShapeZoom(false));
+document.addEventListener('keydown', e=>{
+  if(shapeZoomed && (e.key === 'Escape' || e.key === 'Esc')){ e.preventDefault(); setShapeZoom(false); }
 });
 renderPopList();
 syncPopEditor();
