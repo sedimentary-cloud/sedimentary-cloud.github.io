@@ -155,11 +155,11 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
       <option value="1" selected>等距鱼眼</option>
       <option value="2">直线投影</option>
     </select></div>
-    <div class="row"><label>相机高度</label><span class="val" id="vCamAlt">0.0°</span></div>
-    <input type="range" id="camAlt" min="-90" max="90" step="0.5" value="0">
+    <div class="row"><label>相机高度</label><span class="val" id="vCamAlt">-25.0°</span></div>
+    <input type="range" id="camAlt" min="-90" max="90" step="0.5" value="-25">
     <div class="row"><label>相机方位</label><span class="val" id="vCamAz">180°</span></div>
     <input type="range" id="camAz" min="0" max="360" step="1" value="180">
-    <div class="hint">相机高度/方位为视轴方向；方位以太阳方位为 0°，反日方向为 180°。预设：高度 0°、方位 180°、FOV 135°、等距鱼眼。</div>
+    <div class="hint">相机高度/方位为视轴方向；方位以太阳方位为 0°，反日方向为 180°。预设：高度 -25°、方位 180°、FOV 135°、等距鱼眼。</div>
     <div class="row"><label>分辨率</label><select id="res">
       <option value="256">256</option>
       <option value="384">384</option>
@@ -802,7 +802,7 @@ function orderMask(){
 }
 function orderDepth(){ return clampOrder(state.orderMax) + 1; } // 输出槽数：0..max
 const state = {
-  alt: 25, dia: 0.53, camAlt: 0, camAz: 180,
+  alt: 25, dia: 0.53, camAlt: -25, camAz: 180,
   orderMin: 0, orderMax: 6, rayBudgetM: 300, fov: 135, lens: 1, res: 512, mode: 'gpu',
   spec: spectrumWeights(5800), sel: 0,
   seed: 12345, autoExp: true, expBias: 0, running: false
@@ -1018,7 +1018,7 @@ function getPopClasses(){
   return popCache;
 }
 
-// 相机视轴：预设高度 0°、方位 180°（相对太阳方位 0° 的反日方向），可单独调整。
+// 相机视轴：预设高度 -25°、方位 180°（相对太阳方位 0° 的反日方向），可单独调整。
 function cameraMatrix(altDeg, azDeg){
   const a = altDeg*DEG, z = (azDeg||0)*DEG;
   const f = [Math.cos(a)*Math.cos(z), Math.cos(a)*Math.sin(z), Math.sin(a)];
