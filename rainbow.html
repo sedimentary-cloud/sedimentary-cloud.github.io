@@ -193,7 +193,7 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
       <div class="dsdGrid">
         <label>Dmin (mm)<input type="number" id="dsdDmin" min="0.05" max="6" step="0.05" value="0.10"></label>
         <label>Dmax (mm)<input type="number" id="dsdDmax" min="0.05" max="6" step="0.05" value="6.00"></label>
-        <label>类数<input type="number" id="dsdBins" min="2" max="16" step="1" value="12"></label>
+        <label>类数<input type="number" id="dsdBins" min="2" max="64" step="1" value="12"></label>
       </div>
       <div class="btns"><button type="button" id="btnMakeDsd">生成雨滴种群（按截面积加权）</button></div>
       <div class="hint" id="dsdHint">Gamma：N(D)∝D^μ e^(−ΛD)（整体浓度不影响归一后权重）。将 [Dmin,Dmax] 等宽分档，按每档数量浓度 n_i 乘投影截面积 A_i 赋权重；D≤0.5 mm 作球形，0.5–3.5 mm 为平衡形状，3.5–6 mm 用同轴比椭球近似，>6 mm 截断。将替换当前种群。</div>
@@ -949,7 +949,7 @@ function aspectValueToSlider(v){
   return -Math.round(ASPECT_SLIDER_STEPS*Math.cbrt((1-v)/(1-ASPECT_MIN)));
 }
 const MAX_ORDER = 20;
-const MAX_CLASSES = 16;
+const MAX_CLASSES = 64; // 同步 GPU trace shader 的 uClassData/uClassAux/uClassCDF[64] 数组
 const PROFILE_N = 513;
 const PROFILE_DENSE_N = 2048;
 const MAX_PROFILE_POINTS = 64;
@@ -1358,9 +1358,9 @@ uniform int uRayBase;
 uniform vec3 uSunDir;
 uniform float uSunRad;
 uniform int uClassCount;
-uniform vec4 uClassData[16];
-uniform vec4 uClassAux[16];
-uniform float uClassCDF[16];
+uniform vec4 uClassData[64];
+uniform vec4 uClassAux[64];
+uniform float uClassCDF[64];
 uniform sampler2D uProfTex;
 uniform sampler2D uBandTex;
 uniform int uNB;
