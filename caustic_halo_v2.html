@@ -1363,7 +1363,38 @@ function traceCaustic2D(pint,man){
       for(const ev of evs){ if(!keep.some(q=>angSky(q.sky,ev.sky)<0.02)) keep.push(ev); }
       evs.length=0; for(const e of keep) evs.push(e);
     }
-    curves.push({kind:'kCaustic2D',segments:[{kind:'kArc',pts:skys,qs:[]}],events:evs,closed:ch.closed,coverage});
+    // local point-image subsegments inside a moving fold: maximal runs of stationary
+    // vertices whose sky spread is <1e-7 rad; the rest remains kArc. (Whole-chain
+    // stationary images were already handled by the sky-spread branch above.)
+    const statFlag=V.map(w=>!!w && w.speed<=LU2D.speedTol*w.s1);
+    const piMark=new Array(np).fill(false);
+    let order=[...Array(np).keys()];
+    if(ch.closed){
+      const ff=statFlag.indexOf(false);
+      if(ff>=0) order=order.map((_,k)=>(ff+k)%np);
+    }
+    for(let k=0;k<np;){
+      const idx=order[k];
+      if(statFlag[idx]){
+        const run=[]; while(k<np && statFlag[order[k]]){ run.push(order[k]); k++; }
+        if(run.length>=2){
+          let sp=0; for(const ii of run) sp=Math.max(sp,angSky(skys[ii],skys[run[0]]));
+          if(sp<1e-7) for(const ii of run) piMark[ii]=true;
+        }
+      } else k++;
+    }
+    const segsOut=[];
+    if(ch.closed && piMark.some(Boolean)){
+      const st=piMark.indexOf(true);
+      order=[]; for(let k=0;k<np;k++) order.push((st+k)%np);
+    } else order=[...Array(np).keys()];
+    {
+      let curKind=null,cur=[];
+      const flush=()=>{ if(cur.length){ segsOut.push({kind:curKind,pts:cur.map(ii=>skys[ii]),qs:cur.map(ii=>ch.pts[ii][0])}); cur=[]; } };
+      for(const ii of order){ const kk=piMark[ii]?'kPointImage':'kArc'; if(kk!==curKind){ flush(); curKind=kk; } cur.push(ii); }
+      flush();
+    }
+    curves.push({kind:'kCaustic2D',segments:segsOut,events:evs,closed:ch.closed,coverage});
   }
   return {curves,scanSamples:N,nodeCount:curves.reduce((s,c)=>s+c.segments.reduce((t,g)=>t+g.pts.length,0),0),
     boundaryCount:boundaries.length,boundaries,kinks,budgetHit,preset:state.preset,pathStd:pint.std.slice()};
