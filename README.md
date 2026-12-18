@@ -7,7 +7,7 @@
 - `index.html` — 首页，卡片列表（条目写在文件底部的 `NOTES` 数组里）
 - `divergent_halo.html` — 发散光冰晕（有限距离光源）；**本站既源码即发布页面**
 - `ice_halo.html` — 冰晶折射光线追踪（平行日光、GPU/CPU）
-- `rainbow.html` — 凸轴对称水滴彩虹（平行日光、有限太阳圆面、可编辑水滴种群与光线预算（默认 300M）、光滑馒头形预设、自定义截面控制点可增删/拖动并放大编辑、光源 9 段光谱 → 128 段渲染色散采样、内反射至 20 阶、2048 分辨率、主题可折叠参数栏、GPU/CPU 同源内核）
+- `rainbow.html` — 凸轴对称水滴彩虹（平行日光、有限太阳圆面、可编辑水滴种群与光线预算（默认 300M）、光滑馒头形预设、自定义截面控制点可增删/拖动并放大编辑（带单位球形参考虚线）、光源 9 段光谱 → 128 段渲染色散采样、内反射至 20 阶、2048 分辨率、主题可折叠参数栏、GPU/CPU 同源内核）
 - `caustic_halo_v2.html` — 冰晶焦散 v2（当前重构版，index 卡片指向此页）：按 Lumice Analyze v2 的层次重做路径固有对象、姿态流形、精确 Jet AD 与曲线分类呈现：PathIntrinsic（M, n_a, Mᵀn_b, fold_dot, wedge_angle, slab, identity, rank-zero）；PoseManifold 逐轴声明（Plate/Parry 1D；Column、Lowitz 整圈 zenith torus 2D）；1D kFamily1D（360 scan、AD sky speed、自适应细分、52 次域边界二分、cusp/point-kink）；2D kCaustic2D（180 网格 + marching-squares 粗链种子 + J_reg=wJ 的 predictor–corrector 延拓，residual/grad/turning/step/Newton/closure 预算，整链与局部 point-image 段，kCusp 事件 52 次二分）；rank-0 → kCollapsed2D 点像，rank-1 → 逐 base 取像 + 720 点 fiber 边界延伸；kDomainBoundary（出口 TIR、口径）与 kTirKink（内部面 d_k=0）目前为网格等值线草稿；P/B/D 物理 gating、proper 同类只渲染一个代表、improper 镜像伙伴按太阳竖直面反射复用不重 trace（mirrored 标记）、L1-a/L1-b 算符展开（开关、上限/overflow）与 curve inspector/图例/统计。**v2 当前明确不做/未做**：random/SO(3)、点光源 3D、波长/强度、一般曲线 fiber、Hessian 认证 X 交叉、边界 walker/角点与事件精化；边界与 kink 只是网格等值线，不是已完成严格数值契约。旧 `caustic_halo.html` 留作对照。
 - **v2 proper 覆盖说明**：曾出现同一 proper 轨道不同代表 counts 不一致（column 3-5 的 3-5 vs 3-7 为 5 vs 4 curves；pyramid 3-26 vs 3-16 为 3 arcs+1 cusp vs 3 arcs+0 cusp）。修复：① 每条粗链 primary 中点跑完后追加 20%/80% fallback seeds（pyramid 两代表都变 5 arcs+2 cusp）；② 链重叠去重阈值 0.7→0.9（column 3-5 两代表都 5 curves/2 cusp）。验收 9 case 的 curve/kind/event/boundary/kink 计数自检一致；junctions 2/2 一致；symCheck 的 corner 项只计 `certified`（当前都 0），所以 9 个 case 的 symCheck 现在都 match（lowitz 只有 identity）。若把未认证的 corner 候选也计入，column 3-5 rep 4 vs alt 2 仍不一致（候选覆盖依赖代表）。失败并回滚的实验：canonical 代表、每粗链多种子、降低 dedupTol、更密集 fallback、无条件双向 trace。页面「对称性与算符」有 **对称覆盖自检（symCheck，默认关）**，结果写 `window.__v2AltCheck`。
 - v2 的详细实现状态、验收结果与未完成项：见 [V2-STATUS.md](V2-STATUS.md)。
@@ -74,7 +74,7 @@ node tools/rb-parity-high.mjs  # 最高 20 次内反射的 CPU/GPU 21 槽位对�
 node tools/rb-physics.mjs      # 128 段色散主副虹角 vs 解析解；太阳高度无关性；太阳圆面平滑；球形极限
 node tools/rb-symmetry.mjs     # 镜像对称与太阳在 90° 轴向的旋转对称
 node tools/rb-ui.mjs           # 自定义 2D 截面拖动与 GPU 渲染
-node tools/rb-shape-edit.mjs   # 自定义截面增删控制点、放大编辑视图与控制点拖动
+node tools/rb-shape-edit.mjs   # 自定义截面增删控制点、放大编辑视图（含单位球参考）与控制点拖动
 node tools/rb-shape-stress.mjs # 控制点增删的凸性/有限性压力检查（各位置、端点、最少 4 点）
 node tools/rb-spectrum.mjs     # 光源光谱编辑（色温/取色器/9 波段）与折叠面板
 node tools/rb-orders.mjs       # 数字内反射阶次输入、0–20 校验与高阶 GPU 渲染

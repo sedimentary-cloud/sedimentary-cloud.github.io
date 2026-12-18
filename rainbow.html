@@ -39,6 +39,7 @@ button.primary{border-color:#347b74;background:#123a37;color:#bff6e9}
 #shapeZoomBackdrop{display:none;position:fixed;inset:0;z-index:2000;background:rgba(3,8,12,.84)}
 #shapeZoomBar{display:none;position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:2002;max-width:96vw;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:7px 10px;background:#0c141d;border:1px solid #2a4357;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
 #shapeZoomBar .shapeZoomTitle{color:var(--dim);font-size:11px;margin-right:4px}
+#shapeZoomBar .shapeZoomGuide{color:#8fa8bd;font-size:10px;margin-left:4px;white-space:nowrap}
 #shapeZoomBar button{flex:none;padding:5px 9px;font-size:11px}
 body.shape-zoom #shapeZoomBackdrop{display:block}
 body.shape-zoom #shapeZoomBar{display:flex}
@@ -220,6 +221,7 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
   <button type="button" id="btnZoomDel">－ 删除选中</button>
   <button type="button" id="btnZoomReset">重置预设</button>
   <button type="button" id="btnZoomClose">关闭</button>
+  <span class="shapeZoomGuide">虚线 = 单位球参考 r²+z²=1</span>
 </div>
 
 <!-- 共享追踪内核：同一份源转译成 CPU worker JS 与 GPU GLSL -->
@@ -1907,6 +1909,9 @@ const shapePrev = $('shapePrev');
 const SHAPE_MIN_POINTS = 4;
 function shapeViewport(){
   const w = shapePrev.width, h = shapePrev.height;
+  // 放大视图里把单位球参考圆和整个截面居中，四周留出相近的边距；普通小图
+  // 保持偏左的布局，给右侧的 0/1 标签留空间。
+  if(shapeZoomed && Math.abs(w-h) <= 2) return { cx:w*0.5, cy:h*0.5, s:Math.min(w,h)*0.36 };
   return { cx:w*0.42, cy:h*0.5, s:Math.min(w,h)*0.39 };
 }
 function shapeSelectedIndex(){
@@ -1964,6 +1969,14 @@ function drawShapePreview(){
       g.lineTo(cx - prof.R[j]*s, cy - z*s);
     }
     g.closePath(); g.fill(); g.stroke();
+    // 单位球形参考：与 r,z 控制点同一坐标系，圆心 (0,0)、半径 1。
+    // 控制点被限制在单位圆盘内，所以这条参考圆也能帮助判断“离球形有多远”。
+    g.save();
+    g.strokeStyle='rgba(158,183,208,.72)';
+    g.lineWidth=Math.max(1, 1.1*k);
+    g.setLineDash([5*k,4*k]);
+    g.beginPath(); g.arc(cx, cy, s, 0, TAU); g.stroke();
+    g.restore();
     // 控制点（只画 r≥0 一侧）
     g.font=Math.round(11*k)+'px ui-monospace,monospace';
     pts.forEach((p,i)=>{
@@ -1985,7 +1998,7 @@ function drawShapePreview(){
       g.fillStyle='#ffb35c'; g.fillText('非凸', 8*k, 15*k);
       $('shapeHint').textContent = '警告：当前截面非凸；目前算法基于凸水滴假设。';
     } else {
-      $('shapeHint').textContent = '点击控制点选中后拖动；＋添加点，－删除选中点（至少保留 4 个）；首尾同高时端部相切；放大编辑可精细调整。';
+      $('shapeHint').textContent = '灰蓝虚线为单位球形参考 r²+z²=1；点击控制点选中后拖动；＋添加点，－删除选中点（至少保留 4 个）；放大编辑可精细调整。';
     }
   } else {
     const sp = shapeParams();
@@ -2188,7 +2201,7 @@ function applyShapeUI(){
     hint.textContent = '旋转椭球：对称轴固定竖直；改变竖直/赤道比会改变彩虹形状。';
   } else {
     box.style.display = 'none';
-    hint.textContent = '点击控制点选中后拖动；＋添加点，－删除选中点；放大编辑可精细调整。';
+    hint.textContent = '点击控制点选中后拖动；＋添加点，－删除选中点；灰蓝虚线为单位球形参考；放大编辑可精细调整。';
   }
   if(state.shape !== 2 && shapeZoomed) setShapeZoom(false);
   $('shapeBtns').style.display = state.shape === 2 ? '' : 'none';
