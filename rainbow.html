@@ -981,6 +981,9 @@ const DEFAULT_PROFILE = [
 // D_eq≤0.5 mm 用球形锚点。
 const RAIN_D_SPHERE = 0.5, RAIN_D_SPHEROID_FROM = 3.5, RAIN_D_MAX = 6.0;
 const RAIN_D_KEYS = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0];
+// >3.5 mm 的椭球近似轴比（接在 3.5 mm 平衡形状的轴比后，用 4–6 mm 椭球锚点插值）。
+const RAIN_ASPECT_KEYS = [3.5, 4.0, 4.5, 5.0, 5.5, 6.0];
+const RAIN_ASPECT_VALUES = [0.807039503, 0.767412180, 0.733243516, 0.699751221, 0.668670768, 0.638003881];
 const RAIN_SHAPE_PRESETS = {
   '0.5': [[0.000000,-0.983655], [0.103006,-0.983645], [0.309010,-0.951058], [0.587776,-0.808995], [0.809003,-0.587779], [0.951041,-0.309010], [0.999983,-0.000000], [0.951041,0.309010], [0.809003,0.587779], [0.587776,0.808995], [0.309010,0.951058], [0.103006,0.983645], [0.000000,0.983655]],
   '1.0': [[0.000000,-0.962340], [0.102171,-0.962330], [0.306486,-0.931342], [0.585240,-0.795422], [0.809016,-0.580272], [0.952454,-0.304679], [0.999708,0.002248], [0.948353,0.308302], [0.804993,0.583504], [0.583755,0.801042], [0.306486,0.940225], [0.102167,0.972113], [0.000000,0.972123]],
@@ -1011,8 +1014,10 @@ function aspectValueToSlider(v){
 }
 const MAX_ORDER = 20;
 const MAX_CLASSES = 64; // 同步 GPU trace shader 的 uClassData/uClassAux/uClassCDF[64] 数组
-const PROFILE_N = 513;
-const PROFILE_DENSE_N = 2048;
+// 高阶彩虹（尤其6阶）对截面法线的误差很敏感：剖面表用2049个非均匀节点、
+// B样条密采样4096点，避免513节点时近球类自定义形状的高阶光线概率明显失真。
+const PROFILE_N = 2049;
+const PROFILE_DENSE_N = 4096;
 const MAX_PROFILE_POINTS = 64;
 // 剖面 R(z) 节点在上下两极附近加密（中间稀疏），否则球/雨滴的 sqrt(z-z0)
 // 端部用等距节点难以分辨，会在彩虹上下极产生假的折叠/褶皱。
@@ -2235,6 +2240,20 @@ function rainControlPoints(d){
     return { r: r0+(r1-r0)*f, z: z0+(z1-z0)*f };
   });
 }
+function rainSpheroidAspect(d){
+  d = Math.max(RAIN_ASPECT_KEYS[0], Math.min(RAIN_ASPECT_KEYS[RAIN_ASPECT_KEYS.length-1], +d));
+  let i = 0;
+  while(i < RAIN_ASPECT_KEYS.length-2 && d > RAIN_ASPECT_KEYS[i+1]) i++;
+  const f = (d-RAIN_ASPECT_KEYS[i])/(RAIN_ASPECT_KEYS[i+1]-RAIN_ASPECT_KEYS[i]);
+  return RAIN_ASPECT_VALUES[i]*(1-f) + RAIN_ASPECT_VALUES[i+1]*f;
+}
+// 谱生成/观测预设用的形状类型：小滴用解析球形，3.5 mm 以上用解析椭球（不再
+// 让近球/近椭球的 B 样条拟合残差影响 6 阶彩虹）；中间段才是凸 B 样条平衡形状。
+function rainShapeForDiameter(d){
+  if(d <= RAIN_D_SPHERE) return {type:0, aspect:0.9};
+  if(d > RAIN_D_SPHEROID_FROM) return {type:1, aspect:rainSpheroidAspect(d)};
+  return {type:2, aspect:0.9};
+}
 function clearRainShapeLabel(){
   if(curPop().rainD != null){
     delete curPop().rainD;
@@ -2548,11 +2567,12 @@ function makeDsdPopulation(){
       const area = rainProjectedArea(d);
       if(!(area > 0)) continue;
       const w = st.n*area;
-      rows.push({d, pts, w});
+      const spec = rainShapeForDiameter(d);
+      rows.push({d, pts, w, type:spec.type, aspect:spec.aspect});
       wsum += w;
     }
     if(!rows.length || !(wsum > 0)) throw new Error('该谱在所选范围内没有可用的水滴（或 D 超出凸模型范围）');
-    state.pop = rows.map(r=>({type:2, aspect:.9, weight:r.w/wsum, profilePts:r.pts, rainD:r.d}));
+    state.pop = rows.map(r=>({type:r.type, aspect:r.aspect, weight:r.w/wsum, profilePts:r.pts, rainD:r.d}));
     state.sel = 0;
     popPresetName = '雨滴谱生成'; $('popPresetSel').selectedIndex = -1;
     $('popPresetHint').style.color = ''; $('popPresetHint').textContent = '当前种群由雨滴谱生成；可导出为 JSON 预设。';
@@ -2590,7 +2610,8 @@ function observedRainPopPreset(){
   return OBSERVED_RAIN_POP.map(([d,w])=>{
     const pts = rainControlPoints(d);
     if(!pts) throw new Error('观测分布中的 D_eq=' + d + ' mm 超出雨滴形状范围');
-    return {type:2, aspect:.9, weight:w, profilePts:pts, rainD:d};
+    const spec = rainShapeForDiameter(d);
+    return {type:spec.type, aspect:spec.aspect, weight:w, profilePts:pts, rainD:d};
   });
 }
 const POP_PRESETS = {
@@ -2792,9 +2813,9 @@ bindRange('camAz','camAz', v=>v.toFixed(0)+'°', ()=>{ scheduleRestart(); });
 bindRange('exp','expBias', v=>v.toFixed(1)+' EV', ()=>{});
 
 function popKindLabel(c){
+  if(c.rainD != null) return '雨滴 ' + (+c.rainD).toFixed(2) + ' mm';
   if(c.type === 0) return '球形';
   if(c.type === 1) return '椭球 ' + (+c.aspect || 0.9).toFixed(3);
-  if(c.rainD != null) return '雨滴 ' + (+c.rainD).toFixed(2) + ' mm';
   return '自定义';
 }
 function popLabel(c, i){ return '#' + (i+1) + ' ' + popKindLabel(c); }
