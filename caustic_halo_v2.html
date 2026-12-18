@@ -1637,7 +1637,7 @@ function syncUI(){
   $('hud').textContent='冰晶焦散 v2 · '+MANIFOLDS[state.preset].label+' · 太阳高度 '+state.sunAlt.toFixed(1)+'°';
 }
 
-let pathListV2=[]; let symSummaryV2='';
+let pathListV2=[], renderListV2=[]; let symSummaryV2='';
 // Physical P/B/D retention for the v2 manifolds (Lumice analysis-list semantics).
 // lowitz is the full-circle torus: P/B off (roll pinned), D on; same table as the docs.
 function v2RetainedBooleans(preset){
@@ -1647,7 +1647,7 @@ function v2RetainedBooleans(preset){
   return {P:t[0]&&state.sym.P,B:t[1]&&allowB&&state.sym.B,D:t[2]&&state.sym.D};
 }
 function buildPathListV2(){
-  pathListV2=[]; symSummaryV2='';
+  pathListV2=[]; renderListV2=[]; symSummaryV2='';
   if(err||!parsed||!parsed.std||!crystal) return;
   const {P,B,D}=v2RetainedBooleans(state.preset);
   const perms=symPerms(crystal,P,B,D);
@@ -1669,6 +1669,7 @@ function buildPathListV2(){
   for(const perm of perms){ labelKeys.add(idx.map(i=>stdOfIdx(crystal,perm[i])).join('-')); }
   const baseKeys=new Set(pathListV2.map(w=>w.join('-')));
   let opAll=0,opCovered=0,opNew=0,opOverflow=false,opErr='';
+  const opNewWords=[];
   const opFlags=(state.op.A?1:0)|(state.op.B?2:0);
   const op=opFlags?operatorExpand(crystal,parsed.std,opFlags):{valid:true,commuting:[],parallel_sub:[],overflow:false};
   if(op.valid){
@@ -1677,16 +1678,28 @@ function buildPathListV2(){
     for(const w of [...op.commuting,...op.parallel_sub]){
       const key=w.join('-'); if(seen.has(key)) continue; seen.add(key); opAll++;
       if(labelKeys.has(key)) opCovered++;
-      if(!baseKeys.has(key)){ baseKeys.add(key); pathListV2.push(w.slice()); opNew++; }
+      if(!baseKeys.has(key)){ baseKeys.add(key); pathListV2.push(w.slice()); opNewWords.push(w.slice()); opNew++; }
     }
     pathListV2.sort(cmpStdPath);
   } else opErr=op.error||'invalid';
+  // Sky classes: every proper element fixes the sky action, so the whole proper orbit is ONE
+  // image (render one representative); the improper orbit is ONE mirrored partner (render its
+  // representative unless it equals the proper word). Operator-new words are extra sky classes.
+  const typedKeyInv=parsed.std.join('-');
+  if(proper.has(typedKeyInv)) renderListV2.push(parsed.std.slice());   // choose the typed literal word as proper-class representative
+  else if(properList.length) renderListV2.push(properList[0].slice());
+  if(improperList.length){
+    const k=improperList[0].join('-');
+    // if this improper word also belongs to the proper orbit, its image is the same sky class
+    if(!proper.has(k) && !renderListV2.some(w=>w.join('-')===k)) renderListV2.push(improperList[0].slice());
+  }
+  for(const w of opNewWords){ const k=w.join('-'); if(!renderListV2.some(x=>x.join('-')===k)) renderListV2.push(w.slice()); }
   symSummaryV2='物理保留：P'+(P?'✓':'×')+' B'+(B?'✓':'×')+' D'+(D?'✓':'×')+
     ' → 元素 '+perms.length+' 个；同类(proper) '+properList.length+' 条 · 镜像伙伴(improper) '+improperList.length+' 条 · PBD 并集 '+
     [...union.values()].length+' 条'+
     '\n算符等价 L1-a/b：'+(opFlags?(op.valid?('共 '+opAll+' 个不同 word（'+opCovered+' 个已被 PBD 轨道覆盖）· 新增渲染 '+opNew+' 条'+(opOverflow?' · OVERFLOW':'') ):(opErr)):'关闭')+
-    '\n最终 pathList '+pathListV2.length+' 条';
-  window.__v2Sym={properList,improperList,pathList:pathListV2,perms:perms.length,opAll,opCovered,opNew,opOverflow};
+    '\n最终 pathList '+pathListV2.length+' 条 → 实际渲染 '+renderListV2.length+' 条（proper 同类合并为 1 条代表，取输入 word；不同 sky 类的 improper 加 1 条）';
+  window.__v2Sym={properList,improperList,pathList:pathListV2,renderList:renderListV2,perms:perms.length,opAll,opCovered,opNew,opOverflow};
 }
 function mergeV2Results(list){
   const out={curves:[],boundaries:[],kinks:[],scanSamples:0,nodeCount:0,boundaryCount:0,budgetHit:false,ms:0};
@@ -1756,7 +1769,7 @@ function compute(){
   if(err){ setStat('光路无效：'+err); updateInspector(); draw(); return; }
   const man=MANIFOLDS[state.preset];
   const t0=performance.now();
-  const list=pathListV2.length?pathListV2:[parsed.std];
+  const list=renderListV2.length?renderListV2:[parsed.std];
   const keepPint=pint; const rs=[];
   for(const stdList of list){
     const pp=makePathIntrinsic(crystal,stdList,state.shape.n); if(!pp) continue;
