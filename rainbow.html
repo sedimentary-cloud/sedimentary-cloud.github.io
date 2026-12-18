@@ -136,6 +136,17 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
       <button type="button" id="btnDupPop">复制当前</button>
     </div>
     <div class="hint" id="popHint">每行数字为相对权重，自动归一成光线占比；下方设置当前类形状。</div>
+    <div class="row"><label for="popPresetSel">种群预设</label><select id="popPresetSel">
+      <option value="default">默认三形态</option>
+      <option value="observed">实测彩虹匹配谱（22 类）</option>
+    </select></div>
+    <div class="btns">
+      <button type="button" id="btnLoadPopPreset">载入预设</button>
+      <button type="button" id="btnExportPop">导出 JSON</button>
+      <button type="button" id="btnImportPop">导入 JSON</button>
+    </div>
+    <input type="file" id="popImportFile" accept=".json,application/json" style="display:none">
+    <div class="hint" id="popPresetHint">导出包含当前全部类的形状与权重；导入会替换当前种群（1–64 类）。</div>
     <div class="popEditorLabel" id="popEditorLabel">编辑当前类</div>
     <div class="row"><label>形状</label><select id="shape">
       <option value="0">球形 sphere</option>
@@ -986,6 +997,7 @@ state.pop = [
   {type:1, aspect:1.02,   weight:1, profilePts:DEFAULT_PROFILE.map(p=>({...p}))},
   {type:1, aspect:0.98,   weight:1, profilePts:DEFAULT_PROFILE.map(p=>({...p}))}
 ];
+let popPresetName = '默认三形态';
 function curPop(){ return state.pop[Math.max(0, Math.min(state.pop.length-1, state.sel|0))]; }
 // 保留原来的单数形式字段，供形状编辑器与既有测试读写“当前选中类”。
 Object.defineProperties(state, {
@@ -2178,6 +2190,8 @@ function clearRainShapeLabel(){
     delete curPop().rainD;
     updatePopLabels();
   }
+  popPresetName = '自定义种群';
+  if($('popPresetSel')) $('popPresetSel').selectedIndex = -1;
 }
 // 载入 Beard–Chuang 平衡雨滴控制点；仍作为普通自定义凸旋转体，可继续增删/拖动。
 function applyRainPreset(d){
@@ -2198,6 +2212,7 @@ function applyRainPreset(d){
   }
   state.profilePts = pts;
   curPop().rainD = d;
+  popPresetName = '自定义种群'; $('popPresetSel').selectedIndex = -1;
   shapeSel = -1; shapeDrag = -1;
   if($('rainDeq')) $('rainDeq').value = d.toFixed(2);
   updatePopLabels();
@@ -2319,6 +2334,8 @@ function makeDsdPopulation(){
     if(!rows.length || !(wsum > 0)) throw new Error('该谱在所选范围内没有可用的水滴（或 D 超出凸模型范围）');
     state.pop = rows.map(r=>({type:2, aspect:.9, weight:r.w/wsum, profilePts:r.pts, rainD:r.d}));
     state.sel = 0;
+    popPresetName = '雨滴谱生成'; $('popPresetSel').selectedIndex = -1;
+    $('popPresetHint').style.color = ''; $('popPresetHint').textContent = '当前种群由雨滴谱生成；可导出为 JSON 预设。';
     $('sumDsd').textContent = `${label} · ${state.pop.length} 类`;
     const dvs = state.pop.map(c=>c.rainD);
     $('dsdResult').textContent = `已生成 ${state.pop.length} 类 · D_eq ${Math.min(...dvs).toFixed(2)}–${Math.max(...dvs).toFixed(2)} mm · 权重 ∝ 数量浓度 × 投影截面积（已归一）`;
@@ -2329,6 +2346,135 @@ function makeDsdPopulation(){
     return;
   }
   $('dsdResult').style.color = '';
+}
+
+// ---------- 水滴种群预设 / JSON 导入导出 ----------
+// 实测彩虹匹配分布：22 类 D_eq（mm）与相对权重（用户提供的观测配比）。
+const OBSERVED_RAIN_POP = [
+  [0.12, 0.01425921147712073], [0.17, 0.02227590657343796], [0.21, 0.029879487195728853],
+  [0.26, 0.03651925335527762], [0.30, 0.04192116495751969], [0.35, 0.045996626781745036],
+  [0.39, 0.04877649433928935], [0.44, 0.050363990110874314], [0.48, 0.1], [0.53, 0.1],
+  [0.58, 0.1], [0.76, 0], [0.80, 0.1], [0.85, 0.1], [0.89, 0.1], [0.94, 0.1],
+  [0.98, 0.1], [1.03, 0.1], [1.07, 0.1], [1.12, 0.01999179730038265],
+  [1.16, 0.017960019151475385], [1.48, 0.00787707423326218]
+];
+function defaultPopPreset(){
+  return [
+    {type:0, aspect:0.9,  weight:2, profilePts:DEFAULT_PROFILE.map(p=>({...p}))},
+    {type:1, aspect:1.02, weight:1, profilePts:DEFAULT_PROFILE.map(p=>({...p}))},
+    {type:1, aspect:0.98, weight:1, profilePts:DEFAULT_PROFILE.map(p=>({...p}))}
+  ];
+}
+function observedRainPopPreset(){
+  return OBSERVED_RAIN_POP.map(([d,w])=>{
+    const pts = rainControlPoints(d);
+    if(!pts) throw new Error('观测分布中的 D_eq=' + d + ' mm 超出雨滴形状范围');
+    return {type:2, aspect:.9, weight:w, profilePts:pts, rainD:d};
+  });
+}
+const POP_PRESETS = {
+  default: {name:'默认三形态', build:defaultPopPreset},
+  observed: {name:'实测彩虹匹配谱', build:observedRainPopPreset}
+};
+function clonePopForPreset(pop){
+  return pop.map(c=>{
+    const o = {type:c.type|0, aspect:+c.aspect || 0.9, weight:Math.max(0, +c.weight || 0)};
+    if(c.rainD != null) o.rainD = +c.rainD;
+    o.profilePts = c.profilePts.map(p=>({r:p.r, z:p.z}));
+    return o;
+  });
+}
+function buildPopulationPresetJSON(){
+  return JSON.stringify({
+    format:'rainbow-population-preset', version:1,
+    name: popPresetName || '自定义种群',
+    pop: clonePopForPreset(state.pop)
+  }, null, 2);
+}
+function exportPopulationPreset(){
+  try{
+    const blob = new Blob([buildPopulationPresetJSON()], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'rainbow-population-preset.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 1500);
+    $('popPresetHint').style.color = '';
+    $('popPresetHint').textContent = `已导出“${popPresetName || '自定义种群'}”（${state.pop.length} 类）为 JSON 预设。`;
+  }catch(err){
+    $('popPresetHint').style.color = '#ffb35c';
+    $('popPresetHint').textContent = '导出失败：' + err.message;
+  }
+}
+function normalizeImportedPopulation(data){
+  let raw, name = '导入的预设';
+  if(Array.isArray(data)) raw = data;
+  else if(data && typeof data === 'object'){
+    if(data.format && data.format !== 'rainbow-population-preset') throw new Error('不是 rainbow-population-preset 格式');
+    raw = data.pop;
+    if(typeof data.name === 'string' && data.name.trim()) name = data.name.trim().slice(0, 80);
+  }
+  if(!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_CLASSES){
+    throw new Error(`pop 必须是 1–${MAX_CLASSES} 个水滴类的数组`);
+  }
+  const pop = raw.map((c, idx)=>{
+    if(!c || typeof c !== 'object') throw new Error(`第 ${idx+1} 类不是对象`);
+    const type = Number(c.type);
+    if(!Number.isInteger(type) || type < 0 || type > 2) throw new Error(`第 ${idx+1} 类 type 无效`);
+    const weight = Number(c.weight);
+    if(!Number.isFinite(weight) || weight < 0) throw new Error(`第 ${idx+1} 类 weight 必须是非负有限数`);
+    const anchorAspect = Number(c.aspect);
+    const aspect = Number.isFinite(anchorAspect) ? Math.max(ASPECT_MIN, Math.min(ASPECT_MAX, anchorAspect)) : 0.9;
+    let pts;
+    if(type === 2){
+      if(!Array.isArray(c.profilePts) || c.profilePts.length < SHAPE_MIN_POINTS || c.profilePts.length > MAX_PROFILE_POINTS){
+        throw new Error(`第 ${idx+1} 类 profilePts 需为 ${SHAPE_MIN_POINTS}–${MAX_PROFILE_POINTS} 个控制点`);
+      }
+      pts = c.profilePts.map((p, j)=>{
+        const r = Number(p && p.r), z = Number(p && p.z);
+        if(!Number.isFinite(r) || !Number.isFinite(z)) throw new Error(`第 ${idx+1} 类第 ${j+1} 个控制点无效`);
+        return {r, z};
+      });
+      if(!profileControlConvex(pts)) throw new Error(`第 ${idx+1} 类控制点不满足凸性`);
+      if(pts.some(p=>p.r < 0 || p.r*p.r + p.z*p.z > 1.000001)) throw new Error(`第 ${idx+1} 类控制点超出单位圆盘`);
+    } else {
+      pts = DEFAULT_PROFILE.map(p=>({...p}));
+    }
+    const out = {type, aspect, weight, profilePts:pts};
+    if(c.rainD != null && Number.isFinite(Number(c.rainD)) && Number(c.rainD) > 0) out.rainD = +c.rainD;
+    return out;
+  });
+  if(!(pop.reduce((a,c)=>a+c.weight, 0) > 0)) throw new Error('种群权重总和必须大于 0');
+  return {name, pop};
+}
+function importPopulationPresetText(text){
+  let data;
+  try{ data = JSON.parse(text); }catch(e){ throw new Error('JSON 解析失败：' + e.message); }
+  const {name, pop} = normalizeImportedPopulation(data);
+  state.pop = pop; state.sel = 0; popPresetName = name;
+  let matchedKey = '';
+  for(const [key, preset] of Object.entries(POP_PRESETS)) if(preset.name === name){ matchedKey = key; break; }
+  if(matchedKey) $('popPresetSel').value = matchedKey;
+  else $('popPresetSel').selectedIndex = -1;
+  renderPopList(); syncPopEditor(); scheduleRestart();
+  $('popPresetHint').style.color = '';
+  $('popPresetHint').textContent = `已导入预设“${name}”（${pop.length} 类）。`;
+  return name;
+}
+function loadPopulationPreset(key){
+  try{
+    const preset = POP_PRESETS[key];
+    if(!preset) throw new Error('未知的预设');
+    const pop = preset.build();
+    state.pop = pop; state.sel = 0; popPresetName = preset.name;
+    $('popPresetSel').value = key;
+    renderPopList(); syncPopEditor(); scheduleRestart();
+    $('popPresetHint').style.color = '';
+    $('popPresetHint').textContent = `已载入预设“${preset.name}”（${pop.length} 类）。`;
+  }catch(err){
+    $('popPresetHint').style.color = '#ffb35c';
+    $('popPresetHint').textContent = '载入预设失败：' + err.message;
+  }
 }
 function addShapePoint(){
   if(state.shape !== 2) return;
@@ -2474,6 +2620,7 @@ function renderPopList(){
     win.title = '相对权重（自动归一）';
     win.addEventListener('input', ()=>{
       c.weight = Math.max(0, parseFloat(win.value) || 0);
+      popPresetName = '自定义种群'; $('popPresetSel').selectedIndex = -1;
       updatePopShares();
       scheduleRestart();
     });
@@ -2489,6 +2636,7 @@ function renderPopList(){
       state.pop.splice(i, 1);
       if(state.sel >= state.pop.length) state.sel = state.pop.length - 1;
       else if(state.sel > i) state.sel--;
+      popPresetName = '自定义种群'; $('popPresetSel').selectedIndex = -1;
       renderPopList(); syncPopEditor(); scheduleRestart();
     });
     row.append(pick, win, share, xs);
@@ -2541,7 +2689,7 @@ $('shape').addEventListener('change', e=>{
 $('btnAddPop').addEventListener('click', ()=>{
   if(state.pop.length >= MAX_CLASSES) return;
   state.pop.push({type:0, aspect:0.9, weight:1, profilePts:DEFAULT_PROFILE.map(p=>({...p}))});
-  state.sel = state.pop.length - 1;
+  state.sel = state.pop.length - 1; popPresetName = '自定义种群'; $('popPresetSel').selectedIndex = -1;
   renderPopList(); syncPopEditor(); scheduleRestart();
 });
 $('btnDupPop').addEventListener('click', ()=>{
@@ -2551,7 +2699,7 @@ $('btnDupPop').addEventListener('click', ()=>{
                profilePts:c.profilePts.map(p=>({...p}))};
   if(c.rainD != null) dup.rainD = c.rainD;
   state.pop.push(dup);
-  state.sel = state.pop.length - 1;
+  state.sel = state.pop.length - 1; popPresetName = '自定义种群'; $('popPresetSel').selectedIndex = -1;
   renderPopList(); syncPopEditor(); scheduleRestart();
 });
 
@@ -2623,6 +2771,22 @@ $('dsdMode').addEventListener('change', ()=>{
   $('dsdTableBox').style.display = tableMode ? '' : 'none';
 });
 $('btnMakeDsd').addEventListener('click', makeDsdPopulation);
+$('btnLoadPopPreset').addEventListener('click', ()=>loadPopulationPreset($('popPresetSel').value));
+$('btnExportPop').addEventListener('click', exportPopulationPreset);
+$('btnImportPop').addEventListener('click', ()=>$('popImportFile').click());
+$('popImportFile').addEventListener('change', async e=>{
+  const file = e.target.files && e.target.files[0];
+  if(!file) return;
+  try{
+    const name = importPopulationPresetText(await file.text());
+    $('popPresetHint').style.color = '';
+    $('popPresetHint').textContent = `已导入预设“${name}”（${state.pop.length} 类）。`;
+  }catch(err){
+    $('popPresetHint').style.color = '#ffb35c';
+    $('popPresetHint').textContent = '导入失败：' + err.message;
+  }
+  e.target.value = '';
+});
 document.addEventListener('keydown', e=>{
   if(shapeZoomed && (e.key === 'Escape' || e.key === 'Esc')){ e.preventDefault(); setShapeZoom(false); }
 });
