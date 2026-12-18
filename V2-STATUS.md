@@ -73,16 +73,12 @@ Presenter（kind / segments / events / coverage；图例 + inspector + 统计）
 
 ## 明确未完成 / 不能当作已完成严格性（页面也显示）
 
+- ~~proper 代表覆盖差异~~ **已修复（验收范围内）**：fallback seeds 20%/80% + 重叠阈值 0.9 后，column 3-5 两代表 5 curves / 2 cusp，pyramid 3-26 与 3-16 都是 5 arcs + 2 cusp；9 个验收 case 开 symCheck 全部一致。不宣称对所有可能路径都完备。
+
 - **Hessian 认证的 X 交叉拓扑**：未实现；不靠角度接枝。
 - **BoundaryWalker / 角点 / 闭环状态**：未实现。边界与 kink 是 52 次二分精化的网格等值线；
   closed 只来自 chainSegs，`walker:false`。
 - **rank-1 一般曲线 fiber**：未做；只有轴对齐 base + 边界细 fiber。
-- **proper 代表覆盖差异**：同一 proper 轨道不同代表可能给出不同 counts（仅 column 3-5 仍不一致）
-  （仍存在的：column 3-5：3-5 → 5 curves，3-7 → 4。pyramid 3-26 的问题在引入
-  fallback seeds 后已一致：3-26 与 3-16 都 5 arcs + 2 cusp）。页面「对称性与算符」的 **对称覆盖自检（symCheck，默认关）**
-  会额外 trace 一个 proper 等价词，把差异写到统计区并设 `window.__v2AltCheck`。
-  这是**数值覆盖依赖**，不是物理差异。canonical 代表、多种子、降低 dedupTol 都试过且失败，
-  已回滚并记在 README。
 - **scope 外**：random/SO(3) sky fiber、BandSum、点光源 3D、波长/强度/Fresnel/谱学 TIR。
 
 ## 页面上的调试入口
