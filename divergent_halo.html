@@ -239,6 +239,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
         <option value="city">陆家嘴-外滩</option>
         <option value="xiwu">西乌旗-20261211</option>
         <option value="jinshan">金山赛科火炬市区视角</option>
+        <option value="car100">100m车灯</option>
       </select>
     </div>
     <button id="btnOsmTool" class="primary btnBlock" title="解析 .osm.pbf 路网、拖框裁剪，生成「路网路灯 + 城市上射」灯光地图">灯光地图生成器（.osm.pbf → 场景）</button>
@@ -1677,10 +1678,47 @@ function sceneJinshan(){
   };
 }
 
+// 100m车灯：100m 外 3° 白色发散光正对拍摄者；相机/车灯同高 2m，80° 直线投影。
+// 冰晶盒覆盖整条光路（轴向长度的 99.9%），晶层不截断镜头视野。
+function sceneCar100(){
+  return {
+    sources: [{
+      id:1, name:'100m车灯', x:100, y:0, z:2,
+      half:3, tilt:90, az:0, spec:spectrumWeights(6500), intensity:20,
+      radius:0.02, points:2, ext:0, on:true, soft:0,
+    }],
+    sel: 0,
+    crystals: [
+      { id:1, name:'等轴 random', weight:60, label:'随机取向', short:'随机', type:0,
+        height:1.0, upper:0.3, lower:0.3, wedge:28,
+        zenMode:0, zenMean:0, zenStd:0, rollMode:0, rollMean:0, rollStd:0,
+        preset:'random', faceD:null },
+      { id:2, name:'片状 Laplace 1.8°', weight:20, label:'片状 plate', short:'片状', type:0,
+        height:0.1, upper:0.3, lower:0.3, wedge:28,
+        zenMode:3, zenMean:0, zenStd:1.8, rollMode:0, rollMean:0, rollStd:0,
+        preset:'plate', faceD:null },
+      { id:3, name:'柱状 Laplace 2°', weight:20, label:'柱状 column', short:'柱状', type:0,
+        height:3.0, upper:0.3, lower:0.3, wedge:28,
+        zenMode:3, zenMean:90, zenStd:2.0, rollMode:0, rollMean:0, rollStd:0,
+        preset:'column', faceD:null },
+    ],
+    selCrystal: 0,
+    // 光锥在相机处半径约 100·tan3°=5.24m；盒子在 y/z 方向留余量，z 不钻到地面以下。
+    // 光源在盒外（x1=99.9），盒覆盖到灯前 0.1m，避免把灯本身包进冰晶层。
+    layer: { x0:0.01, x1:99.9, y0:-8, y1:8, z0:0, z1:8.5, ext:0 },
+    ground: { on:false, alb:0.9, x0:-100, x1:100, y0:-100, y1:100, prob:0.15, depth:4,
+              show3d:true, relErr:false, cap:4096 },
+    bounces: 3,
+    cam: { alt:0, az:0, fov:80, lens:2, res:512, x:0, y:0, z:0.4 },   // 眼高 = 0.4 + EYE_HEIGHT(1.6) = 2m
+    render: { rays:500e6, seed:12345, mode:'gpu', mwin:0, frameRays:131072, evOffset:0, evLock:false },
+    bouncesMin: 0,
+  };
+}
 const SCENES = { town:{label:'小镇', build:sceneTown}, lumice:{label:'Lumice 发散光', build:sceneLumice},
                  city:{label:'陆家嘴-外滩', build:sceneCity},
                  xiwu:{label:'西乌旗-20261211', build:sceneXiwu},
-                 jinshan:{label:'金山赛科火炬市区视角', build:sceneJinshan} };
+                 jinshan:{label:'金山赛科火炬市区视角', build:sceneJinshan},
+                 car100:{label:'100m车灯', build:sceneCar100} };
 let sceneKey = 'town';
 
 const state = sceneTown();
@@ -2791,7 +2829,7 @@ function renderSourceEditor(){
   );
   const cPos=card(box,'位置 · 球坐标'); cPos.append(posRow);
   const cCone=card(box,'光锥');
-  slider(cCone,'半角', 'half', 5, 180, 1, s, buildScene, v=>fmt(v,0)+'°');
+  slider(cCone,'半角', 'half', 0.1, 180, 0.1, s, buildScene, v=>fmt(v, v<10?1:0)+'°');
   if(s.soft===undefined) s.soft=0;
   slider(cCone,'柔边', 'soft', 0, 1, 0.01, s, buildScene, v=>fmt(v*100,0)+'%');
   slider(cCone,'倾角', 'tilt', 0, 180, 1, s, buildScene, v=>fmt(v,0)+'°');
@@ -3809,12 +3847,18 @@ function capForSource(src, bmin, bmax){
     }
   }
 
-  // (2) 灯的发射圆锥：仅当轴竖直时，内核的锥体判定等价于 s.z 的约束（φ 旋转不改变 s.z）
+  // (2) 灯的发射圆锥：configSources 的 cone_ax 已转到灯的局部系，任意轴向都可以直接作为采样球冠。
+  // 竖直轴沿用原来的精确 (0,0,±1)，避免 sin(tilt) 的 1e-16 残差改变既有竖直光源采样。
   let coneCc=-1, coneAx=[0,0,1];
   const cax=src.cone_ax[0], cay=src.cone_ax[1], caz=src.cone_ax[2];
-  if(Math.abs(cax)<1e-6 && Math.abs(cay)<1e-6){
-    // 条件 caz*s.z >= cone_cos 等价于「s 与轴 (0,0,caz) 的夹角余弦 >= cone_cos」
-    coneAx=[0,0,caz>=0?1:-1];
+  const coneOn=src.cone_on!==undefined ? src.cone_on : true;
+  if(coneOn){
+    if(Math.abs(cax)<1e-6 && Math.abs(cay)<1e-6){
+      coneAx=[0,0,caz>=0?1:-1];
+    } else {
+      const cn=Math.hypot(cax,cay,caz)||1;
+      coneAx=[cax/cn,cay/cn,caz/cn];
+    }
     coneCc = Math.max(-1, Math.min(1, src.cone_cos));
   }
 
