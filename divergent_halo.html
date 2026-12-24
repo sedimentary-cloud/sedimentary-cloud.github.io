@@ -1703,9 +1703,9 @@ function sceneCar100(){
         preset:'column', faceD:null },
     ],
     selCrystal: 0,
-    // 光锥在相机处半径约 100·tan3°=5.24m；盒子在 y/z 方向留余量，z 不钻到地面以下。
-    // 光源在盒外（x1=99.9），盒覆盖到灯前 0.1m，避免把灯本身包进冰晶层。
-    layer: { x0:0.01, x1:99.9, y0:-8, y1:8, z0:0, z1:8.5, ext:0 },
+    // 光锥在相机处半径约 100·tan3°=5.24m；盒子在 x/y/z 三个方向都留出余量，
+    // 连相机身后、灯后和地面以下的整条锥体也包进来（地面关闭）。
+    layer: { x0:-10, x1:110, y0:-15, y1:15, z0:-5, z1:14, ext:0 },
     ground: { on:false, alb:0.9, x0:-100, x1:100, y0:-100, y1:100, prob:0.15, depth:4,
               show3d:true, relErr:false, cap:4096 },
     bounces: 3,
