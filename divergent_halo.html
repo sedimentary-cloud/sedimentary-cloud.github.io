@@ -3835,19 +3835,28 @@ function pruneBlindSources(list, bmin, bmax){
 function configSources(ex,ey,ez){
   // 截光型路灯（只向下照）对冰晶的直射贡献恒为 0，但这里不再用硬编码标记排除它们：
   // workerConfig 里的 pruneBlindSources 会用光锥几何把它们自动剔除（光锥与冰晶层盒子无交集）。
-  const sources=state.sources.filter(s=>s.on!==false).map(s=>({
-    name:s.name,
-    lamp_d:Math.hypot(s.x-ex,s.y-ey), lamp_h:(s.z===undefined?15:s.z)-ez,
-    az:Math.atan2(s.y-ey,s.x-ex),
-    cone_on:true, cone_cos:Math.cos(Math.min(s.half||180,180)*DEG),
-    cone_ax:sourceAxis(s),
-    ext:0, n:1.31,
-    lamp_r:s.radius||0, lamp_k:Math.max(1,Math.min(16,s.points|0||4)),
-    soft:Math.max(0, Math.min(1, +s.soft||0)),
-    wcum:specCum(spdOf(s)),
-    intensity:s.intensity||1,
-    tint:[1,1,1],                    // 颜色已并入光谱；这里恒为 1，保持内核签名不变
-  }));
+  const sources=state.sources.filter(s=>s.on!==false).map(s=>{
+    const az=Math.atan2(s.y-ey,s.x-ex);
+    const axW=sourceAxis(s);
+    const cA=Math.cos(az), sA=Math.sin(az);
+    // 内核采样/锥判据在灯的局部系（世界系 = R(az)·局部系）；sourceAxis 是 3D 场景用的世界轴。
+    // 纯竖直轴不旋转（R(-az) 不变），避免 1e-16 量级的 sin(tilt) 残差改变旧结果。
+    const axL=(Math.abs(axW[0])<1e-12 && Math.abs(axW[1])<1e-12) ? axW
+      : [cA*axW[0]+sA*axW[1], -sA*axW[0]+cA*axW[1], axW[2]];
+    return {
+      name:s.name,
+      lamp_d:Math.hypot(s.x-ex,s.y-ey), lamp_h:(s.z===undefined?15:s.z)-ez,
+      az,
+      cone_on:true, cone_cos:Math.cos(Math.min(s.half||180,180)*DEG),
+      cone_ax:axL,
+      ext:0, n:1.31,
+      lamp_r:s.radius||0, lamp_k:Math.max(1,Math.min(16,s.points|0||4)),
+      soft:Math.max(0, Math.min(1, +s.soft||0)),
+      wcum:specCum(spdOf(s)),
+      intensity:s.intensity||1,
+      tint:[1,1,1],                    // 颜色已并入光谱；这里恒为 1，保持内核签名不变
+    };
+  });
   if(!sources.length){
     sources.push({name:'(空)',lamp_d:6,lamp_h:3,az:0,cone_on:false,cone_cos:-1,
       cone_ax:[0,0,-1],ext:0,wcum:[1,1,1,1,1,1,1,1,1],intensity:0});
