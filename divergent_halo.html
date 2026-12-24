@@ -1302,8 +1302,6 @@ const KERNEL_PLACE_SRC = (()=>{ const el=document.getElementById('kernPlace'); r
 const KERNEL_JS = kernelToJS(KERNEL_SRC + '\n' + KERNEL_PLACE_SRC);   // worker 两块都要（一次转译，别名只注入一次）
 const KERNEL_TRACE_GLSL = kernelToGLSL(KERNEL_SRC);                        // 只进 trace VS
 const KERNEL_PLACE_GLSL = kernelToGLSL(KERNEL_PLACE_SRC);                  // 只进 splat VS
-// 观察者眼睛离地高度（米）：相机位置 (x,y,z) 中 z 是脚下高度，光路以眼睛为原点
-const EYE_HEIGHT = 1.6;
 // 拖动画面转视角：每像素改变的角度（度）与拖动中的重启节流（毫秒）
 const LOOK_DRAG_DEG_PER_PX = 0.25, LOOK_DRAG_RESTART_MS = 200;
 // 渲染中画面刷新间隔（毫秒）；worker 里有一份同名常量，改这里要同步
@@ -1502,7 +1500,7 @@ function defaultSources(n){
 
 // 全应用唯一的状态源。约定：
 //   sources/layer/ground 一律用**绝对世界坐标**（米）；cam.x/y 是观察者的绝对坐标，
-//   cam.z 是脚下高度，眼睛在 cam.z+EYE_HEIGHT 处。
+//   cam.z 是观察者眼睛的离地高度（眼高），相机位置 (x,y,cam.z) 直接以眼睛为原点参与光路。
 //   界面里显示的「距离/高度角/方位角」都是由绝对坐标相对眼睛临时换算的（srcSph）。
 // ---- 场景预设：每套给出一份完整的 state 初值 ----
 // 结构说明见下方 state 定义；新增场景只需在这里加一个返回同结构对象的函数。
@@ -1678,12 +1676,13 @@ function sceneJinshan(){
   };
 }
 
-// 100m车灯：100m 外 3° 白色发散光正对拍摄者；相机/车灯同高 2m，80° 直线投影。
+// 100m车灯：100m 外 3° 白色发散光正对拍摄者；相机眼高 2m、车灯 2.1m，
+// 留 0.1m 高差避开水平面的放置退化（真实世界 10cm 高差在 100m 外只偏 0.057°）。
 // 冰晶盒覆盖整条光路（轴向长度的 99.9%），晶层不截断镜头视野。
 function sceneCar100(){
   return {
     sources: [{
-      id:1, name:'100m车灯', x:100, y:0, z:2,
+      id:1, name:'100m车灯', x:100, y:0, z:2.1,
       half:3, tilt:90, az:0, spec:spectrumWeights(6500), intensity:20,
       radius:0.02, points:2, ext:0, on:true, soft:0,
     }],
@@ -1709,7 +1708,7 @@ function sceneCar100(){
     ground: { on:false, alb:0.9, x0:-100, x1:100, y0:-100, y1:100, prob:0.15, depth:4,
               show3d:true, relErr:false, cap:4096 },
     bounces: 3,
-    cam: { alt:0, az:0, fov:80, lens:2, res:512, x:0, y:0, z:0.4 },   // 眼高 = 0.4 + EYE_HEIGHT(1.6) = 2m
+    cam: { alt:0, az:0, fov:80, lens:2, res:512, x:0, y:0, z:2.0 },   // cam.z 现在直接就是眼高
     render: { rays:500e6, seed:12345, mode:'gpu', mwin:0, frameRays:131072, evOffset:0, evLock:false },
     bouncesMin: 0,
   };
@@ -2377,7 +2376,7 @@ function rebuildSceneGeometry(){
   for(const s of state.sources) ext=Math.max(ext, Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
   const R = Math.max(2, ext);
   // 观察者眼睛位置（世界坐标）；场景里所有「到观察者」的连线都用它
-  const EYE=[+state.cam.x||0, +state.cam.y||0, (+state.cam.z||0)+EYE_HEIGHT];
+  const EYE=[+state.cam.x||0, +state.cam.y||0, +state.cam.z||0];
   // 轨道中心 = 地面/城市原点。以前取冰晶层盒子的中心，那是 6.3km 高空的一个点：
   // 绕着它转、朝它缩放时，城市和地面都在画面外，视野里基本只剩那一层冰晶。
   const center=[0,0,0];
@@ -2606,7 +2605,7 @@ function rebuildPreviewGeometry(){
 // ================= §5 GUI =================
 function fmt(v,d=1){ return (+v).toFixed(d); }
 // 观察者眼睛的世界坐标；光源面板/列表/标签显示的「距离·高度角·方位角」都以它为原点
-function eyePos(){ return {x:+state.cam.x||0, y:+state.cam.y||0, z:(+state.cam.z||0)+EYE_HEIGHT}; }
+function eyePos(){ return {x:+state.cam.x||0, y:+state.cam.y||0, z:+state.cam.z||0}; }
 function srcSph(o){
   const E=eyePos();
   const dx=o.x-E.x, dy=o.y-E.y, dz=(o.z===undefined?15:o.z)-E.z;
@@ -3113,7 +3112,7 @@ function renderCamEditor(){
   const afterMove=()=>{ renderSourceList(); renderSourceEditor(); buildScene(); viewChanged(); };
   numberField(box,'位置 X（m）', ()=>+c.x||0, v=>{ c.x=v; afterMove(); }, 10);
   numberField(box,'位置 Y（m）', ()=>+c.y||0, v=>{ c.y=v; afterMove(); }, 10);
-  numberField(box,'离地高度（m）', ()=>+c.z||0, v=>{ c.z=v; afterMove(); }, 5);
+  numberField(box,'眼高（m）', ()=>+c.z||0, v=>{ c.z=v; afterMove(); }, 5);
   slider(box,'视线高度','alt',-90,90,0.5,c,viewChanged, v=>fmt(v,1)+'°');
   slider(box,'视线方位','az',-180,180,1,c,viewChanged, v=>fmt(v,1)+'°');
   slider(box,'视场角','fov',30,180,1,c,viewChanged, v=>fmt(v,0)+'°');
@@ -3123,7 +3122,7 @@ function renderCamEditor(){
   btn.addEventListener('click', ()=>{
     const s=state.sources[state.sel]; if(!s) return;
     // 相对观察者（眼睛）的方向
-    const ex=+state.cam.x||0, ey=+state.cam.y||0, ez=(+state.cam.z||0)+EYE_HEIGHT;
+    const ex=+state.cam.x||0, ey=+state.cam.y||0, ez=+state.cam.z||0;
     const dx=s.x-ex, dy=s.y-ey, dz=(s.z===undefined?15:s.z)-ez;
     const d=Math.hypot(dx,dy);
     state.cam.alt=Math.atan2(dz, Math.max(1e-6,d))/DEG;
