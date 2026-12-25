@@ -1040,7 +1040,6 @@ function placeOne(sx,sy,sz,tx,ty,tz, ev, Dx,Dy,Dz, wfac, scale, out, base){
 
 function placePoint(sx,sy,sz,tx,ty,tz,out,ray){
   const P = curSrc;
-  if(zenMode===0) return placeToroid(sx,sy,sz,tx,ty,tz,out);
   const ev = preparePlace(sx,sy,sz,tx,ty,tz);
   if(!ev || ev.K <= 0) return 0;
   const K = ev.K, scale = 1/K;
@@ -1103,46 +1102,6 @@ function addPixel(skyx, skyy, skyz, w, cr, cg, cb){
   }
   const o = (pyi*W+pxi)*3;
   acc[o] += w*cr; acc[o+1] += w*cg; acc[o+2] += w*cb;
-}
-
-// 宽取向（随机取向）用绕灯—眼轴积分的 toroid 闭合；kPlaceOne 的绕世界 z 闭合只适用于
-// 天顶/滚转分布很窄的取向族。这里复用已经采样的 s0 和晶体出口 t，只改放置。
-function placeToroid(sx,sy,sz,tx,ty,tz,out){
-  const P=curSrc;
-  const Dlen=Math.hypot(P.lamp_d,P.lamp_h);
-  if(!(Dlen>0)) return 0;
-  const ex=P.lamp_d/Dlen, ey=0, ez=P.lamp_h/Dlen;
-  const crx=sy*tz-sz*ty, cry=sz*tx-sx*tz, crz=sx*ty-sy*tx;
-  const sd=Math.hypot(crx,cry,crz);
-  if(!(sd>1e-9)) return 0;
-  const cosd=sx*tx+sy*ty+sz*tz;
-  const delta=Math.atan2(sd,cosd);
-  const cosb=-(sx*ex+sy*ey+sz*ez);
-  const beta=Math.acos(Math.max(-1,Math.min(1,cosb)));
-  const alpha=delta-beta;
-  if(!(alpha>0 && alpha<delta)) return 0;
-  const sinb=Math.sin(beta);
-  let qx,qy,qz;
-  if(sinb>1e-6){
-    qx=(sx+ex*cosb)/sinb; qy=(sy+ey*cosb)/sinb; qz=(sz+ez*cosb)/sinb;
-  } else {
-    const te=tx*ex+ty*ey+tz*ez;
-    qx=tx-ex*te; qy=ty-ey*te; qz=tz-ez*te;
-    const ql=Math.hypot(qx,qy,qz)||1; qx/=ql; qy/=ql; qz/=ql;
-  }
-  const ql=Math.hypot(qx,qy,qz)||1; qx/=ql; qy/=ql; qz/=ql;
-  const sa=Math.sin(alpha), ca=Math.cos(alpha);
-  const skyx=ca*ex+sa*qx, skyy=ca*ey+sa*qy, skyz=ca*ez+sa*qz;
-  const a=Dlen*Math.sin(alpha)/sd;
-  const bb=Dlen*Math.sin(delta-alpha)/sd;
-  if(!(a>0 && bb>0)) return 0;
-  const cA=Math.cos(P.az||0), sA=Math.sin(P.az||0);
-  const wx=bb*(cA*skyx-sA*skyy), wy=bb*(sA*skyx+cA*skyy), wz=bb*skyz;
-  if(wx<boxMin[0]||wx>boxMax[0]||wy<boxMin[1]||wy>boxMax[1]||wz<boxMin[2]||wz>boxMax[2]) return 0;
-  let w=delta/(sd*Dlen);
-  if(layerExt>0) w*=Math.exp(-layerExt*(a+bb));
-  out[0]=-(cA*skyx-sA*skyy); out[1]=-(sA*skyx+cA*skyy); out[2]=-skyz; out[3]=w;
-  return 1;
 }
 
 const cntBuf = new Float32Array(1);
@@ -4667,7 +4626,7 @@ precision highp float;
 precision highp int;
 uniform uint uSeed;
 uniform uint uRayBase;
-uniform int uRoot, uK, uLens, uSlotMin, uHist, uProbe, uSrcTexTest, uSrcIdx, uToroid;
+uniform int uRoot, uK, uLens, uSlotMin, uHist, uProbe, uSrcTexTest, uSrcIdx;
 uniform float uExt;
 uniform float uJeps;
 uniform float uLensBlur;
@@ -4732,7 +4691,6 @@ void main(){
   float bandG=0.0;
   vF=0.0; vW=0.0; vJabs=0.0; vClamp=0.0; vWf=0.0;
   if(e.w<=0.0){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-  if(uToroid>0 && (uRoot>0 || uLampPt>0)){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
   if(uSrcTexTest>0){
     // 测试旁路：只有 (顶点0, 根0, 灯点0) 在屏幕中心画一个点，颜色 = trace 从纹理读到的 cap 轴
     vColor=e.xyz; vIsG=e.w;
@@ -4790,54 +4748,13 @@ void main(){
     }
   }
   // ---- 放置求解器（C++ divergent_core PlaceOne） ----
-  vec3 outd;
-  float f;
-  float Dx=-lampD, Dy=0.0, Dz=-lampH, wfac=0.0;
-  if(uToroid>0){
-    // 随机取向：绕灯—眼轴积分散射点的方位；kPlaceOne 的 z 轴闭合在这一族上
-    // 不是旋转不变量，会把世界水平面投影成画面上的假亮线/椭圆。
-    float torD=length(vec3(lampD,0.0,lampH));
-    vec3 torE=vec3(lampD,0.0,lampH)/max(torD,1e-12);
-    vec3 torN=cross(s,t);
-    float torSd=length(torN);
-    if(torSd<=1e-9){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-    float torDelta=atan(torSd,dot(s,t));
-    float torCosb=-dot(s,torE);
-    float torBeta=acos(clamp(torCosb,-1.0,1.0));
-    float torAlpha=torDelta-torBeta;
-    if(!(torAlpha>0.0 && torAlpha<torDelta)){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-    float torSinb=sin(torBeta);
-    vec3 torQ;
-    if(torSinb>1e-6){
-      torQ=(s+torE*torCosb)/torSinb;
-    } else {
-      torQ=t-torE*dot(t,torE);
-    }
-    float torQl=length(torQ);
-    if(!(torQl>1e-9)){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-    torQ/=torQl;
-    float torAl=cos(torAlpha), torSl=sin(torAlpha);
-    vec3 torSkyLocal=vec3(torAl*torE.x+torSl*torQ.x, torAl*torE.y+torSl*torQ.y, torAl*torE.z+torSl*torQ.z);
-    float torA=torD*sin(torAlpha)/torSd;
-    float torB=torD*sin(torDelta-torAlpha)/torSd;
-    if(!(torA>0.0 && torB>0.0)){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-    float torCA=cos(azS), torSA=sin(azS);
-    vec3 torSkyWorld=vec3(torCA*torSkyLocal.x-torSA*torSkyLocal.y, torSA*torSkyLocal.x+torCA*torSkyLocal.y, torSkyLocal.z);
-    vec3 torPos=torB*torSkyWorld;
-    if(torPos.x<uBoxMin.x||torPos.x>uBoxMax.x||torPos.y<uBoxMin.y||torPos.y>uBoxMax.y||torPos.z<uBoxMin.z||torPos.z>uBoxMax.z){
-      gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return;
-    }
-    float srcScale=(b4.x > 0.0 ? b4.x : 1.0);
-    f=srcScale*torDelta/(torSd*max(torD,1e-12));
-    if(uExt>0.0) f*=exp(-uExt*(torA+torB));
-    outd=-torSkyWorld;
-  } else {
   if(int(kPreparePlace(s.x, s.y, s.z, t.x, t.y, t.z, lampR, lampD, lampH, lampK)) == 0){
     gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return;
   }
   if(uLampPt >= kEvK){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
   float nx = kEvNx, ny = kEvNy;
   float scale = 1.0/float(kEvK);
+  float Dx=-lampD, Dy=0.0, Dz=-lampH, wfac=0.0;
   if(lampR>0.0){
     uint hu=hash32(uSeed ^ (uint(ray)*0x9e3779b9u) ^ (uint(uLampPt)*0x85ebca6bu));
     uint h1=hash32(hu), h2=hash32(h1), h3=hash32(h2);
@@ -4856,9 +4773,8 @@ void main(){
     uBoxMin.x, uBoxMin.y, uBoxMin.z, uBoxMax.x, uBoxMax.y, uBoxMax.z,
     uExt, uJeps));
   if(okRoot == 0){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
-  outd=vec3(pOutX, pOutY, pOutZ);
-  f=pOutF;
-  }
+  vec3 outd=vec3(pOutX, pOutY, pOutZ);
+  float f=pOutF;
 
   // 天空方向
   vec3 sky=-outd;
@@ -5112,7 +5028,7 @@ function initGPU(){
   const tl={}, sl={}, ol={};
   for(const n of ['uGndOn','uGndProb']) tl[n]=gl.getUniformLocation(traceProg,n);
   for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceKind','uFaceCount','uPolyMode','uPolyN','uPolyV','uPolyCdf','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uNB','uSrcTex','uSrcIdx','uSrcTexTest']) tl[n]=gl.getUniformLocation(traceProg,n);
-  for(const n of ['uSeed','uRayBase','uRoot','uK','uLens','uSlotMin','uHist','uExt','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uTint','uJeps','uLensBlur','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe','uGndW','uSrcTexTest','uSrcTex','uSrcIdx','uToroid']) sl[n]=gl.getUniformLocation(splatProg,n);
+  for(const n of ['uSeed','uRayBase','uRoot','uK','uLens','uSlotMin','uHist','uExt','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uTint','uJeps','uLensBlur','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe','uGndW','uSrcTexTest','uSrcTex','uSrcIdx']) sl[n]=gl.getUniformLocation(splatProg,n);
   for(const n of ['uAccum','uScale','uExposure']) ol[n]=gl.getUniformLocation(toneProg,n);
   const medProg=gpuCompile(gl, GPU_TONE_VS, GPU_MED_FS, null);
   const ml={}; for(const n of ['uSrc','uK']) ml[n]=gl.getUniformLocation(medProg,n);
@@ -5498,7 +5414,6 @@ function gpuBatch(){
   gl.uniform1ui(sl.uSeed, j.seedBase>>>0);
   gl.uniform1ui(sl.uRayBase, j.traced>>>0);
   gl.uniform1i(sl.uK, K);
-  gl.uniform1i(sl.uToroid, (j.ci>=0 && j.cfg.crystals[j.ci] && j.cfg.crystals[j.ci].zenMode===0) ? 1 : 0);
   gl.uniform1i(sl.uSlotMin, j.cfg.slotMin|0);
   // 主累加通道必须 uHist=0：直方图通道是另一趟独立的 draw（见下方 j.hist 分支）。
   // 以前这里写的是 j.hist?1:0，会把主通道也重定向到直方图箱位、并在写 vColor 前 return，
