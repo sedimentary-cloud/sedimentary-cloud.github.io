@@ -5644,6 +5644,7 @@ function groundContext(g){
     return out;
   });
   ctx.cosHalf=ctx.srcList.map(s=>Math.cos(Math.min((s.half===undefined?180:s.half),90)*DEG));
+  ctx.cosHalfFull=ctx.srcList.map(s=>Math.cos(Math.min((s.half===undefined?180:s.half),180)*DEG));
   ctx.axs=ctx.srcList.map(sourceAxis);   // 光锥轴向（以前地面表只用半角、不看方向，上射灯会漏到地面上）
   let powEmit=0, powDown=0;
   for(const s of ctx.srcList){
@@ -5679,7 +5680,7 @@ function groundContext(g){
 
 // 水平面照度 E(x,y)：世界坐标
 function groundIrradiance(ctx){
-  const {srcList,cosHalf,ext,axs}=ctx;
+  const {srcList,cosHalfFull,ext,axs}=ctx;
   const N=srcList.length;
   // 拍平成 typed array：内层要做上亿次迭代，对象属性查找和数组解引用是主要开销之一
   const SX=new Float64Array(N), SY=new Float64Array(N), SZ=new Float64Array(N), SI=new Float64Array(N);
@@ -5687,7 +5688,7 @@ function groundIrradiance(ctx){
   for(let k=0;k<N;k++){
     const s=srcList[k], a=axs[k];
     SX[k]=s.x; SY[k]=s.y; SZ[k]=(s.z===undefined?15:s.z); SI[k]=(s.intensity||1);
-    SC[k]=cosHalf[k]; A0[k]=a[0]; A1[k]=a[1]; A2[k]=a[2];
+    SC[k]=cosHalfFull[k]; A0[k]=a[0]; A1[k]=a[1]; A2[k]=a[2];
   }
   const useExp = ext>0;
   return (x,y)=>{
@@ -5695,9 +5696,16 @@ function groundIrradiance(ctx){
     for(let k=0;k<N;k++){
       const dx=SX[k]-x, dy=SY[k]-y, dz=SZ[k];
       const dotA=(-dx)*A0[k]+(-dy)*A1[k]+(-dz)*A2[k];
-      if(dotA<SC[k]) continue;
       const d2=dx*dx+dy*dy+dz*dz, d=Math.sqrt(d2)||1, cz=dz/d;
-      const w=SI[k]*cz/d2*(useExp?Math.exp(-ext*d):1);
+      const da=dotA/d;
+      if(da<SC[k]) continue;
+      let w=SI[k]*cz/d2*(useExp?Math.exp(-ext*d):1);
+      const soft=Math.max(0,Math.min(1,+srcList[k].soft||0));
+      if(soft>0){
+        let t=(1-da)/Math.max(1-SC[k],1e-9);
+        t=Math.max(0,Math.min(1,t));
+        w*=softProfile(t,soft);
+      }
       e+=w;
     }
     return e;
@@ -5714,9 +5722,17 @@ function groundIrradiance(ctx){
 // ================= 均匀网格 + 圆锥足迹 splatting =================
 // 旧实现在锥体判据上量纲错了（dotA 是米、cosHalf 是余弦），等于没有边界，
 // 于是每个光源对全场每个格子都要算一次 → O(格×光源)。
-// 这里严格用 R = h·tan(half) 截断：代价 = Σ足迹面积，与格子总数无关。
+// 竖直朝下的硬边快路径仍用 R = h·tan(half) 截断；倾斜/上仰下缘过地平线/柔边/有消光
+// 的光锥改走下方逐格完整三维锥体条件（轴·方向 ≥ cos(half)），不再假设圆足迹。
+function softProfile(t, soft){
+  if(!(soft>0)) return 1;
+  const inv=1/(1-0.5*soft);
+  if(t<=1-soft) return inv;
+  const u=Math.max(0,Math.min(1,(1-t)/soft));
+  return inv*u*u*(3-2*u);
+}
 function groundLeaves(ctx){
-  const {srcList,cosHalf,axs,phi,spd,X0,X1,Y0,Y1,cap}=ctx;
+  const {srcList,cosHalf,cosHalfFull,axs,phi,spd,X0,X1,Y0,Y1,cap,ext}=ctx;
   const GW=512, GH=512;                       // 辐照度网格：13.5 km / 512 ≈ 26 m
   const cw=(X1-X0)/GW, ch=(Y1-Y0)/GH, cellArea=cw*ch;
   const E=new Float64Array(GW*GH);
@@ -5729,37 +5745,76 @@ function groundLeaves(ctx){
   const accI=[], accK=[];
   const diag=Math.hypot(X1-X0, Y1-Y0);
   for(let k=0;k<srcList.length;k++){
-    if(axs[k][2]>=0) continue;                       // 轴的 z ≥ 0：照不到地面
-    const s=srcList[k];
+    const s=srcList[k], ax=axs[k];
     const h=(s.z===undefined?15:s.z);
     if(!(h>0)) continue;
-    const half=Math.acos(Math.max(-1,Math.min(1,cosHalf[k])));   // 弧度
-    const unbounded = half>=89.5*DEG;
-    const R = unbounded ? diag : h*Math.tan(half);
-    const i0=Math.max(0,Math.floor((s.x-R-X0)/cw)), i1=Math.min(GW-1,Math.floor((s.x+R-X0)/cw));
-    const j0=Math.max(0,Math.floor((s.y-R-Y0)/ch)), j1=Math.min(GH-1,Math.floor((s.y+R-Y0)/ch));
-    if(i1<i0||j1<j0) continue;
-    accI.length=0; accK.length=0;
-    let acc=0;
-    for(let j=j0;j<=j1;j++){
-      const dy=Y0+(j+0.5)*ch-s.y;
-      for(let i=i0;i<=i1;i++){
-        const dx=X0+(i+0.5)*cw-s.x;
-        const rho2=dx*dx+dy*dy;
-        if(!unbounded && rho2>R*R) continue;
-        const kk=h/Math.pow(rho2+h*h,1.5);
-        accI.push(j*GW+i); accK.push(kk); acc+=kk;
+    const ax0=ax[0], ax1=ax[1], ax2=ax[2];
+    const ah=Math.hypot(ax0,ax1);
+    const half=Math.acos(Math.max(-1,Math.min(1,cosHalf[k])));   // 竖直快路径用的截断半角
+    const cosFull=cosHalfFull[k];
+    // 轴在地平线上方时，向下方向能达到的最大轴余弦是轴的水平分量。
+    // 轴几乎竖直时把水平残差视为 0，避免 half=90° 的上射灯被 1e-16 的 sin(tilt) 误判成能照地。
+    const noDown = ax2>=0 && (ah<1e-6 ? 0 : ah) < cosFull;
+    if(noDown) continue;
+    const soft=Math.max(0,Math.min(1,+s.soft||0));
+    const vertical=ah<1e-6;
+    // 竖直朝下的硬边锥在无消光时继续用原来的圆足迹快路径（保持城市/小镇的既有结果）；
+    // 有消光时也走完整三维公式，否则旧的 phi 归一化会把 e^{-ext·d} 一并约掉。
+    if(vertical && ax2<0 && soft<=0 && !(ext>0) && half<89.5*DEG){
+      const unbounded = half>=89.5*DEG;
+      const R = unbounded ? diag : h*Math.tan(half);
+      const i0=Math.max(0,Math.floor((s.x-R-X0)/cw)), i1=Math.min(GW-1,Math.floor((s.x+R-X0)/cw));
+      const j0=Math.max(0,Math.floor((s.y-R-Y0)/ch)), j1=Math.min(GH-1,Math.floor((s.y+R-Y0)/ch));
+      if(i1<i0||j1<j0) continue;
+      accI.length=0; accK.length=0;
+      let acc=0;
+      for(let j=j0;j<=j1;j++){
+        const dy=Y0+(j+0.5)*ch-s.y;
+        for(let i=i0;i<=i1;i++){
+          const dx=X0+(i+0.5)*cw-s.x;
+          const rho2=dx*dx+dy*dy;
+          if(!unbounded && rho2>R*R) continue;
+          const kk=h/Math.pow(rho2+h*h,1.5);
+          accI.push(j*GW+i); accK.push(kk); acc+=kk;
+        }
       }
+      if(!(acc>0)) continue;
+      const sc=phi[k]/(acc*cellArea);                  // 通量守恒：Σ E·dA = I·Ω
+      const spo=spd[k];
+      for(let t=0;t<accI.length;t++){
+        const idx=accI[t], w=accK[t]*sc;
+        E[idx]+=w;
+        const ci=idx%GW, cj=(idx-ci)/GW;
+        const bo=(((cj/BW)|0)*NW+((ci/BW)|0))*9;
+        for(let b=0;b<9;b++) EB[bo+b]+=w*spo[b];
+      }
+      continue;
     }
-    if(!(acc>0)) continue;
-    const sc=phi[k]/(acc*cellArea);                  // 通量守恒：Σ E·dA = I·Ω
-    const spo=spd[k];
-    for(let t=0;t<accI.length;t++){
-      const idx=accI[t], w=accK[t]*sc;
-      E[idx]+=w;
-      const ci=idx%GW, cj=(idx-ci)/GW;
-      const bo=(((cj/BW)|0)*NW+((ci/BW)|0))*9;
-      for(let b=0;b<9;b++) EB[bo+b]+=w*spo[b];
+
+    // 一般情形：任意倾斜、上仰但下缘过地平线、或带柔边的光锥。
+    // 逐格直接用完整的三维锥体条件（轴·方向 ≥ cos(half)），不再假设地面足迹是正下方的圆。
+    const I=(s.intensity||1), spo=spd[k];
+    const den=Math.max(1-cosFull,1e-9), useExp=ext>0;
+    for(let j=0;j<GH;j++){
+      const gy=Y0+(j+0.5)*ch;
+      for(let i=0;i<GW;i++){
+        const gx=X0+(i+0.5)*cw;
+        const qx=gx-s.x, qy=gy-s.y, qz=-h;
+        const r2=qx*qx+qy*qy+h*h, invR=1/Math.sqrt(r2);
+        const da=(qx*ax0+qy*ax1+qz*ax2)*invR;
+        if(da<cosFull) continue;
+        let w=I*h*invR/r2;
+        if(useExp) w*=Math.exp(-ext*r2*invR);
+        if(soft>0){
+          let t=(1-da)/den;
+          t=Math.max(0,Math.min(1,t));
+          w*=softProfile(t,soft);
+        }
+        const idx=j*GW+i;
+        E[idx]+=w;
+        const bo=(((j/BW)|0)*NW+((i/BW)|0))*9;
+        for(let b=0;b<9;b++) EB[bo+b]+=w*spo[b];
+      }
     }
   }
   // 3×3 可分离盒式平滑：抹掉圆盘边缘的格子量化
