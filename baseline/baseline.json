@@ -32,17 +32,17 @@
     "mode": "cpu",
     "setup": "(()=>{ const c=state.crystals[1]; c.type=0; c.height=0.23; c.upper=0.3; c.lower=0.3;\n      c.wedge=28; c.faceD=null; c.zenMode=3; c.zenMean=0; c.zenStd=1.489; c.rollMode=0; c.weight=0.5;\n      buildCrystal(); return true; })()",
     "metrics": {
-      "mean": 12.067,
-      "litPct": 23.187,
+      "mean": 11.471,
+      "litPct": 21.693,
       "prof": [
-        34.03,
-        33.141,
-        29.611,
-        25.429,
-        23.303,
-        13.432,
-        7.426,
-        2.137
+        33.422,
+        32.138,
+        28.409,
+        24.014,
+        22.058,
+        12.758,
+        7.022,
+        1.979
       ]
     },
     "tolerance": {
@@ -58,17 +58,17 @@
     "mode": "cpu",
     "setup": "(()=>{ const c=state.crystals[1]; c.type=1; c.height=0.23; c.upper=0.01; c.lower=0.01;\n      c.wedge=28; c.faceD=null; c.zenMode=3; c.zenMean=0; c.zenStd=1.489; c.rollMode=0; c.weight=0.5;\n      buildCrystal(); return true; })()",
     "metrics": {
-      "mean": 12.036,
-      "litPct": 23.221,
+      "mean": 11.525,
+      "litPct": 21.957,
       "prof": [
-        34.307,
-        33.361,
-        29.763,
-        25.406,
-        23.225,
-        13.222,
-        7.35,
-        2.134
+        33.928,
+        32.613,
+        28.774,
+        24.169,
+        22.141,
+        12.642,
+        6.993,
+        1.993
       ]
     },
     "tolerance": {
@@ -84,17 +84,17 @@
     "mode": "cpu",
     "setup": "(()=>{ const c=state.crystals[1]; c.type=1; c.height=0.23; c.upper=0.5; c.lower=0.5;\n      c.wedge=28; c.faceD=null; c.zenMode=3; c.zenMean=0; c.zenStd=1.489; c.rollMode=0; c.weight=0.5;\n      buildCrystal(); return true; })()",
     "metrics": {
-      "mean": 12.073,
-      "litPct": 23.19,
+      "mean": 11.701,
+      "litPct": 22.061,
       "prof": [
-        31.222,
-        29.861,
-        27.503,
-        27.96,
-        25.034,
-        12.878,
-        7.05,
-        2.178
+        31.073,
+        29.257,
+        26.627,
+        27.142,
+        24.295,
+        12.473,
+        6.777,
+        2.066
       ]
     },
     "tolerance": {
@@ -110,17 +110,17 @@
     "mode": "cpu",
     "setup": "",
     "metrics": {
-      "mean": 0.568,
-      "litPct": 0.771,
+      "mean": 0.609,
+      "litPct": 0.844,
       "prof": [
-        0.542,
-        0.439,
-        0.849,
-        0.837,
-        0.631,
-        0.879,
-        0.727,
-        0.292
+        0.585,
+        0.639,
+        0.934,
+        0.965,
+        0.526,
+        0.885,
+        0.831,
+        0.32
       ]
     },
     "tolerance": {
