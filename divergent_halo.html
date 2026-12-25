@@ -816,6 +816,7 @@ let planes = null, areas = null, faceCount = 8, A = 0.433, h2 = 1.2, zTop = 0.6,
 let hits = 6, K = 4, wmin = 1e-4;
 let zenMode = 0, zenMean = 0, zenStd = 0;
 let rollMode = 0, rollMean = 0, rollStd = 0;
+let TOROID_ALL = false;          // 实验：非随机取向也强制走 toroid 放置（不重加权取向密度）
 let bandR = null, bandG = null, bandB = null, bandN = null, nB = 9;
 let camAlt = 0, camAz = 0, fov = 2.0, lens = 0, cosMax = 0.5, oneMinusCosMax = 0.5, tanMax = 1.7;
 let boxMin = null, boxMax = null, srcList = null, srcIndex = 0;
@@ -871,6 +872,7 @@ function setup(c){
   cosMax = Math.cos(fov*0.5); oneMinusCosMax = 1 - cosMax; tanMax = Math.max(Math.tan(fov*0.5), 1e-6);
   boxMin = c.boxMin; boxMax = c.boxMax; layerExt = c.ext || 0; jeps = (c.jeps===undefined?1e-4:c.jeps);
   F32 = !!c.f32; PXCONV = (c.pxconv|0)||0; SLOTMIN = (c.slotMin|0)||0;
+  TOROID_ALL = !!c.toroidAll;
   PHIH = c.phihist ? {n:new Float64Array(36), pass:new Float64Array(36)} : null;
   SD = c.sampledump ? {n:0, phi:[], x:[], y:[], w:[], b:[], J:[], wf:[]} : null;
   ELEVH = c.elevhist ? new Float64Array(256) : null;
@@ -1040,7 +1042,9 @@ function placeOne(sx,sy,sz,tx,ty,tz, ev, Dx,Dy,Dz, wfac, scale, out, base){
 
 function placePoint(sx,sy,sz,tx,ty,tz,out,ray){
   const P = curSrc;
-  if(zenMode===0) return placeToroid(sx,sy,sz,tx,ty,tz,out);
+  // 随机取向始终使用 toroid。非随机取向默认仍走 kPlaceOne；前端开关打开时强制走
+  // toroid，便于对比两种放置方式（当前 toroid 权重仍是随机取向的 δ/(sinδ·D)）。
+  if(zenMode===0 || TOROID_ALL) return placeToroid(sx,sy,sz,tx,ty,tz,out);
   const ev = preparePlace(sx,sy,sz,tx,ty,tz);
   if(!ev || ev.K <= 0) return 0;
   const K = ev.K, scale = 1/K;
@@ -1105,8 +1109,10 @@ function addPixel(skyx, skyy, skyz, w, cr, cg, cb){
   acc[o] += w*cr; acc[o+1] += w*cg; acc[o+2] += w*cb;
 }
 
-// 宽取向（随机取向）用绕灯—眼轴积分的 toroid 闭合；kPlaceOne 的绕世界 z 闭合只适用于
+// 随机取向用绕灯—眼轴积分的 toroid 闭合；kPlaceOne 的绕世界 z 闭合只适用于
 // 天顶/滚转分布很窄的取向族。这里复用已经采样的 s0 和晶体出口 t，只改放置。
+// 前端 TOROID_ALL 打开后，非随机取向也会强制走这里作实验对照；该分支当前并未按
+// 实际取向密度重加权，不能替代带 haar_density 权重的完整 toroid 采样器。
 function placeToroid(sx,sy,sz,tx,ty,tz,out){
   const P=curSrc;
   const Dlen=Math.hypot(P.lamp_d,P.lamp_h);
@@ -3255,6 +3261,9 @@ function renderRenderEditor(){
     v=>{ const n=Math.pow(10,v); return n>=1e6?(n/1e6).toFixed(1)+'M':(n>=1e3?(n/1e3).toFixed(0)+'k':Math.round(n)); });
   slider(box,'中值滤波窗口（像素半径）','mwin',0,4,1,r,()=>{},
     v=>{ const n=Math.round(+v||0); return n===0?'关闭（不滤波）':n+' px'; });
+  checkRow(box, '非随机取向也强制使用 toroid 放置（实验）', r.toroidAll===true,
+    v=>{ r.toroidAll=v; },
+    '随机取向始终使用 toroid。勾选后，高斯/拉普拉斯/固定天顶等非随机取向也走 toroid 放置；当前分支沿用随机取向权重，尚未按实际取向密度重加权，适合做采样几何对照。');
   slider(box,'曝光偏移','evOffset',-6,6,0.1,r,()=>{},
     v=>{ const x=+v||0; return (x>=0?'+':'')+x.toFixed(1)+' 档'; });
   checkRow(box,'锁定曝光（不再自动配平）', r.evLock===true, v=>{ r.evLock=v; });
@@ -3796,6 +3805,7 @@ function workerConfig(){
     boxMax:bmax,
     ext:state.layer.ext||0,
     jeps:1e-4, f32: state.render.f32?1:0, pxconv: state.render.pxconv|0, phihist: state.phihist?1:0, elevhist: state.elevHist?1:0,
+    toroidAll: state.render.toroidAll===true,
     sampledump: state.sampledump?1:0,
     sources: _pruned.list,
     seed:state.render.seed, budget:state.render.rays, frameRays:state.render.frameRays,
@@ -5498,7 +5508,8 @@ function gpuBatch(){
   gl.uniform1ui(sl.uSeed, j.seedBase>>>0);
   gl.uniform1ui(sl.uRayBase, j.traced>>>0);
   gl.uniform1i(sl.uK, K);
-  gl.uniform1i(sl.uToroid, (j.ci>=0 && j.cfg.crystals[j.ci] && j.cfg.crystals[j.ci].zenMode===0) ? 1 : 0);
+    gl.uniform1i(sl.uToroid, (j.ci>=0 && j.cfg.crystals[j.ci] &&
+      (j.cfg.crystals[j.ci].zenMode===0 || j.cfg.toroidAll===true)) ? 1 : 0);
   gl.uniform1i(sl.uSlotMin, j.cfg.slotMin|0);
   // 主累加通道必须 uHist=0：直方图通道是另一趟独立的 draw（见下方 j.hist 分支）。
   // 以前这里写的是 j.hist?1:0，会把主通道也重定向到直方图箱位、并在写 vColor 前 return，
