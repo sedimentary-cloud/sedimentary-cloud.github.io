@@ -32,6 +32,7 @@
             color:#c4d8e8; font-size:13px; }
   .status b { color:#fff1c5; font-family:ui-monospace,Consolas,monospace; font-weight:600; }
   .charts { display:grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .charts .wide { grid-column: 1 / -1; }
   @media (max-width: 860px) { .charts { grid-template-columns: 1fr; } }
   .chart-card canvas { display:block; width:100%; height:370px; margin-top:8px; }
   .legend { display:flex; flex-wrap:wrap; gap:8px 18px; margin-top:4px; font-size:12px; color:#b8ccde; }
@@ -69,6 +70,8 @@
       <span>零竖直偏转：t<sub>z</sub> = s<sub>z</sub>（Δ = 0）</span>
       <span>窗口内接受率 <b id="rateOut"></b></span>
       <span>Δ &gt; 0 一侧接受率 <b id="ratePosOut"></b></span>
+      <span>J(Δ=0) = <b id="j0Out"></b></span>
+      <span>2/max(|J|, j<sub>eps</sub>D) = <b id="w0Out"></b></span>
     </div>
   </section>
 
@@ -91,6 +94,16 @@
       <div class="legend">
         <span><i class="sw" style="background:var(--good)"></i>接受率</span>
         <span><i class="sw" style="background:var(--bad)"></i>Δ=0（零竖直偏转）</span>
+      </div>
+    </div>
+    <div class="card chart-card wide">
+      <h2>3　放置 Jacobian J 随 Δ 的变化</h2>
+      <p>这里画的是 kPlaceOne 的水平 2×2 Jacobian det（单位 m；两个根符号相反）。<strong>注意：J 在 Δ=0 处不一定很小。</strong>当 s 沿灯—眼轴时，Δ=0 处的 |J| 强烈依赖出射方位 φ：φ=30° 约 70 m，但 φ=120° 约 18.75 m，φ=170° 只剩 0.57 m，φ=180°（前向散射）趋近 0。后者的权重被 <code>jeps·D</code> 截断，才会放大。</p>
+      <canvas id="c3"></canvas>
+      <div class="legend">
+        <span><i class="sw dot" style="background:var(--good)"></i>有效根（a&gt;a_min, b&gt;a_min）</span>
+        <span><i class="sw dot" style="background:var(--bad)"></i>被拒绝的根</span>
+        <span><i class="sw" style="background:rgba(140,166,189,.6)"></i>J=0</span>
       </div>
     </div>
   </section>
@@ -224,6 +237,16 @@
     state.ratePos = accPos / Math.max(1, totPos);
     $('rateOut').textContent = (100*state.rate).toFixed(1) + '%';
     $('ratePosOut').textContent = (100*state.ratePos).toFixed(1) + '%';
+    const rr0 = roots(s, getT(s[2], state.phi));
+    const j0 = rr0.map(r => r.J).filter(Number.isFinite);
+    const jepsD = 1e-4 * D;
+    const w0 = j0.map(v => 2 / Math.max(Math.abs(v), jepsD));
+    state.j0 = j0; state.w0 = w0;
+    $('j0Out').textContent = j0.length ? j0.map(v => fmt(v, 3)).join(' / ') + ' m' : '—';
+    $('w0Out').textContent = w0.length
+      ? (Math.min(...w0) === Math.max(...w0) ? Math.min(...w0).toExponential(3)
+          : Math.min(...w0).toExponential(2) + '–' + Math.max(...w0).toExponential(2)) + ' m⁻¹'
+      : '—';
     draw();
   }
 
@@ -272,7 +295,7 @@
       for (let i=0;i<=5;i++) {
         const yv = yMin + (yMax-yMin)*i/5, y=Y(yv);
         ctx.strokeStyle = 'rgba(130,160,190,.13)'; ctx.beginPath(); ctx.moveTo(L,y); ctx.lineTo(L+pw,y); ctx.stroke();
-        ctx.fillStyle = '#8ca6bd'; ctx.fillText(yv.toFixed(1), L-8, y);
+        ctx.fillStyle = '#8ca6bd'; ctx.fillText(Math.abs(yMax) < 0.1 ? yv.toExponential(1) : yv.toFixed(1), L-8, y);
       }
     }
     ctx.fillStyle='#b8ccde'; ctx.textAlign='center'; ctx.textBaseline='bottom';
@@ -282,7 +305,7 @@
     return {L,R,T,B,pw,ph,X,Y};
   }
   function draw() {
-    drawChart1(); drawChart2();
+    drawChart1(); drawChart2(); drawChart3();
   }
   function drawChart1() {
     const canvas=$('c1'); const {ctx,W,H}=setupCanvas(canvas);
@@ -343,6 +366,46 @@
     // 50% 线
     const y=f.Y(0.5); ctx.strokeStyle='rgba(140,166,189,.3)'; ctx.setLineDash([2,4]); ctx.beginPath(); ctx.moveTo(f.L,y); ctx.lineTo(f.L+f.pw,y); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle='#8ca6bd'; ctx.textAlign='right'; ctx.fillText('50%', f.L-8, y);
+  }
+  function drawChart3() {
+    const canvas=$('c3'); const {ctx,W,H}=setupCanvas(canvas);
+    let maxAbs=0;
+    for(const d of state.data1) for(const r of d.rr) maxAbs=Math.max(maxAbs, Math.abs(r.J));
+    const yMax=Math.max(0.05, maxAbs*1.15);
+    const f=plotFrame(ctx,W,H,-0.03,0.03,-yMax,yMax,'Δ = t_z − s_z','kPlaceOne 的 det J (m)');
+    // 允许带与拒绝带
+    for(let i=0;i<state.data1.length-1;i++){
+      const d=state.data1[i], x0=f.X(d.dl), x1=f.X(state.data1[i+1].dl);
+      ctx.fillStyle=d.good?'rgba(95,224,160,.045)':'rgba(255,107,120,.075)';
+      ctx.fillRect(x0,f.T,Math.max(1,x1-x0+1),f.ph);
+    }
+    // J=0 与 Δ=0
+    const yz=f.Y(0);
+    ctx.strokeStyle='rgba(180,200,220,.55)'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(f.L,yz); ctx.lineTo(f.L+f.pw,yz); ctx.stroke();
+    const x0=f.X(0);
+    ctx.strokeStyle='rgba(255,107,120,.85)'; ctx.setLineDash([7,5]); ctx.beginPath(); ctx.moveTo(x0,f.T); ctx.lineTo(x0,f.T+f.ph); ctx.stroke(); ctx.setLineDash([]);
+    // jeps*D 截断阈值
+    const jcut=1e-4*D;
+    if(jcut<yMax){
+      ctx.strokeStyle='rgba(255,180,84,.65)'; ctx.setLineDash([3,4]);
+      for(const yv of [jcut,-jcut]){ const y=f.Y(yv); ctx.beginPath(); ctx.moveTo(f.L,y); ctx.lineTo(f.L+f.pw,y); ctx.stroke(); }
+      ctx.setLineDash([]);
+      ctx.fillStyle='#ffb454'; ctx.font='11px ui-monospace,Consolas,monospace'; ctx.textAlign='left'; ctx.textBaseline='bottom';
+      ctx.fillText('±jeps·D = ±' + jcut.toFixed(3) + ' m', f.L+7, f.Y(jcut)-4);
+    }
+    // 所有根
+    for(const d of state.data1){
+      for(const r of d.rr){
+        if(!Number.isFinite(r.J)) continue;
+        const good=r.a>state.amin && r.b>state.amin;
+        ctx.globalAlpha=good?0.95:0.42;
+        ctx.fillStyle=good?'#5fe0a0':'#ff6b78';
+        ctx.beginPath(); ctx.arc(f.X(d.dl), f.Y(Math.max(-yMax,Math.min(yMax,r.J))), good?2.2:1.6, 0, Math.PI*2); ctx.fill();
+      }
+    }
+    ctx.globalAlpha=1;
+    ctx.fillStyle='#8ca6bd'; ctx.font='11px ui-monospace,Consolas,monospace'; ctx.textAlign='left'; ctx.textBaseline='top';
+    ctx.fillText('J=0', f.L+7, yz+4);
   }
   for (const id of ['dist','phi','tilt','amin']) $(id).addEventListener('input', compute);
   window.addEventListener('resize', () => { clearTimeout(window.__rz); window.__rz=setTimeout(compute,80); });
