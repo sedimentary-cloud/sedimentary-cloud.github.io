@@ -30,6 +30,17 @@
   .hm-card { padding-bottom:10px; }
   .hm-card .sub { color:var(--dim); font-size:12px; min-height:20px; }
   canvas.hm { display:block; width:100%; height:345px; margin-top:2px; }
+  .canvas-wrap { position:relative; }
+  .cell-hover { position:absolute; display:none; box-sizing:border-box; pointer-events:none;
+    border:1.5px solid rgba(255,255,255,.95); background:rgba(255,255,255,.10); border-radius:2px; }
+  #tip { position:fixed; display:none; z-index:100; pointer-events:none; white-space:nowrap;
+    padding:10px 12px; border:1px solid #3b5c78; border-radius:8px; background:rgba(8,16,24,.97);
+    box-shadow:0 6px 24px rgba(0,0,0,.35); color:#dce9f5;
+    font:12px/1.75 ui-monospace,Consolas,"Microsoft YaHei",monospace; }
+  #tip .tip-title { color:var(--accent); font-weight:600; margin-bottom:2px; }
+  #tip .k { color:#8ca6bd; }
+  #tip .v { color:#fff1c5; }
+  #tip .empty { color:var(--bad); }
   .scale { display:flex; align-items:center; gap:8px; font:11px ui-monospace,Consolas,monospace; color:var(--dim); padding:0 4px 2px; }
   .scale .bar { flex:1; height:7px; border-radius:4px; border:1px solid rgba(180,200,220,.2);
     background:linear-gradient(90deg,#440154,#3b528b,#21918c,#5ec962,#fde725); }
@@ -64,25 +75,25 @@
     <div class="card hm-card">
       <h2>1　接受率</h2>
       <div class="sub">能通过 a,b&gt;a<sub>min</sub> 的入射方向 s 的比例</div>
-      <canvas id="hm0" class="hm"></canvas>
+      <div class="canvas-wrap"><canvas id="hm0" class="hm"></canvas><div class="cell-hover" id="hv0"></div></div>
       <div class="scale"><span class="lbl">0</span><span class="bar"></span><span class="lbl">1</span></div>
     </div>
     <div class="card hm-card">
       <h2>2　有效根 |J| 的中位数</h2>
       <div class="sub">只统计接受根；对数色标，范围 0.002m – 100m</div>
-      <canvas id="hm1" class="hm"></canvas>
+      <div class="canvas-wrap"><canvas id="hm1" class="hm"></canvas><div class="cell-hover" id="hv1"></div></div>
       <div class="scale"><span class="lbl">0.002m</span><span class="bar"></span><span class="lbl">100m</span></div>
     </div>
     <div class="card hm-card">
       <h2>3　有效根 |J| 的 10% 分位</h2>
       <div class="sub">看小 J 尾巴：p10 越小，少数样本的权重越大</div>
-      <canvas id="hm2" class="hm"></canvas>
+      <div class="canvas-wrap"><canvas id="hm2" class="hm"></canvas><div class="cell-hover" id="hv2"></div></div>
       <div class="scale"><span class="lbl">0.002m</span><span class="bar"></span><span class="lbl">100m</span></div>
     </div>
     <div class="card hm-card">
       <h2>4　低 J 权重截断比例</h2>
       <div class="sub">接受根中 |J| &lt; jeps·D（0.01m）的比例；权重 = 2/max(|J|, 0.01m)</div>
-      <canvas id="hm3" class="hm"></canvas>
+      <div class="canvas-wrap"><canvas id="hm3" class="hm"></canvas><div class="cell-hover" id="hv3"></div></div>
       <div class="scale"><span class="lbl">0</span><span class="bar"></span><span class="lbl">1</span></div>
     </div>
   </section>
@@ -94,6 +105,7 @@
   </section>
   <footer>独立诊断页，不参与主渲染。光线定义：眼在原点；光源在 (D cos e, 0, D sin e)；c 为眼→灯；相机右 r=(0,1,0)，相机上 u=(-sin e,0,cos e)；天空方向 k=normalize(c+tan(h)r+tan(v)u)，出射传播方向 t=-k；入射 s 在灯→眼轴附近半角 coneHalf 内。</footer>
 </main>
+<div id="tip"></div>
 <script>
 (() => {
   const DEG=Math.PI/180, D=100, DMAX=40, NG=61, NS=96, JEP=1e-4, Jcut=JEP*D;
@@ -174,6 +186,7 @@
   }
   const vals = [0,1,2,3].map(()=>new Float32Array(NG*NG));
   const has = new Uint8Array(NG*NG);
+  const layouts = [];
   let globalAcc=0, globalCells=0, globalLow=0, globalRoots=0;
   function computeGrid(){
     setupGeometry();
@@ -231,6 +244,7 @@
     const L=56,R=18,T=14,B=42;
     const pw=Math.min(W-L-R,H-T-B), ph=pw;
     const x0=L+(W-L-R-pw)/2, y0=T+(H-T-B-ph)/2;
+    layouts[panel]={x0,y0,pw,ph};
     for(let j=0;j<NG;j++){
       for(let i=0;i<NG;i++){
         const value=vals[panel][j*NG+i];
@@ -275,8 +289,67 @@
     $('elevOut').textContent=(elev/DEG).toFixed(0)+'°';
     $('halfOut').textContent=(half/DEG).toFixed(1)+'°';
     $('aminOut').textContent=amin.toFixed(3)+' m';
+    hideTip();
     computeGrid();
     drawAll();
+  }
+  function fmtJ(v){
+    if(!Number.isFinite(v)) return '—';
+    if(v<0.01) return v.toExponential(2)+' m';
+    if(v<1) return v.toFixed(3)+' m';
+    return v.toFixed(2)+' m';
+  }
+  let tipCellKey='';
+  function hideTip(){
+    $('tip').style.display='none';
+    for(let p=0;p<4;p++) $('hv'+p).style.display='none';
+    tipCellKey='';
+  }
+  function showTip(panel,event){
+    const rect=$('hm'+panel).getBoundingClientRect();
+    const L=layouts[panel];
+    if(!L) return;
+    const x=event.clientX-rect.left, y=event.clientY-rect.top;
+    if(x<L.x0 || x>L.x0+L.pw || y<L.y0 || y>L.y0+L.ph){ hideTip(); return; }
+    const i=Math.max(0,Math.min(NG-1,Math.round((x-L.x0)/L.pw*(NG-1))));
+    const j=Math.max(0,Math.min(NG-1,Math.round((y-L.y0)/L.ph*(NG-1))));
+    // 画布 y 向下，v 向上
+    const h=-DMAX+i*2*DMAX/(NG-1);
+    const v=DMAX-j*2*DMAX/(NG-1);
+    const k=j*NG+i;
+    // 四个面板同一格都用白色小框标出来
+    for(let p=0;p<4;p++){
+      const l=layouts[p], el=$('hv'+p);
+      if(!l){ el.style.display='none'; continue; }
+      const cellW=l.pw/(NG-1), cellH=l.ph/(NG-1);
+      el.style.display='block';
+      el.style.left=(l.x0+(i-0.5)*cellW)+'px';
+      el.style.top=(l.y0+(j-0.5)*cellH)+'px';
+      el.style.width=(cellW+1)+'px';
+      el.style.height=(cellH+1)+'px';
+    }
+    const acc=vals[0][k], jm=vals[1][k], jp=vals[2][k], lo=vals[3][k];
+    const noData=!Number.isFinite(jm);
+    const tip=$('tip');
+    tip.innerHTML =
+      '<div class="tip-title">h = '+ (h>=0?'+':'') + h.toFixed(1) + '°，v = ' + (v>=0?'+':'') + v.toFixed(1) + '°</div>' +
+      '<div><span class="k">接受率　　</span><span class="v">'+ (acc*100).toFixed(1) + '%</span></div>' +
+      (noData
+        ? '<div class="empty">没有通过 a,b&gt;a_min 的根</div>'
+        : '<div><span class="k">|J| 中位数 </span><span class="v">'+fmtJ(jm)+'</span></div>' +
+          '<div><span class="k">|J| p10　 </span><span class="v">'+fmtJ(jp)+'</span></div>' +
+          '<div><span class="k">低 J 比例　</span><span class="v">'+(lo*100).toFixed(1)+'%</span></div>');
+    tip.style.display='block';
+    let tx=event.clientX+16, ty=event.clientY+16;
+    const tw=tip.offsetWidth, th=tip.offsetHeight;
+    if(tx+tw>window.innerWidth-8) tx=event.clientX-tw-16;
+    if(ty+th>window.innerHeight-8) ty=event.clientY-th-16;
+    tip.style.left=Math.max(8,tx)+'px'; tip.style.top=Math.max(8,ty)+'px';
+  }
+  for(let p=0;p<4;p++){
+    const canvas=$('hm'+p);
+    canvas.addEventListener('pointermove',e=>showTip(p,e));
+    canvas.addEventListener('pointerleave',hideTip);
   }
   const timer={};
   for(const id of ['elev','half','amin']){
