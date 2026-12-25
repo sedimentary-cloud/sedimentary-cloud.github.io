@@ -325,16 +325,17 @@ function fresnel2(@f ci, @f ct, @f rr){
 
 // ── 锥内强度剖面（柔边）──
 // t = 0 在锥轴、t = 1 在锥边；soft ∈ [0,1] 表示"边缘多宽的一段做平滑衰减"。
-// 边缘 soft 段内用 smoothstep 从 1 平滑降到 0，其余平台恒为 1。
-// 按锥内均值 (1 - soft/2) 归一：总光通量不变，只是把能量从边缘挪向中心。
+// 边缘 soft 段使用 smoothstep(u)^pwr；pwr>1 时外缘更暗、能量更向中心收。
+// amp 是预先按 ∫_0^1 smoothstep(u)^pwr du 计算好的平台高度，保证总光通量不变。
 // soft = 0 时直接返回 1.0（逐位恒等，既有场景完全不受影响）。
-function kCapProfile(@f t, @f soft){
+function kCapProfile(@f t, @f soft, @f pwr, @f amp){
   if(!(soft > 0.0)) return 1.0;
-  @fv inv = 1.0/(1.0 - 0.5*soft);
-  if(t <= 1.0 - soft) return inv;
+  if(t <= 1.0 - soft) return amp;
   @fv u = (1.0 - t)/soft;
   u = min(max(u, 0.0), 1.0);
-  return inv*u*u*(3.0 - 2.0*u);
+  @fv s = u*u*(3.0 - 2.0*u);
+  if(abs(pwr - 1.0) < 1e-6) return amp*s;
+  return amp*pow(s, pwr);
 }
 
 // ── 取向：滚转（锁定高斯 或 均匀）──
@@ -419,7 +420,8 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
                    @f S, @f A, @f h2, @f zTop, @f zBot, @f aTop, @f aBot,
                    @i faceCount, @i hits, @i K, @f wmin,
                    @i zenMode, @f zenMean, @f zenStd,
-                   @i rollMode, @f rollMean, @f rollStd, @f capScale, @f capT, @f capSoft){
+                   @i rollMode, @f rollMean, @f rollStd, @f capScale, @f capT, @f capSoft,
+                   @f capSoftPow, @f capSoftAmp){
   // 取向采样：顺序必须是 roll → zen → az（与两侧旧实现一致）
   @fv roll = kSampleRoll(rollMode, rollMean, rollStd);
   @fv zen = zenMean;
@@ -525,7 +527,7 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
   }
   // capScale：球冠 vs 全天球的面积补偿（几何量）；capProf：锥内强度剖面（光度量）。
   // 两者显式分开，调几何时不会误改强度。
-  @fv capProf = kCapProfile(capT, capSoft);
+  @fv capProf = kCapProfile(capT, capSoft, capSoftPow, capSoftAmp);
   @fv w = ssum/(S*0.5)*capScale*capProf;
   // 入口折射 + 外反射
   @fv cos0 = fr(dcx*nfx + dcy*nfy + dcz*nfz);
@@ -940,7 +942,7 @@ function areaOf(i){ return areas[i]; }
 function projSet(i,v){ kProj[i]=v; }
 function projGet(i){ return kProj[i]; }
 function emit(slot,x,y,z,w){ exD[slot*3]=x; exD[slot*3+1]=y; exD[slot*3+2]=z; exW[slot]=w; }
-let curCapScale = 1, curCapT = 0, curCapSoft = 0;
+let curCapScale = 1, curCapT = 0, curCapSoft = 0, curCapPow = 1, curCapAmp = 1;
 // 面类型表兜底：老配置里没有 kinds 时按面数推（与 buildCrystalData 同一规则）
 let curKinds = new Uint8Array(20);
 function deriveKinds(fc){
@@ -983,7 +985,8 @@ function diagSample(phi, bv, J, wfac){
 function traceCrystal(dirx, diry, dirz, nrefr, outN){
   const n = kTraceCrystal(dirx, diry, dirz, nrefr,
     S, A, h2, zTop, zBot, aTop, aBot, faceCount, hits, K, wmin,
-    zenMode, zenMean, zenStd, rollMode, rollMean, rollStd, curCapScale, curCapT, curCapSoft);
+    zenMode, zenMean, zenStd, rollMode, rollMean, rollStd, curCapScale, curCapT, curCapSoft,
+    curCapPow, curCapAmp);
   if(F32){
     for(let k=0;k<n;k++){
       exD[k*3]=Math.fround(exD[k*3]); exD[k*3+1]=Math.fround(exD[k*3+1]); exD[k*3+2]=Math.fround(exD[k*3+2]);
@@ -1160,8 +1163,10 @@ function renderChunk(count){
     }
     curCapScale = capScale;
     // 柔边：按这条光线的方向在锥内的位置给强度权重；soft=0 时 curCapT 恒为 0，剖面恒等
-    // 地面样本是独立二次光源（地面表已按硬边锥算好），不能乘当前直射灯的柔边剖面
+    // 地面样本是独立二次光源（地面表已经按同一个柔边剖面算好），不能再乘当前直射灯的剖面
     curCapSoft = (S === gndSrc) ? 0 : (S0.soft || 0);
+    curCapPow = (S === gndSrc) ? 1 : (S0.soft_pow || 1);
+    curCapAmp = (S === gndSrc) ? 1 : (S0.soft_amp || 1);
     curCapT = 0;
     // 剖面按光源自己的锥（cone_cos）算，而不是被冰晶层裁剪后的 capCos
     const coneCos = (S0.cone_cos===undefined ? -1 : S0.cone_cos);
@@ -2831,6 +2836,9 @@ function renderSourceEditor(){
   slider(cCone,'半角', 'half', 0.1, 180, 0.1, s, buildScene, v=>fmt(v, v<10?1:0)+'°');
   if(s.soft===undefined) s.soft=0;
   slider(cCone,'柔边', 'soft', 0, 1, 0.01, s, buildScene, v=>fmt(v*100,0)+'%');
+  if(!(s.softPow>0)) s.softPow=1;
+  const pw=slider(cCone,'柔边幂', 'softPow', 0.25, 8, 0.05, s, buildScene, v=>fmt(v,2));
+  pw.input.title='对柔边 smoothstep 取幂；>1 外缘更暗、能量更向中心收';
   slider(cCone,'倾角', 'tilt', 0, 180, 1, s, buildScene, v=>fmt(v,0)+'°');
   slider(cCone,'方位', 'az', -180, 180, 1, s, buildScene, v=>fmt(v,0)+'°');
   const cSpec=card(box,'光色');
@@ -3153,6 +3161,7 @@ function sceneGenHash(){
     h=_ih(h, (x.intensity||1)*64);
     h=_ih(h, (x.half===undefined?180:x.half)*64);
     h=_ih(h, (x.tilt||0)*64); h=_ih(h, (x.az||0)*64);
+    h=_ih(h, (x.soft||0)*64); h=_ih(h, softPowOf(x)*64);
     h=_ih(h, x.on!==false?1:0);
     const sp=spdOf(x);
     for(let b=0;b<9;b++) h=_ih(h, (sp[b]||0)*256);
@@ -3318,7 +3327,7 @@ function defaultState(){
 // 用文档级捕获把「一次交互」包成一个事务：pointerdown..pointerup、focusin..focusout。
 // 快照只存光源的标量字段（Float64Array，约 0.8 MB/万个光源）+ 数组引用 + 其它几个对象，
 // 因此一次快照 ~0.2 ms，不必改任何现有滑块回调。
-const SRC_F=['x','y','z','half','tilt','az','intensity','soft'];   // 8 个标量（含强度柔边）
+const SRC_F=['x','y','z','half','tilt','az','intensity','soft','softPow'];   // 9 个标量（含柔边宽度/幂）
 const SRC_STRIDE=SRC_F.length+1+9;                          // 标量 + on + spec[9]
 const UNDO_MAX=24;
 const _undoStack=[], _redoStack=[];
@@ -3328,7 +3337,10 @@ function snapScene(){
   const arr=new Float64Array(n*SRC_STRIDE);
   for(let i=0;i<n;i++){
     const s2=S[i], o=i*SRC_STRIDE;
-    for(let f=0;f<SRC_F.length;f++) arr[o+f]=+s2[SRC_F[f]]||0;
+    for(let f=0;f<SRC_F.length;f++){
+      const nm=SRC_F[f];
+      arr[o+f]=nm==='softPow' ? softPowOf(s2) : (+s2[nm]||0);
+    }
     arr[o+SRC_F.length]=s2.on!==false?1:0;
     const sp=spdOf(s2);
     for(let b=0;b<9;b++) arr[o+SRC_F.length+1+b]=sp[b]||0;
@@ -3347,7 +3359,10 @@ function restoreScene(sn){
   const S=state.sources, n=S.length;
   for(let i=0;i<n;i++){
     const s2=S[i], o=i*SRC_STRIDE;
-    for(let f=0;f<SRC_F.length;f++) s2[SRC_F[f]]=sn.arr[o+f];
+    for(let f=0;f<SRC_F.length;f++){
+      const nm=SRC_F[f];
+      s2[nm]=nm==='softPow' ? softPowOf({softPow:sn.arr[o+f]}) : sn.arr[o+f];
+    }
     s2.on=sn.arr[o+SRC_F.length]!==0;
     const sp=new Array(9);
     for(let b=0;b<9;b++) sp[b]=sn.arr[o+SRC_F.length+1+b];
@@ -3438,7 +3453,8 @@ function packGenScene(sc){
     return [ni, +(+s.x).toFixed(3), +(+s.y).toFixed(3), +(+s.z).toFixed(3),
             +(+s.half).toFixed(2), +(+s.tilt).toFixed(2), +(+s.az).toFixed(2), +(+s.intensity).toFixed(4),
             (s.spec||[]).map(v=>+v.toFixed(4)), s.on===false?0:1, +(+s.radius||0.1).toFixed(3),
-            Math.max(1, s.points|0), +(+s.ext||0).toFixed(4)];
+            Math.max(1, s.points|0), +(+s.ext||0).toFixed(4),
+            +Math.max(0,Math.min(1,+s.soft||0)).toFixed(4), +softPowOf(s).toFixed(4)];
   });
   return { names, sources, crystals: sc.crystals, layer: sc.layer, ground: sc.ground, cam: sc.cam,
            render: sc.render, bounces: sc.bounces, bouncesMin: sc.bouncesMin, sel: sc.sel, selCrystal: sc.selCrystal };
@@ -3447,6 +3463,7 @@ function unpackGenScene(p){
   const sources = (p.sources||[]).map((a, i) => ({
     id: i+1, name: p.names[a[0]] || '光源', x: a[1], y: a[2], z: a[3], half: a[4], tilt: a[5], az: a[6],
     intensity: a[7], spec: a[8], on: a[9] !== 0, radius: a[10], points: a[11], ext: a[12],
+    soft: a[13]===undefined ? 0 : +a[13], softPow: a[14]===undefined ? 1 : +a[14],
   }));
   return { sources, crystals: p.crystals, layer: p.layer, ground: p.ground, cam: p.cam, render: p.render,
            bounces: p.bounces, bouncesMin: p.bouncesMin, sel: p.sel, selCrystal: p.selCrystal };
@@ -3886,6 +3903,8 @@ function configSources(ex,ey,ez){
     // 纯竖直轴不旋转（R(-az) 不变），避免 1e-16 量级的 sin(tilt) 残差改变旧结果。
     const axL=(Math.abs(axW[0])<1e-12 && Math.abs(axW[1])<1e-12) ? axW
       : [cA*axW[0]+sA*axW[1], -sA*axW[0]+cA*axW[1], axW[2]];
+    const soft=Math.max(0, Math.min(1, +s.soft||0));
+    const spow=softPowOf(s);
     return {
       name:s.name,
       lamp_d:Math.hypot(s.x-ex,s.y-ey), lamp_h:(s.z===undefined?15:s.z)-ez,
@@ -3894,7 +3913,7 @@ function configSources(ex,ey,ez){
       cone_ax:axL,
       ext:0, n:1.31,
       lamp_r:s.radius||0, lamp_k:Math.max(1,Math.min(16,s.points|0||4)),
-      soft:Math.max(0, Math.min(1, +s.soft||0)),
+      soft, soft_pow:spow, soft_amp:softAmpFor(soft,spow),
       wcum:specCum(spdOf(s)),
       intensity:s.intensity||1,
       tint:[1,1,1],                    // 颜色已并入光谱；这里恒为 1，保持内核签名不变
@@ -4511,7 +4530,7 @@ out vec4 v6; out vec4 v7; out vec4 v8; out vec4 v9; out vec4 v10;
 uint hash32(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
 uint pcgNext(inout uint s){ s=s*747796405u+2891336453u; uint w=((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
 // 光源参数纹素：行布局与 JS 侧 encodeSrcTex 严格一一对应，k 为一维纹素序号
-vec4 srcT(int r){ int k = uSrcIdx*7 + r; return texelFetch(uSrcTex, ivec2(k % 4096, k / 4096), 0); }
+vec4 srcT(int r){ int k = uSrcIdx*8 + r; return texelFetch(uSrcTex, ivec2(k % 4096, k / 4096), 0); }
 float rnd(inout uint s){ return float(pcgNext(s)>>8)*(1.0/16777216.0); }
 vec3 sampleTrap(vec3 A0,vec3 A1,vec3 B0,vec3 B1,float r1,float r2){
   float w0=length(A1-A0), w1=length(B1-B0), dw=w1-w0, ss;
@@ -4556,10 +4575,11 @@ void main(){
   uint ray=uint(gl_VertexID)+uRayBase;
   uint st=hash32(uSeed+ray*0x9e3779b9u);
   // 本单元的光源参数全部来自纹理：批处理时每个单元只有 uSrcIdx 会变
-  vec4 t1=srcT(1), t2=srcT(2), t3=srcT(3), t4=srcT(4), t5=srcT(5), t6=srcT(6);
+  vec4 t1=srcT(1), t2=srcT(2), t3=srcT(3), t4=srcT(4), t5=srcT(5), t6=srcT(6), t7=srcT(7);
   vec3 capAx=t2.yzw;
   float capCos=t2.x, capScale=t3.x;
   float capSoft=t6.z;                     // 行 6 的 z：锥内强度柔边（0 = 硬边）
+  float capSoftPow=t7.x, capSoftAmp=t7.y; // 行 7：柔边幂与已归一化的平台高度
   float coneCos=t1.x;                     // 行 1 的 x：光源自己的锥（未被冰晶层裁剪）
   vec3 coneAx=t1.yzw;                     // 行 1 的 yzw：光源自己的锥轴（不是采样球冠的轴）
   float cdf[9]=float[9](t4.y,t4.z,t4.w,t5.x,t5.y,t5.z,t5.w,t6.x,t6.y);
@@ -4586,7 +4606,8 @@ void main(){
   kSt = hash32(uSeed + ray*0x9e3779b9u);
   int nOut = int(kTraceCrystal(s0.x, s0.y, s0.z, nrefr,
     uS, uA, uH2, uZTop, uZBot, uATop, uABot, uFaceCount, uHits, uK, uWMin,
-    uZenMode, uZenMean, uZenStd, uRollMode, uRollMean, uRollStd, capScale, capT, capSoft));
+    uZenMode, uZenMean, uZenStd, uRollMode, uRollMean, uRollStd, capScale, capT, capSoft,
+    capSoftPow, capSoftAmp));
   if(nOut < 1) v0 = vec4(0.0);
   if(nOut < 2) v1 = vec4(0.0);
   if(nOut < 3) v2 = vec4(0.0);
@@ -4631,7 +4652,7 @@ out float vJabs, vClamp, vWf, vRow, vRoot, vCol, vSlot, vEl;   // 诊断用
 out float vAnz, vDzN, vWfac;                                  // 诊断：面光源采样区间
 uint hash32(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
 // 光源参数纹素：与 JS 侧 encodeSrcTex 严格一一对应
-vec4 srcT(int r){ int k = uSrcIdx*7 + r; return texelFetch(uSrcTex, ivec2(k % 4096, k / 4096), 0); }
+vec4 srcT(int r){ int k = uSrcIdx*8 + r; return texelFetch(uSrcTex, ivec2(k % 4096, k / 4096), 0); }
 vec3 sampleS0(uint seed, uint ray, vec3 ax, float cc){
   uint h1 = hash32(seed ^ (ray*0x9e3779b9u));
   uint h2 = hash32(h1 ^ 0x85ebca6bu);
@@ -5087,16 +5108,17 @@ function initGroundTex(gl){
 }
 
 // ---- 光源参数纹理（批处理用）------------------------------------------------
-// 每个光源占 7 个 RGBA 纹素，按 texel 序号 i*7+r 一维排布，宽度 SRC_TEX_W 换行。
+// 每个光源占 8 个 RGBA 纹素，按 texel 序号 i*8+r 一维排布，宽度 SRC_TEX_W 换行。
 // 行 0 (lamp_d,  lamp_h,    az,        cone_on)
 // 行 1 (cone_cos, cone_ax.x, cone_ax.y, cone_ax.z)
 // 行 2 (cap_cos,  cap_ax.x,  cap_ax.y,  cap_ax.z)
 // 行 3 (cap_scale, intensity, lamp_r,   lamp_k)
 // 行 4 (srcScale, cdf0, cdf1, cdf2)
 // 行 5 (cdf3, cdf4, cdf5, cdf6)
-// 行 6 (cdf7, cdf8, 0, 0)
-// 着色器侧用同一个常量换行：k = uSrcIdx*7 + r; texelFetch(uSrcTex, ivec2(k % 4096, k / 4096), 0)
-const SRC_TEX_W = 4096, SRC_TEX_ROWS = 7;
+// 行 6 (cdf7, cdf8, soft, 0)
+// 行 7 (soft_pow, soft_amp, 0, 0)
+// 着色器侧用同一个常量换行：k = uSrcIdx*8 + r; texelFetch(uSrcTex, ivec2(k % 4096, k / 4096), 0)
+const SRC_TEX_W = 4096, SRC_TEX_ROWS = 8;
 let srcTex = null, srcTexFbo = null, srcTexLast = null;
 function initSrcTex(gl){
   if(srcTex) return;
@@ -5124,6 +5146,7 @@ function encodeSrcTex(sources, scales){
     P(4, sc, c[0], c[1], c[2]);
     P(5, c[3], c[4], c[5], c[6]);
     P(6, c[7], c[8], Math.max(0, Math.min(1, +s.soft||0)), 0);   // z：锥内强度柔边（0 = 硬边）
+    P(7, s.soft_pow||1, s.soft_amp||1, 0, 0);                     // 柔边幂 / 总通量归一化后的平台高度
   }
   return {data:d, rows, n};
 }
@@ -5165,7 +5188,8 @@ function srcTexVerify(){
                  [s.capScale, s.intensity||1, s.lamp_r||0, s.lamp_k||1],
                  [sc, c[0], c[1], c[2]],
                  [c[3], c[4], c[5], c[6]],
-                 [c[7], c[8], 0, 0]];
+                 [c[7], c[8], Math.max(0, Math.min(1, +s.soft||0)), 0],
+                 [s.soft_pow||1, s.soft_amp||1, 0, 0]];
     for(let r=0;r<SRC_TEX_ROWS;r++) for(let k=0;k<4;k++){
       const o = (i*SRC_TEX_ROWS + r)*4 + k;
       if(!eq(px[o], exp[r][k])) bad.push({i, r, k, got:px[o], want:exp[r][k]});
@@ -5685,10 +5709,12 @@ function groundIrradiance(ctx){
   // 拍平成 typed array：内层要做上亿次迭代，对象属性查找和数组解引用是主要开销之一
   const SX=new Float64Array(N), SY=new Float64Array(N), SZ=new Float64Array(N), SI=new Float64Array(N);
   const SC=new Float64Array(N), A0=new Float64Array(N), A1=new Float64Array(N), A2=new Float64Array(N);
+  const SP=new Float64Array(N), SA=new Float64Array(N);
   for(let k=0;k<N;k++){
     const s=srcList[k], a=axs[k];
     SX[k]=s.x; SY[k]=s.y; SZ[k]=(s.z===undefined?15:s.z); SI[k]=(s.intensity||1);
     SC[k]=cosHalfFull[k]; A0[k]=a[0]; A1[k]=a[1]; A2[k]=a[2];
+    SP[k]=softPowOf(s); SA[k]=softAmpFor(Math.max(0,Math.min(1,+s.soft||0)),SP[k]);
   }
   const useExp = ext>0;
   return (x,y)=>{
@@ -5704,7 +5730,7 @@ function groundIrradiance(ctx){
       if(soft>0){
         let t=(1-da)/Math.max(1-SC[k],1e-9);
         t=Math.max(0,Math.min(1,t));
-        w*=softProfile(t,soft);
+        w*=softProfile(t,soft,SP[k],SA[k]);
       }
       e+=w;
     }
@@ -5724,12 +5750,37 @@ function groundIrradiance(ctx){
 // 于是每个光源对全场每个格子都要算一次 → O(格×光源)。
 // 竖直朝下的硬边快路径仍用 R = h·tan(half) 截断；倾斜/上仰下缘过地平线/柔边/有消光
 // 的光锥改走下方逐格完整三维锥体条件（轴·方向 ≥ cos(half)），不再假设圆足迹。
-function softProfile(t, soft){
+function softPowOf(s){
+  const p=+(s&&s.softPow);
+  return Number.isFinite(p) && p>0 ? Math.max(0.25,Math.min(8,p)) : 1;
+}
+// ∫_0^1 smoothstep(u)^p du；p=1 时精确为 1/2。用 Simpson 计算并缓存，供总通量归一化。
+const _softIntCache=new Map();
+function softIntegral(p){
+  p=Math.max(0.25,Math.min(8,+p||1));
+  if(Math.abs(p-1)<1e-9) return 0.5;
+  if(_softIntCache.has(p)) return _softIntCache.get(p);
+  const N=256; let s=0;
+  for(let i=0;i<=N;i++){
+    const u=i/N, S=u*u*(3-2*u);
+    const w=(i===0||i===N)?1:(i&1?4:2);
+    s+=w*Math.pow(S,p);
+  }
+  const v=s/(3*N); _softIntCache.set(p,v); return v;
+}
+function softAmpFor(soft,p){
   if(!(soft>0)) return 1;
-  const inv=1/(1-0.5*soft);
-  if(t<=1-soft) return inv;
+  p=Math.max(0.25,Math.min(8,+p||1));
+  if(Math.abs(p-1)<1e-6) return 1/(1-0.5*soft);
+  return 1/((1-soft)+soft*softIntegral(p));
+}
+function softProfile(t, soft, p, amp){
+  if(!(soft>0)) return 1;
+  if(t<=1-soft) return amp;
   const u=Math.max(0,Math.min(1,(1-t)/soft));
-  return inv*u*u*(3-2*u);
+  const S=u*u*(3-2*u);
+  if(Math.abs(p-1)<1e-6) return amp*S;
+  return amp*Math.pow(S,p);
 }
 function groundLeaves(ctx){
   const {srcList,cosHalf,cosHalfFull,axs,phi,spd,X0,X1,Y0,Y1,cap,ext}=ctx;
@@ -5795,6 +5846,7 @@ function groundLeaves(ctx){
     // 逐格直接用完整的三维锥体条件（轴·方向 ≥ cos(half)），不再假设地面足迹是正下方的圆。
     const I=(s.intensity||1), spo=spd[k];
     const den=Math.max(1-cosFull,1e-9), useExp=ext>0;
+    const spow=softPowOf(s), samp=softAmpFor(soft,spow);
     for(let j=0;j<GH;j++){
       const gy=Y0+(j+0.5)*ch;
       for(let i=0;i<GW;i++){
@@ -5808,7 +5860,7 @@ function groundLeaves(ctx){
         if(soft>0){
           let t=(1-da)/den;
           t=Math.max(0,Math.min(1,t));
-          w*=softProfile(t,soft);
+          w*=softProfile(t,soft,spow,samp);
         }
         const idx=j*GW+i;
         E[idx]+=w;
