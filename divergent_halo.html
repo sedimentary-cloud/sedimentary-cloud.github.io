@@ -2930,7 +2930,10 @@ function renderSourceEditor(){
     sub.append(rst);
   }
   const cSize=card(box,'尺寸与采样');
-  slider(cSize,'灯半径', 'radius', 0, 2, 0.01, s, ()=>{}, v=>fmt(v,2)+'m');
+  // 对外以“灯直径”编辑（0–200m），底层仍保存半径 s.radius = 直径/2，
+  // 这样已有场景/预设和内核的 lamp_r 语义不变。
+  const sizeProxy={ get d(){ return Math.max(0, +s.radius||0)*2; }, set d(v){ s.radius=Math.max(0, +v||0)/2; } };
+  slider(cSize,'灯直径', 'd', 0, 200, 0.01, sizeProxy, ()=>{}, v=>fmt(v,2)+'m');
   const pts={v:s.points||4};
   slider(cSize,'采样点数', 'v', 1, 16, 1, pts, ()=>{ s.points=Math.round(pts.v); }, v=>fmt(v,0));
 }
