@@ -616,6 +616,18 @@ func kBoxExitT(@f px, @f py, @f pz, @f dx, @f dy, @f dz,
   if(abs(dz) > 1e-9){ @fv tz = ((dz > 0.0 ? mxz : mnz) - pz)/dz; if(tz > 0.0 && tz < t) t = tz; }
   return t;
 }
+// kPlaceOne 的闭合会绕 z 旋转入射方向 s；锥内柔边剖面必须在旋转后的真实入射
+// 方向上求值。kernShared 的 kCapProfile 同名函数不进入 splat shader，这里保留
+// 一份纯标量实现（公式与 kCapProfile 完全一致）。
+func kPlaceCapProfile(@f t, @f soft, @f pwr, @f amp){
+  if(!(soft > 0.0)) return 1.0;
+  if(t <= 1.0 - soft) return amp;
+  @fv u = (1.0 - t)/soft;
+  u = min(max(u, 0.0), 1.0);
+  @fv ss = u*u*(3.0 - 2.0*u);
+  if(abs(pwr - 1.0) < 1e-6) return amp*ss;
+  return amp*pow(ss, pwr);
+}
 
 // ── 放置求解器：第 root 个根。返回 1 表示产生一个发光方向（写入 pOutX/Y/Z/F）──
 // 依赖 shim：fr() diagPhi() diagBoxPass() diagSample() pOutX/Y/Z/F
@@ -624,7 +636,7 @@ func kPlaceOne(@f sx, @f sy, @f sz, @f tx, @f ty, @f tz,
                @f Dx, @f Dy, @f Dz, @f wfac, @f scale, @i root, @f azS,
                @i coneOn, @f coneCos, @f cax, @f cay, @f caz,
                @f mnx, @f mny, @f mnz, @f mxx, @f mxy, @f mxz,
-               @f ext, @f jeps){
+               @f ext, @f jeps, @f soft, @f softPwr, @f softAmp){
   @fv Dh2 = Dx*Dx + Dy*Dy;
   if(!(Dh2 > 0.0)) return 0.0;
   @bv elimA = abs(sz) >= abs(tz);
@@ -693,6 +705,18 @@ func kPlaceOne(@f sx, @f sy, @f sz, @f tx, @f ty, @f tz,
   @fv fv = wfac;
   if(!(wfac > 0.0)) fv = 2.0/max(abs(J), jeps*Dlen);
   fv = fv*scale;
+  // 软边剖面修正：上面的 s/t 已绕 z 旋转到放置方向，光源剖面必须按旋转后的入射
+  // 方向重算；exW 里带的是原始采样 s 的剖面，所以这里乘 新/旧 比值。
+  if(soft > 0.0){
+    @fv ux = cph*sx - sph*sy, uy = sph*sx + cph*sy;
+    @fv invCone = 1.0/max(1.0 - coneCos, 1e-6);
+    @fv tFin = min(max((1.0 - (ux*cax + uy*cay + sz*caz))*invCone, 0.0), 1.0);
+    @fv tOrig = min(max((1.0 - (sx*cax + sy*cay + sz*caz))*invCone, 0.0), 1.0);
+    @fv pFin = kPlaceCapProfile(tFin, soft, softPwr, softAmp);
+    @fv pOrig = kPlaceCapProfile(tOrig, soft, softPwr, softAmp);
+    if(!(pOrig > 0.0)) return 0.0;
+    fv = fv*(pFin/pOrig);
+  }
   if(ext > 0.0){
     @fv lx = -(cA*sx - sA*sy), ly = -(sA*sx + cA*sy), lz = -sz;
     @fv tL = min(a, kBoxExitT(wx, wy, pzs, lx, ly, lz, mnx, mny, mnz, mxx, mxy, mxz));
@@ -1028,7 +1052,7 @@ function placeOne(sx,sy,sz,tx,ty,tz, ev, Dx,Dy,Dz, wfac, scale, out, base){
       Dx, Dy, Dz, wfac, scale, k, P.az,
       coneOn, P.cone_cos, P.cone_ax[0], P.cone_ax[1], P.cone_ax[2],
       boxMin[0], boxMin[1], boxMin[2], boxMax[0], boxMax[1], boxMax[2],
-      layerExt, jeps);
+      layerExt, jeps, curCapSoft, curCapPow, curCapAmp);
     if(!(ok > 0.0)) continue;
     curWfac = (wfac > 0) ? 1 : 0; curRoot = k;
     const o = (base + nout)*4;
@@ -4699,7 +4723,7 @@ void main(){
     return;
   }
   // 本单元的光源参数全部来自纹理
-  vec4 b0=srcT(0), b1=srcT(1), b2=srcT(2), b3=srcT(3), b4=srcT(4), b5=srcT(5), b6=srcT(6);
+  vec4 b0=srcT(0), b1=srcT(1), b2=srcT(2), b3=srcT(3), b4=srcT(4), b5=srcT(5), b6=srcT(6), b7=srcT(7);
   float cdf[9]=float[9](b4.y,b4.z,b4.w,b5.x,b5.y,b5.z,b5.w,b6.x,b6.y);
   // 地面接管判定必须在采样之前：地面样本保持全天球采样（不优化地面反射）
   uint hgG=hash32(uSeed ^ (uint(ray)*0x51ed270bu) ^ 0x27d4eb2du);
@@ -4766,12 +4790,14 @@ void main(){
     }
     Dx = kLampDx; Dy = kLampDy; Dz = kLampDz; wfac = kLampWfac;
   }
+  float capSoftP=b6.z, capSoftPowP=b7.x, capSoftAmpP=b7.y;
+  if(isGnd) capSoftP=0.0;
   float srcScale = (b4.x > 0.0 ? b4.x : 1.0);
   int okRoot = int(kPlaceOne(s.x, s.y, s.z, t.x, t.y, t.z, nx, ny,
     Dx, Dy, Dz, wfac, scale*srcScale, uRoot, azS,
     coneOn, coneCos, coneAx.x, coneAx.y, coneAx.z,
     uBoxMin.x, uBoxMin.y, uBoxMin.z, uBoxMax.x, uBoxMax.y, uBoxMax.z,
-    uExt, uJeps));
+    uExt, uJeps, capSoftP, capSoftPowP, capSoftAmpP));
   if(okRoot == 0){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
   vec3 outd=vec3(pOutX, pOutY, pOutZ);
   float f=pOutF;
