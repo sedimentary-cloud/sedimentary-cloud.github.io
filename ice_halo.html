@@ -382,7 +382,7 @@ body.pgomMode .pgShare{display:block}
         <summary>物理光学 <span class="hint" id="hintPgom">PGOM-lite · 取向 / 波长可平均</span></summary>
         <div class="secBody">
           <div class="pgScope"><b>当前是物理光学（PGOM）模式。</b>上面的「光源」和「冰晶」是共享输入；几何光学的追踪、相机与逐帧渲染设置已隐藏，不再和这里的 PGOM 参数并排出现。PGOM 自己的采样、投影和后端设置都在本节。</div>
-          <div class="pgLead"><b>PGOM-lite：</b>非吸收凸六角柱的物理光学远场。可固定一个取向，或沿用水晶列表的取向分布，并对连续可见谱做强度平均；只在单颗晶粒内传播，不做吸收、凹晶和粒间多次散射。</div>
+<div class="pgLead"><b>PGOM-lite：</b>非吸收凸六角冰晶（六角柱或锥面）的物理光学远场。可固定一个取向，或沿用水晶列表的取向分布，并对连续可见谱做强度平均；只在单颗晶粒内传播，不做吸收、凹晶和粒间多次散射。</div>
           <div class="row"><label for="pgGpu">WebGPU 加速（仅取向平均）</label><span class="val"><input type="checkbox" id="pgGpu" disabled></span></div>
           <div class="note" id="pgGpuNote">正在检测 WebGPU…</div>
           <button id="pgomOpen" type="button" class="btnBlock">进入 PGOM 并计算</button>
@@ -426,15 +426,29 @@ body.pgomMode .pgShare{display:block}
               <div class="note">连续可见谱 400–700 nm：按共享光源的色温和 Planck × CIE 可见亮度加权，每个波长独立用冰的 Sellmeier 折射率传播，再在强度层面非相干平均。列表模式只算非偏振强度；PGOM-lite 只读取列表的取向分布、权重和高径比 L/D。有 WebGPU 时，CPU Worker 做束迹并打包 beam，GPU 计算每个 trace 的远场并归约取向/波长/RGB；没有 WebGPU 或取消勾选时回退到 CPU Worker。取向样本上限 65536；未手改时，自动预算会随 D 线性提高。</div>
               </div>
               <div id="pgFixedBlock">
+                <div class="row"><label for="pgType">单晶形状</label>
+                  <select id="pgType">
+                    <option value="0">六角棱柱</option>
+                    <option value="1">锥面（pyramid）</option>
+                  </select>
+                </div>
                 <div class="row"><label for="pgAspect">高径比 L / D</label><span class="val" id="pgVAspect">1.00</span></div>
                 <input type="range" id="pgAspect" min="0.2" max="3" step="0.05" value="1" aria-label="冰晶高径比">
+                <div id="pgPyramidBlock" hidden>
+                  <div class="row"><label for="pgUpper">上锥高比例</label><span class="val" id="pgVUpper">0.30</span></div>
+                  <input type="range" id="pgUpper" min="0" max="1" step="0.01" value="0.3" aria-label="上锥高比例">
+                  <div class="row"><label for="pgLower">下锥高比例</label><span class="val" id="pgVLower">0.30</span></div>
+                  <input type="range" id="pgLower" min="0" max="1" step="0.01" value="0.3" aria-label="下锥高比例">
+                  <div class="row"><label for="pgWedge">锥面楔角</label><span class="val" id="pgVWedge">28.0°</span></div>
+                  <input type="range" id="pgWedge" min="0.1" max="89.9" step="0.1" value="28" aria-label="锥面楔角">
+                </div>
                 <div class="row"><label for="pgTheta">c 轴天顶角 θ<sub>c</sub></label><span class="val" id="pgVTheta">80°</span></div>
                 <input type="range" id="pgTheta" min="0" max="180" step="1" value="80" aria-label="c 轴相对世界竖直方向的天顶角">
                 <div class="row"><label for="pgPhi">c 轴方位角 φ<sub>c</sub></label><span class="val" id="pgVPhi">62°</span></div>
                 <input type="range" id="pgPhi" min="0" max="360" step="1" value="62" aria-label="c 轴方位角">
                 <div class="row"><label for="pgRoll">绕 c 轴滚转 ψ</label><span class="val" id="pgVRoll">12°</span></div>
                 <input type="range" id="pgRoll" min="0" max="60" step="1" value="12" aria-label="绕 c 轴滚转">
-                <div class="note">此固定取向是 PGOM 自己的单晶假设，不修改上方冰晶列表。θ<sub>c</sub>、φ<sub>c</sub> 与滚转按世界竖直定义；入射方向由共享「光源」的太阳高度决定。θ<sub>c</sub>=0° 是 c 轴竖直（片状），θ<sub>c</sub>=90° 是 c 轴水平。六角柱每 60° 等效；折射率由同一条冰 Sellmeier 公式给出。</div>
+                <div class="note">此固定取向是 PGOM 自己的单晶假设，不修改上方冰晶列表；可独立选择六角棱柱或锥面。θ<sub>c</sub>、φ<sub>c</sub> 与滚转按世界竖直定义；入射方向由共享「光源」的太阳高度决定。θ<sub>c</sub>=0° 是 c 轴竖直（片状），θ<sub>c</sub>=90° 是 c 轴水平。六角对称每 60° 等效；折射率由同一条冰 Sellmeier 公式给出。</div>
               </div>
             </div>
           </details>
@@ -528,7 +542,7 @@ body.pgomMode .pgShare{display:block}
           <details class="sub" id="pgomModel">
             <summary>模型边界与验证</summary>
             <div class="subBody">
-              <div class="note"><b>已实现：</b>凸六角柱（侧面+顶底面）上的多边形宽光束；每个入射面均作 Fresnel 反射/折射，内部每遇到晶面就继续分束并递归到设定的最大反射次数。每束保留两个正交入射偏振通道的复三维电场、相位与 s/p 复系数；全反射相位也保留。</div>
+<div class="note"><b>已实现：</b>凸六角柱与锥面（侧面、上下斜面与端面）上的多边形宽光束；每个入射面均作 Fresnel 反射/折射，内部每遇到晶面就继续分束并递归到设定的最大反射次数。每束保留两个正交入射偏振通道的复三维电场、相位与 s/p 复系数；全反射相位也保留。</div>
               <div class="note"><b>远场：</b>每一阶的晶面多边形解析积分后，按物理光学表面积分相干求和。计入入射场、外反射场、各阶内反射后出射场；恰好掠射的晶面按受照侧极限计入并会提示，稍微改变取向可避开这个方向奇异。不把各阶强度事后相加，不加圆孔 PSF。</div>
               <div class="note"><b>取向与波长平均：</b>取向分布沿用上方冰晶列表的随机 / 高斯 / 拉普拉斯 / 固定天顶角与滚转定义，以及各颗冰晶的权重乘数；波长为 400–700 nm 连续可见谱按当前光源色温的 Planck × CIE 可见亮度加权，每个波长独立追踪。两者都在强度层面做非相干平均。光谱投影复用主页面太阳高度及相机方位/高度，按 FOV 与所选鱼眼/直线投影生成相机图；FOV、投影与曝光仍是 PGOM 自己的显示设置。它不是原页面那套含粒间多次散射的多晶相机视图。若二维取向分布的滚转分布关于 0/30° 对称且 φ 窗口覆盖全天，程序只计算 y≥0 的半个方位带，并按 y→−y（φ→π−φ）镜像重建另一半（状态栏标「φ镜像对称」）；这是对有限取向样本的对称化估计，不改变目标系综的对称性。</div>
               <div class="note"><b>尚未实现：</b>吸收冰的复折射率、凹晶、粒间多次散射、任意金字塔/楔形晶形、T-matrix 数值对照。这是非吸收的受控 PGOM-lite，不是完整 PGOM，也不是实时高精度求解器；当 k₀L 或 x=πD/λ 较小时几何光学近场本身失真；取向样本有限时会有统计抽样误差。</div>
@@ -934,7 +948,8 @@ self.postMessage({ type: 'ready' });
 /*
  * PGOM-lite research kernel for ice_halo.html
  *
- * Homogeneous, real-index hexagonal prism.  The kernel keeps one coherent
+ * Homogeneous, real-index convex hexagonal crystal (prism or pyramidal).
+ * The kernel keeps one coherent
  * polygon beam per surface/interaction patch, carries two transverse input
  * channels as complex 3-D electric vectors, and evaluates the physical-optics
  * far field by analytic polygon integration of every surface field order
@@ -944,7 +959,7 @@ self.postMessage({ type: 'ready' });
  * An isotropic random c-axis/roll distribution is reduced to a theta-only map.
  *
  * This is deliberately a controlled subset of the published PGOM, not the
- * full method: real refractive index, convex prism, flat homogeneous beams,
+ * full method: real refractive index, convex polyhedron, flat homogeneous beams,
  * and the Kirchhoff/geometric-optics approximation of the boundary field.
  */
 (function(root){
@@ -1117,8 +1132,160 @@ function buildPrism(opts){
   // expose the geometric parameters needed by the host UI and tests.
   return {
     D,L,R,aspect,theta,phi,roll,A,axes,faces,
+    LTotal:L,type:0,isPyramid:false,
     _debug:{localTop:top,localBottom:bottom,localVertices:nvals},
   };
+}
+
+// Intersect a convex polyhedron described by outward half-spaces n·x <= d
+// with the same face convention as the host crystal builder.  This is only
+// used for the pyramidal (type=1) crystal; the regular prism keeps its direct
+// eight-face constructor above.  Triangles of planes are solved, vertices are
+// deduplicated, and every facet polygon is sorted around its centroid.
+function convexFacesFromPlanes(planes,n,D){
+  const P=i=>[planes[i*4],planes[i*4+1],planes[i*4+2],planes[i*4+3]];
+  const scale=Math.max(Math.abs(D),1e-9);
+  const epsInside=1e-4*scale, epsOn=1e-4*scale, epsDedup=1e-5*scale;
+  const verts=[];
+  const add=p=>{
+    if(!Number.isFinite(p[0])||!Number.isFinite(p[1])||!Number.isFinite(p[2])) return;
+    for(const q of verts) if(Math.abs(q[0]-p[0])<epsDedup && Math.abs(q[1]-p[1])<epsDedup && Math.abs(q[2]-p[2])<epsDedup) return;
+    verts.push(p);
+  };
+  for(let i=0;i<n;i++) for(let j=i+1;j<n;j++) for(let k=j+1;k<n;k++){
+    const A=P(i), B=P(j), C=P(k);
+    const det=A[0]*(B[1]*C[2]-B[2]*C[1])-A[1]*(B[0]*C[2]-B[2]*C[0])+A[2]*(B[0]*C[1]-B[1]*C[0]);
+    if(Math.abs(det)<1e-10) continue;
+    const x=(A[3]*(B[1]*C[2]-B[2]*C[1])-A[1]*(B[3]*C[2]-B[2]*C[3])+A[2]*(B[3]*C[1]-B[1]*C[3]))/det;
+    const y=(A[0]*(B[3]*C[2]-B[2]*C[3])-A[3]*(B[0]*C[2]-B[2]*C[0])+A[2]*(B[0]*C[3]-B[3]*C[0]))/det;
+    const z=(A[0]*(B[1]*C[3]-B[3]*C[1])-A[1]*(B[0]*C[3]-B[3]*C[0])+A[3]*(B[0]*C[1]-B[1]*C[0]))/det;
+    let inside=true;
+    for(let m=0;m<n;m++){
+      const Q=P(m);
+      if(Q[0]*x+Q[1]*y+Q[2]*z-Q[3]>epsInside){ inside=false; break; }
+    }
+    if(inside) add([x,y,z]);
+  }
+  const faces=[];
+  for(let i=0;i<n;i++){
+    const A=P(i), nrm=[A[0],A[1],A[2]], d=A[3];
+    const on=verts.filter(v=>Math.abs(nrm[0]*v[0]+nrm[1]*v[1]+nrm[2]*v[2]-d)<epsOn);
+    if(on.length<3) continue;
+    const c=[0,0,0];
+    for(const v of on){ c[0]+=v[0]; c[1]+=v[1]; c[2]+=v[2]; }
+    c[0]/=on.length; c[1]/=on.length; c[2]/=on.length;
+    let u=[0,0,1];
+    if(Math.abs(A[2])>0.9) u=[1,0,0];
+    let e1=vcross(nrm,u);
+    const e1l=hypot3(e1)||1; e1=[e1[0]/e1l,e1[1]/e1l,e1[2]/e1l];
+    const e2=vcross(nrm,e1);
+    on.sort((p,q)=>{
+      const ap=Math.atan2(vdot(vsub(p,c),e2),vdot(vsub(p,c),e1));
+      const aq=Math.atan2(vdot(vsub(q,c),e2),vdot(vsub(q,c),e1));
+      return ap-aq;
+    });
+    const area=polygonArea(on,nrm);
+    if(!(area>1e-12*scale*scale)) continue;
+    faces.push({normal:nrm,poly:on});
+  }
+  return faces;
+}
+
+const PYRAMID_MESH_CACHE=new Map();
+function pyramidLocalFaces(D,aspect,upper,lower,wedge){
+  const key=[D,aspect,upper,lower,wedge].map(v=>Number(v).toPrecision(12)).join('|');
+  const hit=PYRAMID_MESH_CACHE.get(key);
+  if(hit) return hit;
+  const A=Math.sqrt(3)/4*D, h=aspect*D;
+  const w=wedge*DEG, sw=Math.sin(w), cw=Math.cos(w), tw=Math.tan(w);
+  const zTop=h*0.5+(upper>0?upper*A/tw:0);
+  const zBot=-h*0.5-(lower>0?lower*A/tw:0);
+  const planes=[];
+  const push=(nx,ny,nz,d)=>planes.push([nx,ny,nz,d]);
+  for(let k=0;k<6;k++){
+    const t=k*60*DEG, ct=Math.cos(t), st=Math.sin(t);
+    push(ct,st,0,A);
+  }
+  for(let k=0;k<6;k++){
+    const t=k*60*DEG, ct=Math.cos(t), st=Math.sin(t);
+    push(ct*cw,st*cw,sw,A*cw+h*0.5*sw);
+  }
+  for(let k=0;k<6;k++){
+    const t=k*60*DEG, ct=Math.cos(t), st=Math.sin(t);
+    push(ct*cw,st*cw,-sw,A*cw+h*0.5*sw);
+  }
+  push(0,0,1,zTop);
+  push(0,0,-1,-zBot);
+  const flat=new Float64Array(planes.length*4);
+  planes.forEach((p,i)=>flat.set(p,i*4));
+  const simplified=convexFacesFromPlanes(flat,planes.length,D).map(f=>{
+    // The plane index is not retained by convexFacesFromPlanes; recover a
+    // stable label from the normal for diagnostics and face ordering.
+    const n=f.normal;
+    let label='面';
+    if(Math.abs(n[2])<1e-8) label='侧面';
+    else if(n[2]>1e-8 && Math.abs(n[2])<0.999999) label='上锥面';
+    else if(n[2]<-1e-8 && Math.abs(n[2])>1e-6 && Math.abs(n[2])<0.999999) label='下锥面';
+    else if(n[2]>0) label='顶面';
+    else if(n[2]<0) label='底面';
+    return {normal:f.normal,poly:f.poly,label};
+  });
+  if(PYRAMID_MESH_CACHE.size>256) PYRAMID_MESH_CACHE.clear();
+  PYRAMID_MESH_CACHE.set(key,simplified);
+  return simplified;
+}
+
+/**
+ * Build the host page's type=1 pyramidal crystal: a regular hexagonal prism
+ * with six upper and six lower bevel/pyramid faces and optional hex caps.
+ * The host geometry is defined for D=1; all lengths are scaled by D here.
+ */
+function buildHexPyramid(opts){
+  opts=opts||{};
+  const D=Math.max(1e-6,Number(opts.D)||20);
+  const aspect=Math.max(1e-6,Number(opts.aspect)||1.2);
+  const upper=Math.max(0,Math.min(1,Number.isFinite(Number(opts.upper))?Number(opts.upper):0.3));
+  const lower=Math.max(0,Math.min(1,Number.isFinite(Number(opts.lower))?Number(opts.lower):0.3));
+  const wedge=Math.max(0.1,Math.min(89.9,Number.isFinite(Number(opts.wedge))?Number(opts.wedge):28));
+  const theta=Number.isFinite(opts.theta)?opts.theta:90;
+  const phi=Number.isFinite(opts.phi)?opts.phi:90;
+  const roll=Number.isFinite(opts.roll)?opts.roll:0;
+  const axes=opts.axes||orientationAxes(theta,phi,roll);
+  const A=Math.sqrt(3)/4*D, h=aspect*D;
+  const w=wedge*DEG, tw=Math.tan(w);
+  const zTop=h*0.5+(upper>0?upper*A/tw:0);
+  const zBot=-h*0.5-(lower>0?lower*A/tw:0);
+  const local=pyramidLocalFaces(D,aspect,upper,lower,wedge);
+  const faces=[];
+  for(const f of local){
+    const id=faces.length;
+    faces.push(makeFacet(id,f.label,f.normal,f.poly,axes));
+  }
+  return {
+    D,L:h,LTotal:zTop-zBot,R:D*0.5,A,aspect,theta,phi,roll,axes,faces,
+    type:1,upper,lower,wedge,isPyramid:true,zTop,zBot,
+    _debug:{localVertexCount:local.reduce((s,f)=>s+f.poly.length,0)},
+  };
+}
+
+function buildCrystalGeometry(opts){
+  opts=opts||{};
+  const type=Number(opts.type)===1;
+  const up=Number(opts.upper)||0, lo=Number(opts.lower)||0;
+  return type&&(up>1e-9||lo>1e-9)?buildHexPyramid(opts):buildPrism(opts);
+}
+
+function crystalTotalLength(opts){
+  opts=opts||{};
+  const D=Math.max(1e-6,Number(opts.D)||20);
+  const aspect=Math.max(1e-6,Number(opts.aspect)||1.2);
+  const type=Number(opts.type)===1;
+  const upper=Math.max(0,Math.min(1,Number.isFinite(Number(opts.upper))?Number(opts.upper):0.3));
+  const lower=Math.max(0,Math.min(1,Number.isFinite(Number(opts.lower))?Number(opts.lower):0.3));
+  if(!(type&&(upper>1e-9||lower>1e-9))) return D*aspect;
+  const wedge=Math.max(0.1,Math.min(89.9,Number.isFinite(Number(opts.wedge))?Number(opts.wedge):28));
+  const A=Math.sqrt(3)/4*D, h=aspect*D, tw=Math.tan(wedge*DEG);
+  return h+(upper>0?upper*A/tw:0)+(lower>0?lower*A/tw:0);
 }
 
 function facetPoint(f,x,y){
@@ -1296,7 +1463,7 @@ function interact(n1,n2,dir,n12,point,E,k0){
 }
 
 /**
- * Trace all coherent surface orders of the prism.  Every sub-beam is a
+ * Trace all coherent surface orders of the convex crystal.  Every sub-beam is a
  * polygon on one facet; no Monte Carlo sampling or random branch choice.
  */
 function traceGeometry(geom,opts){
@@ -1588,8 +1755,8 @@ function scalarQuantity(F,s,opts,kin){
 function computeGrid(params,onProgress,rowSlice){
   params=params||{};
   const hasSun=Number.isFinite(params.sunAltDeg);
-  let geom=buildPrism(params);
-  if(hasSun) geom=buildPrism({...params,axes:rotateAxesForSun(geom.axes,params.sunAltDeg)});
+  let geom=buildCrystalGeometry(params);
+  if(hasSun) geom=buildCrystalGeometry({...params,axes:rotateAxesForSun(geom.axes,params.sunAltDeg)});
   const tr=traceGeometry(geom,params);
   const W=Math.max(8,Math.floor(params.width||360));
   const H=Math.max(4,Math.floor(params.height||180));
@@ -1627,7 +1794,8 @@ function computeGrid(params,onProgress,rowSlice){
   }
   return {data,width:W,height:outH,fullHeight:H,rowStart:r0,rowEnd:r1,
     kind:'fixed',stats:tr.stats,nIce:tr.nIce,k0:tr.k0,
-    D:geom.D,L:geom.L,aspect:geom.aspect,theta:geom.theta,phi:geom.phi,roll:geom.roll,
+    D:geom.D,L:geom.L,LTotal:geom.LTotal,aspect:geom.aspect,theta:geom.theta,phi:geom.phi,roll:geom.roll,
+    shapeType:Number(geom.type)||0,upper:geom.upper||0,lower:geom.lower||0,wedge:geom.wedge||0,
     aux,
     thetaMin:th0/DEG,thetaMax:th1/DEG,phiMin:ph0/DEG,phiMax:ph1/DEG,
     sunAltDeg:hasSun?Number(params.sunAltDeg):null,
@@ -1694,7 +1862,7 @@ function buildZenSampler(mode,meanDeg,stdDeg){
 
 function sampleRollRad(mode,meanDeg,stdDeg,u1,u2){
   mode=Math.max(0,Math.min(2,mode|0));
-  const period=Math.PI/3; // a regular hexagonal prism is invariant under 60deg roll
+  const period=Math.PI/3; // a regular hexagonal crystal is invariant under 60deg roll
   const wrap=r=>{ r%=period; if(r<0) r+=period; return r; };
   if(mode===0) return period*u1;
   const mu=(meanDeg||0)*DEG;
@@ -1804,6 +1972,10 @@ function buildOrientationPlan(params){
     weight:Math.max(0,Number(c.weight)||0),
     aspect:Number(c.aspect)>0?Number(c.aspect):1,
     D:Number(c.D)>0?Number(c.D):fallbackD,
+    type:Number(c.type)===1?1:0,
+    upper:Number.isFinite(Number(c.upper))?Number(c.upper):0.3,
+    lower:Number.isFinite(Number(c.lower))?Number(c.lower):0.3,
+    wedge:Number.isFinite(Number(c.wedge))?Number(c.wedge):28,
     zenMode:Number(c.zenMode)||0,
     zenMean:Number.isFinite(c.zenMean)?Number(c.zenMean):0,
     zenStd:Number.isFinite(c.zenStd)?Number(c.zenStd):0,
@@ -1811,6 +1983,7 @@ function buildOrientationPlan(params){
     rollMean:Number.isFinite(c.rollMean)?Number(c.rollMean):0,
     rollStd:Number.isFinite(c.rollStd)?Number(c.rollStd):0,
   })).filter(c=>c.weight>0);
+  for(const c of comps) c.LTotal=crystalTotalLength(c);
   if(!comps.length) throw new Error('需要至少一个权重为正的冰晶取向分布');
   const requested=Math.max(1,Math.min(65536,Math.floor(Number(params.orientationSamples)||16)));
   const total=Math.max(requested,comps.length);
@@ -1833,7 +2006,8 @@ function buildOrientationPlan(params){
         theta:zen(zU), phi:TAU*su2[i],
         roll:sampleRollRad(c.rollMode,c.rollMean,c.rollStd,rU,su4[i]),
         weight:c.weight/sumW/n,
-        aspect:c.aspect, D:c.D, component:k, name:c.name,
+        aspect:c.aspect, D:c.D, type:c.type, upper:c.upper, lower:c.lower, wedge:c.wedge,
+        component:k, name:c.name,
       });
     }
   }
@@ -2023,8 +2197,8 @@ function computeOrientationAverage(params,onProgress,slice){
     const smp=plan.samples[oi];
     let axes=orientationAxesRad(smp.theta,smp.phi,smp.roll);
     if(sunAlt!==null) axes=rotateAxesForSun(axes,sunAlt);
-    const geom=buildPrism({D:Number(smp.D)>0?Number(smp.D):params.D,aspect:smp.aspect,
-      axes});
+    const geom=buildCrystalGeometry({D:Number(smp.D)>0?Number(smp.D):params.D,aspect:smp.aspect,
+      type:smp.type,upper:smp.upper,lower:smp.lower,wedge:smp.wedge,axes});
     for(let si=0;si<spectrum.length;si++){
       const sp=spectrum[si];
       const tr=traceGeometry(geom,{lambdaUm:sp.lambdaUm,maxBounces,
@@ -2129,7 +2303,8 @@ function traceOrientationForGPU(params,onProgress,slice,precomputed){
     const smp=samples[oi];
     let axes=orientationAxesRad(smp.theta,smp.phi,smp.roll);
     if(sunAlt!==null) axes=rotateAxesForSun(axes,sunAlt);
-    const geom=buildPrism({D:Number(smp.D)>0?Number(smp.D):params.D,aspect:smp.aspect,axes});
+    const geom=buildCrystalGeometry({D:Number(smp.D)>0?Number(smp.D):params.D,aspect:smp.aspect,
+      type:smp.type,upper:smp.upper,lower:smp.lower,wedge:smp.wedge,axes});
     for(let si=0;si<spectrum.length;si++){
       const sp=spectrum[si];
       const tr=traceGeometry(geom,{lambdaUm:sp.lambdaUm,maxBounces,
@@ -2192,6 +2367,8 @@ function mergeOrientationPartials(parts,params){
   const totalW=plan.components.reduce((a,c)=>a+c.weight,0)||1;
   let aspectMean=0, aspectMin=Infinity, aspectMax=0;
   let DMean=0, DMin=Infinity, DMax=0, LMean=0, LMin=Infinity, LMax=0;
+  let LTotalMean=0, LTotalMin=Infinity, LTotalMax=0;
+  let pyramidComponents=0;
   for(const c of plan.components){
     const w=c.weight/totalW, cd=Number(c.D)>0?Number(c.D):(Number(params.D)>0?Number(params.D):20);
     aspectMean+=w*c.aspect;
@@ -2199,12 +2376,18 @@ function mergeOrientationPartials(parts,params){
     DMean+=w*cd; DMin=Math.min(DMin,cd); DMax=Math.max(DMax,cd);
     const L=c.aspect*cd;
     LMean+=w*L; LMin=Math.min(LMin,L); LMax=Math.max(LMax,L);
+    const Lt=Number.isFinite(Number(c.LTotal))?Number(c.LTotal):
+      crystalTotalLength({D:cd,aspect:c.aspect,type:c.type,upper:c.upper,lower:c.lower,wedge:c.wedge});
+    LTotalMean+=w*Lt; LTotalMin=Math.min(LTotalMin,Lt); LTotalMax=Math.max(LTotalMax,Lt);
+    if(c.type===1 && (c.upper>1e-9||c.lower>1e-9)) pyramidComponents++;
   }
   const D=DMean>0?DMean:(Number(params.D)>0?Number(params.D):20);
   if(!Number.isFinite(DMin)) DMin=D;
   if(!Number.isFinite(DMax)) DMax=D;
   if(!Number.isFinite(LMin)) LMin=D*aspectMin;
   if(!Number.isFinite(LMax)) LMax=D*aspectMax;
+  if(!Number.isFinite(LTotalMin)) LTotalMin=LMin;
+  if(!Number.isFinite(LTotalMax)) LTotalMax=LMax;
   const lamMin=Math.min(...spectrum.map(s=>s.lambdaUm));
   const lamMax=Math.max(...spectrum.map(s=>s.lambdaUm));
   const k0=spectrum.reduce((a,s)=>a+s.weight*TAU/s.lambdaUm,0);
@@ -2229,9 +2412,9 @@ function mergeOrientationPartials(parts,params){
   return {data:Float32Array.from(acc),width:W,height:H,
     kind:isotropic?'orientationAverage1D':'orientationAverage',isotropic,
     stats,D,DMin,DMax,aspect:aspectMean,aspectMin,aspectMax,
-    L:LMean,LMin,LMax,
+    L:LMean,LMin,LMax,LTotal:LTotalMean,LTotalMin,LTotalMax,pyramidComponents,
     nIce,nMin,nMax,k0,spectral:spectrum,sourceTempK:stats.sourceTempK,
-    kLMin:TAU/lamMax*LMin,kLMax:TAU/lamMin*LMax,
+    kLMin:TAU/lamMax*LTotalMin,kLMax:TAU/lamMin*LTotalMax,
     xMin:Math.PI*DMin/lamMax,xMax:Math.PI*DMax/lamMin,
     thetaMin:parts[0].thetaMin,thetaMax:parts[0].thetaMax,
     phiMin:isotropic?0:parts[0].phiMin,phiMax:isotropic?0:parts[0].phiMax,
@@ -2246,7 +2429,7 @@ function mergeOrientationPartials(parts,params){
 }
 
 const API={
-  TAU,DEG,iceN,orientationAxes,axesToWorld,sunRotateVector,rotateAxesForSun,buildPrism,signedAreaVector,polygonArea,
+  TAU,DEG,iceN,orientationAxes,axesToWorld,sunRotateVector,rotateAxesForSun,buildPrism,buildCrystalGeometry,crystalTotalLength,signedAreaVector,polygonArea,
   polygonCentroid,ensureCCW,fresnelCoeffs,interact,traceGeometry,splitInternal,
   polygonIntegral,farFieldAt,farFieldIntensity,
   intensityOfF,scatteringBasis,scalarQuantity,computeGrid,
@@ -3623,7 +3806,7 @@ function renderCrystalEditor(){
   preRow.append(pl,ps); box.append(preRow);
 
   const shapeChanged = ()=>{ c.faceD=null; buildCrystal(); renderCrystalEditor(); };   // 改形状即放弃手动面距
-  const cShape=card(box,window.__pgomActive?'PGOM 尺寸与高径比':'形状');
+  const cShape=card(box,window.__pgomActive?'PGOM 形状与尺寸':'形状');
   const tr=document.createElement('div'); tr.className='row';
   const tl=document.createElement('label'); tl.textContent='类型';
   const ts=document.createElement('select');
@@ -3631,7 +3814,6 @@ function renderCrystalEditor(){
   ts.value=String(c.type);
   ts.id='cryType'; tl.htmlFor='cryType'; ts.setAttribute('aria-label','冰晶类型');
   ts.addEventListener('change', ()=>{ c.type=parseInt(ts.value); shapeChanged(); });
-  tr.classList.add('geoOnly');
   tr.append(tl,ts); cShape.append(tr);
   crySlider(cShape,'高径比 L/D','height',0.1,4,0.05,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(2));
   {
@@ -3650,10 +3832,10 @@ function renderCrystalEditor(){
     dNote.hidden=!useList;
   }
   if(c.type===1){
-    const geoSlider=inp=>{ inp.classList.add('geoOnly'); if(inp.previousElementSibling) inp.previousElementSibling.classList.add('geoOnly'); return inp; };
-    geoSlider(crySlider(cShape,'上锥高比例','upper',0,1,0.01,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(2)));
-    geoSlider(crySlider(cShape,'下锥高比例','lower',0,1,0.01,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(2)));
-    geoSlider(crySlider(cShape,'锥面楔角','wedge',0.1,89.9,0.1,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(1)+'°'));
+    const upInp=crySlider(cShape,'上锥高比例','upper',0,1,0.01,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(2));
+    const loInp=crySlider(cShape,'下锥高比例','lower',0,1,0.01,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(2));
+    const wInp=crySlider(cShape,'锥面楔角','wedge',0.1,89.9,0.1,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(1)+'°');
+    upInp.id='cryUpper'; loInp.id='cryLower'; wInp.id='cryWedge';
   }
   const cOri=card(box,'取向');
   const zr=document.createElement('div'); zr.className='row';
@@ -4775,10 +4957,10 @@ const ui = {
 window.__pgomActive = false;
 window.__pgomUi = ui;
 
-const rangeIds = ['pgD','pgAspect','pgLambda','pgBounces','pgTheta','pgPhi','pgRoll','pgDyn'];
-const valueIds = ['pgVD','pgVAspect','pgVLambda','pgVBounces','pgVTheta','pgVPhi','pgVRoll','pgVDyn','pgVOrientSamples'];
+const rangeIds = ['pgD','pgAspect','pgUpper','pgLower','pgWedge','pgLambda','pgBounces','pgTheta','pgPhi','pgRoll','pgDyn'];
+const valueIds = ['pgVD','pgVAspect','pgVUpper','pgVLower','pgVWedge','pgVLambda','pgVBounces','pgVTheta','pgVPhi','pgVRoll','pgVDyn','pgVOrientSamples'];
 const fieldIds = ['pgThetaMin','pgThetaMax','pgPhiMin','pgPhiMax','pgWidth','pgAvgWidth',
-  'pgQuantity','pgPol','pgOrient','pgWaveAvg','pgSpecN','pgAvgView','pgCameraOnly'];
+  'pgQuantity','pgPol','pgOrient','pgType','pgWaveAvg','pgSpecN','pgAvgView','pgCameraOnly'];
 
 function snapshotCrystals(){
   if(typeof state==='undefined' || !state || !Array.isArray(state.crystals)) return [];
@@ -4790,6 +4972,10 @@ function snapshotCrystals(){
       name:c.name||('冰晶'+(out.length+1)), weight:w,
       aspect:Number(c.height)>0?Number(c.height):1,
       D:Number(c.D)>0?Number(c.D):24,
+      type:Number(c.type)===1?1:0,
+      upper:Number.isFinite(Number(c.upper))?Number(c.upper):0.3,
+      lower:Number.isFinite(Number(c.lower))?Number(c.lower):0.3,
+      wedge:Number.isFinite(Number(c.wedge))?Number(c.wedge):28,
       zenMode:Number(c.zenMode)||0, zenMean:Number(c.zenMean)||0, zenStd:Number(c.zenStd)||0,
       rollMode:Number(c.rollMode)||0, rollMean:Number(c.rollMean)||0, rollStd:Number(c.rollStd)||0,
     });
@@ -4925,7 +5111,7 @@ function syncWorkspaceUi(){
   if(mg){ mg.classList.toggle('active',!pgom); mg.setAttribute('aria-selected',String(!pgom)); }
   if(mp){ mp.classList.toggle('active',pgom); mp.setAttribute('aria-selected',String(pgom)); }
   if(tag) tag.textContent=pgom
-    ? '物理光学 · PGOM-lite · 非吸收六角柱 · 取向 / 波长平均'
+    ? '物理光学 · PGOM-lite · 非吸收凸六角冰晶 · 取向 / 波长平均'
     : '平行日光 · 六角冰晶 · 折射 / 全反射 / 菲涅尔 · GPU 蒙特卡洛';
   if(sourceTitle) sourceTitle.textContent=pgom?'光源（共享）':'太阳圆面与色温';
 }
@@ -4972,6 +5158,7 @@ function syncModeControls(){
   if(E('cryD')) E('cryD').hidden=!list;
   if(E('cryDNote')) E('cryDNote').hidden=!list;
   E('pgFixedBlock').hidden=list;
+  E('pgPyramidBlock').hidden=list || E('pgType').value!=='1';
   E('pgListBlock').hidden=!list;
   E('pgFixedResBlock').hidden=list;
   E('pgAvgResRow').hidden=!list;
@@ -5022,6 +5209,9 @@ function syncModeControls(){
 function syncLabels(){
   E('pgVD').textContent = (+E('pgD').value).toFixed(0)+' µm';
   E('pgVAspect').textContent = (+E('pgAspect').value).toFixed(2);
+  E('pgVUpper').textContent = (+E('pgUpper').value).toFixed(2);
+  E('pgVLower').textContent = (+E('pgLower').value).toFixed(2);
+  E('pgVWedge').textContent = (+E('pgWedge').value).toFixed(1)+'°';
   E('pgVLambda').textContent = (+E('pgLambda').value).toFixed(0)+' nm';
   E('pgVBounces').textContent = (+E('pgBounces').value).toFixed(0)+' 次';
   E('pgVTheta').textContent = (+E('pgTheta').value).toFixed(0)+'°';
@@ -5048,6 +5238,10 @@ function readParams(){
   const p = {
     D:list?listD:(+E('pgD').value),
     aspect:+E('pgAspect').value,
+    type:list?0:(E('pgType').value==='1'?1:0),
+    upper:+E('pgUpper').value,
+    lower:+E('pgLower').value,
+    wedge:+E('pgWedge').value,
     lambdaUm:lambdaNm/1000,
     maxBounces:+E('pgBounces').value,
     theta:+E('pgTheta').value,
@@ -5124,17 +5318,20 @@ function statusForResult(res){
       + (s.mirrorSymmetry?' · φ镜像对称':'')
       + `<br>${s.traceCount} 次束迹 · 平均 ${s.meanBeams.toFixed(1)} 束 / 次 · 最大内反射 ${s.maxBounces}`
       + `<br>${s.orientationComponents} 个取向分量 · D ${(res.DMin||res.D).toFixed(1)}${Math.abs((res.DMax||res.D)-(res.DMin||res.D))>1e-6?'–'+res.DMax.toFixed(1):''} µm · L/D ${res.aspectMin.toFixed(2)}–${res.aspectMax.toFixed(2)} · k₀L ${res.kLMin.toFixed(0)}–${res.kLMax.toFixed(0)}`
+      + (res.pyramidComponents ? ` · 其中 ${res.pyramidComponents} 个锥面组分` : '')
       + ((res.kLMin<100 || res.xMin<50) ? `<br><span class="pgWarn">部分组分几何光学近场可能不可靠：k₀L 最小 ${res.kLMin.toFixed(0)}、x 最小 ${res.xMin.toFixed(0)}；文献对比区约 k₀L≳100–150</span>` : '')
       + (s.orientationSamples<32 ? `<br><span class="pgWarn">当前只有 ${s.orientationSamples} 个取向样本，统计噪声较大；可提高样本数比较收敛</span>` : '')
       + ((s.grazingFacetSum||0)>0 ? `<br><span class="pgWarn">有 ${s.grazingTraceCount||0} 次取向采样含恰好掠射的晶面，按受照侧极限计入</span>` : '');
   }
   const s=res.stats, dE=(res.D/1000).toFixed(3);
+  const Lshow=Number.isFinite(res.LTotal)?res.LTotal:res.L;
   const orders=s.orderCounts.join(' / ');
   return `<b>${res.width}×${res.height}</b> 远场 · <b>${s.totalBeams}</b> 束`
     + `（入射 ${s.incident} / 外反射 ${s.external} / 出射 ${s.transmitted}）`
-    + `<br>出射阶 ${orders} · k₀L ${(res.k0*res.L).toFixed(0)} · x ${(res.k0*res.D*0.5).toFixed(0)} · n ${res.nIce.toFixed(4)}`
+    + `<br>出射阶 ${orders} · k₀L ${(res.k0*Lshow).toFixed(0)} · x ${(res.k0*res.D*0.5).toFixed(0)} · n ${res.nIce.toFixed(4)}`
     + `<br>太阳高度 ${Number.isFinite(res.sunAltDeg)?res.sunAltDeg.toFixed(1)+'°':'—'} · 入射方向由该高度决定`
-    + ((res.k0*res.L<100 || res.k0*res.D*0.5<50) ? `<br><span class="pgWarn">几何光学近场可能不可靠：k₀L=${(res.k0*res.L).toFixed(0)}、x=${(res.k0*res.D*0.5).toFixed(0)}；文献对比区约 k₀L≳100–150</span>` : '')
+    + (res.shapeType===1 ? `<br>锥面 · 上锥 ${Number(res.upper||0).toFixed(2)} / 下锥 ${Number(res.lower||0).toFixed(2)} / 楔角 ${Number(res.wedge||0).toFixed(1)}°` : '')
+    + ((res.k0*Lshow<100 || res.k0*res.D*0.5<50) ? `<br><span class="pgWarn">几何光学近场可能不可靠：k₀L=${(res.k0*Lshow).toFixed(0)}、x=${(res.k0*res.D*0.5).toFixed(0)}；文献对比区约 k₀L≳100–150</span>` : '')
     + ((s.grazingFacets||0)>0 ? '<br><span class="pgWarn">注意：有晶面恰好掠射，按受照侧极限计入</span>' : '');
 }
 function syncBar(){
@@ -5156,6 +5353,10 @@ function validate(p){
   const bad=(m)=>{ ui.error=m; setStatus('参数错误：'+m,true); if(ui.active) E('stat').textContent='PGOM 参数错误：'+m; return false; };
   if(!(Number.isFinite(p.D)&&p.D>0)) return bad('D 必须为正数');
   if(p.orientationSource==='fixed' && !(Number.isFinite(p.aspect)&&p.aspect>0)) return bad('L/D 必须为正数');
+  if(p.orientationSource==='fixed' && p.type===1){
+    if(!(p.upper>=0&&p.upper<=1&&p.lower>=0&&p.lower<=1)) return bad('上/下锥高比例需要在 0–1 之间');
+    if(!(p.wedge>0&&p.wedge<90)) return bad('锥面楔角需要在 0–90° 之间');
+  }
   if(p.orientationSource==='crystals'){
     if(!Array.isArray(p.orientations)||!p.orientations.length) return bad('当前冰晶列表没有正权重的冰晶');
   }
@@ -5399,7 +5600,7 @@ function startRun(){
   syncHostCamControls();
   updateOpenLabel(); syncBar(); syncLabels();
   const isAvg=p.orientationSource==='crystals';
-  if(!ui.result) drawMessage(isAvg?'PGOM-lite · 取向 / 波长平均':'PGOM-lite · 固定取向六角柱',
+  if(!ui.result) drawMessage(isAvg?'PGOM-lite · 取向 / 波长平均':'PGOM-lite · 固定取向冰晶',
     isAvg?'正在建立晶粒取向样本并累加远场强度…':'正在建立多边形光束并积分到远场…');
   showProgress(isAvg?'<b>PGOM 取向平均</b> · 准备样本':'<b>PGOM 计算中</b> · 准备光束');
   try{
@@ -5505,7 +5706,7 @@ function cancelRun(userInitiated){
   if(userInitiated){
     setStatus(ui.result ? '已取消计算 · 图中仍是上一次结果<br><span class="pgWarn">参数已更改，请重新计算</span>'
       : '已取消计算',true);
-    if(!ui.result) drawMessage(E('pgOrient').value==='crystals'?'PGOM-lite · 取向平均':'PGOM-lite · 固定取向六角柱','计算已取消 · 点击底部主按钮重新开始');
+  if(!ui.result) drawMessage(E('pgOrient').value==='crystals'?'PGOM-lite · 取向平均':'PGOM-lite · 固定取向冰晶','计算已取消 · 点击底部主按钮重新开始');
   }
   syncBar(); updateOpenLabel(); updateHint();
 }
@@ -5569,7 +5770,7 @@ function enter(){
     renderResult(ui.result);
     setStatus(statusForResult(ui.result)+(ui.stale?'<br><span class="pgWarn">参数已更改 · 点击底部主按钮重新计算</span>':''));
   } else {
-    drawMessage(E('pgOrient').value==='crystals'?'PGOM-lite · 取向 / 波长平均':'PGOM-lite · 固定取向六角柱','非吸收凸六角柱\n正在准备样本、光束与远场积分…');
+  drawMessage(E('pgOrient').value==='crystals'?'PGOM-lite · 取向 / 波长平均':'PGOM-lite · 固定取向冰晶','非吸收凸六角冰晶（棱柱/锥面）\n正在准备样本、光束与远场积分…');
   }
   updateOpenLabel();
   if(!ui.result || ui.stale) startRun();
