@@ -217,16 +217,16 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>闪光扫动随机性</span><output id="glintSweepRandomOut"></output></div>
             <input id="glintSweepRandom" type="range" min="0" max="2" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>脉冲频率</span><output id="pulseFrequencyOut"></output></div>
-            <input id="pulseFrequency" type="range" min="0" max="2" step="0.05"></label>
+            <input id="pulseFrequency" type="range" min="0" max="5" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>脉冲强度</span><output id="pulseStrengthOut"></output></div>
-            <input id="pulseStrength" type="range" min="0" max="20" step="0.5"></label>
+            <input id="pulseStrength" type="range" min="0" max="100" step="0.5"></label>
           <label class="ctrl"><div class="ctrlTop"><span>脉冲持续时间</span><output id="pulseDurationOut"></output></div>
             <input id="pulseDuration" type="range" min="20" max="250" step="5"></label>
           <label class="ctrl"><div class="ctrlTop"><span>闪光色散</span><output id="chromaOut"></output></div>
             <input id="chroma" type="range" min="0" max="3" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>远近分界</span><output id="nearFarOut"></output></div>
             <input id="nearFar" type="range" min="6" max="60" step="1"></label>
-          <div class="note">表来自 GPU 几何光学 Monte Carlo 的出射方向统计（WebGL2 变换反馈 + GPU 角直方图，每张 5 亿条光线，含折射、内反射与 9 波段色散）；固定太阳高度，901 × 451 采样（约 0.2° × 0.4°），取向展宽也已收窄。每颗闪光的颜色取自它所在散射方向的色散色，而不是统一涂白；小于「远近分界」的冰晶逐颗显示，更远处由平均散射接管。页面运行时只查表，不追迹冰晶。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。脉冲闪光在每个 lobe 上独立随机重触发，只乘亮度、不改位置与色散：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 增强 8–20×；频率或强度设为 0 可关闭。</div>
+          <div class="note">表来自 GPU 几何光学 Monte Carlo 的出射方向统计（WebGL2 变换反馈 + GPU 角直方图，每张 5 亿条光线，含折射、内反射与 9 波段色散）；固定太阳高度，901 × 451 采样（约 0.2° × 0.4°），取向展宽也已收窄。每颗闪光的颜色取自它所在散射方向的色散色，而不是统一涂白；小于「远近分界」的冰晶逐颗显示，更远处由平均散射接管。页面运行时只查表，不追迹冰晶。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。脉冲闪光在每个 lobe 上独立随机重触发，只乘亮度、不改位置与色散：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。</div>
         </div>
       </details>
 <details class="sec" open>
@@ -384,21 +384,21 @@ const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
     windSpeed:0.20, windDir:-28, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:150,
-    lutPreset:'mixed', defect:0.18, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:0.30, pulseStrength:20, pulseDuration:80,
+    lutPreset:'mixed', defect:0.18, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:1.5, pulseStrength:30, pulseDuration:150,
     focus:100, fstop:2.8, fov:52, exposure:0, bloom:10,
     camYaw:-2, camPitch:3.6,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
     windSpeed:0.20, windDir:-16, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:150,
-    lutPreset:'plates', defect:0.28, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:0.30, pulseStrength:20, pulseDuration:80,
+    lutPreset:'plates', defect:0.28, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:1.5, pulseStrength:30, pulseDuration:150,
     focus:100, fstop:4, fov:50, exposure:0.1, bloom:10,
     camYaw:5, camPitch:2.4,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
     windSpeed:0.20, windDir:-35, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:150,
-    lutPreset:'columns', defect:0.35, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:0.30, pulseStrength:20, pulseDuration:80,
+    lutPreset:'columns', defect:0.35, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:1.5, pulseStrength:30, pulseDuration:150,
     focus:100, fstop:1.4, fov:45, exposure:0.15, bloom:10,
     camYaw:-3.5, camPitch:3.7,
   },
@@ -1686,32 +1686,37 @@ void main(){
   float rate=1.9+((aSweepA.z-1.9)/1.1)*uSweepRandom;
   float off=center*(1.0+0.35*uDefect)+A*sin(rate*uTime+aSweepA.w)+aSweepB.z*uDefect;
   float resp=exp(-0.5*(off/sig)*(off/sig));
-  // Short, rare, brightness-only pulses. Each lobe owns a random stream: one
-  // Bernoulli event per short slot, with the current and previous slot checked
-  // so a triangular pulse can cross a slot boundary. This is a state-free
-  // discrete-time approximation of a Poisson spark process. The envelope is
-  // never applied to position, direction, colour or focus.
+  // Short, heavy-tailed, brightness-only pulses. Each lobe owns a random
+  // stream: one Bernoulli event per 0.1 s slot (probability frequency*dt).
+  // We sum the recent slots touched by the triangular window so pulses can
+  // overlap and cross slot boundaries. This is a state-free discrete-time
+  // approximation of a Poisson spark process. The envelope is never applied
+  // to position, direction, colour or focus.
   float pulseGain=1.0;
   if(uPulseFrequency>0.001 && uPulseStrength>1.0 && uPulseDuration>0.0001){
-    float slot=max(uPulseDuration,0.10);
-    float pu=(uTime+aSweepB.w*23.17)/slot;
+    float dt=0.10;
+    float pu=(uTime+aSweepB.w*23.17)/dt;
     float cyc=floor(pu), frac=pu-cyc;
-    float p=1.0-exp(-uPulseFrequency*slot);
-    for(int j=0;j<2;j++){
+    float p=clamp(uPulseFrequency*dt,0.0,1.0);
+    int slots=int(min(4.0,ceil(uPulseDuration/dt)+1.0));
+    for(int j=0;j<4;j++){
+      if(j>=slots) break;
       float c=cyc-float(j);
       vec2 key=vec2(fract(aSweepB.w*97.731+0.123),c);
       float hEv=pulseHash(key);
       float hPos=pulseHash(key+vec2(13.37,91.13));
       float hAmp=pulseHash(key+vec2(41.73,17.91));
       float hKind=pulseHash(key+vec2(79.17,5.31));
-      float x=((frac+float(j))-hPos)*slot/max(uPulseDuration,1e-4);
+      float x=((frac+float(j))-hPos)*dt/max(uPulseDuration,1e-4);
       float env=step(0.0,x)*step(x,1.0)*max(0.0,1.0-abs(2.0*x-1.0));
-      // Most events peak at 2-4x; a 12% heavy tail reaches 8-20x before the cap.
-      float peak=mix(2.0+2.0*hAmp,8.0+12.0*hAmp,step(0.88,hKind));
-      peak=clamp(min(peak,uPulseStrength),1.0,20.0);
+      // Most events peak at 2-4x; a 12% heavy tail spreads from 8x to the
+      // strength ceiling (30x by default, 100x at the top of the slider).
+      float high=8.0+(uPulseStrength-8.0)*hAmp;
+      float peak=mix(2.0+2.0*hAmp,high,step(0.88,hKind));
+      peak=clamp(min(peak,uPulseStrength),1.0,100.0);
       pulseGain+=step(hEv,p)*env*(peak-1.0);
     }
-    pulseGain=min(pulseGain,max(uPulseStrength,1.0));
+    pulseGain=min(pulseGain,clamp(uPulseStrength,1.0,100.0));
   }
   float fade=(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.x)))*(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.y)))
             *smoothstep(0.0,0.35,d-NEAR_MIN)*smoothstep(0.0,0.16*R,R-d);
@@ -2252,8 +2257,8 @@ function renderFrame(time){
     u1f(P.particle,'uLensFocal',LENS_FOCAL_M); u1f(P.particle,'uDefect',S.defect);
     u1f(P.particle,'uGlintBase',BASE_GLINT); u1f(P.particle,'uGlintGain',glintGainPerCrystal()); u1f(P.particle,'uZRef',GLINT_ZREF);
     u1f(P.particle,'uSweepRandom',S.glintSweepRandom); u1f(P.particle,'uDriftRandom',S.driftRandom);
-    u1f(P.particle,'uPulseFrequency',clamp(S.pulseFrequency,0,2));
-    u1f(P.particle,'uPulseStrength',clamp(S.pulseStrength,0,20));
+    u1f(P.particle,'uPulseFrequency',clamp(S.pulseFrequency,0,5));
+    u1f(P.particle,'uPulseStrength',clamp(S.pulseStrength,0,100));
     u1f(P.particle,'uPulseDuration',clamp(S.pulseDuration,0,250)*0.001);
     um4(P.particle,'uLightVP',lightVP); u1f(P.particle,'uShadowTexel',1/RT.shadowSize);
     u1f(P.particle,'uChroma',S.chroma); u1f(P.particle,'uApertureAngle',APERTURE_ANGLE); u1f(P.particle,'uNearPhaseGain',NEAR_PHASE_GAIN);
