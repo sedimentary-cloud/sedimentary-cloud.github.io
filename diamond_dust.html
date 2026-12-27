@@ -557,14 +557,49 @@ function bindRange(id, key, fmt){
 for(const b of RANGE_BINDINGS) bindRange(b[0], b[1], b[2]);
 function syncAllRanges(){ for(const b of RANGE_BINDINGS) syncRange(b[0]); }
 
-// ── Scene geometry: low-poly timber houses, snowy spruces, a ridge line ───────
-const MAT = { SNOW:0, WOOD:1, ROOF:2, SPRUCE:3, BARK:4, WINDOW:5, MOUNTAIN:6, STONE:7 };
+// ── Scene geometry: hand-built timber cabins, snow-laden spruces, ridges ─────
+// The scene stays deliberately stylised, but the surfaces now carry real
+// structure: loose snow drifts and a trodden path, log courses with cut ends,
+// plank gables, masonry joints, heavy roof snow, rime, icicles and firewood.
+const MAT = {
+  SNOW:0, WOOD:1, ROOF:2, SPRUCE:3, BARK:4, WINDOW:5, MOUNTAIN:6, STONE:7,
+  LOG:8, PLANK:9, ICICLE:10, DOOR:11, LANTERN:12, IRON:13, LOG_END:14, CHINK:15,
+};
 const COL = {
   ground:[0.77, 0.82, 0.90], snow:[0.76, 0.82, 0.91], roof:[0.74, 0.80, 0.91],
-  wood:[0.105, 0.061, 0.040], wood2:[0.086, 0.055, 0.039],
-  spruce:[0.026, 0.062, 0.041], spruce2:[0.036, 0.075, 0.047],
-  bark:[0.050, 0.034, 0.026], stone:[0.18, 0.19, 0.21],
+  boughSnow:[0.625, 0.705, 0.825],
+  wood:[0.145, 0.086, 0.052], wood2:[0.112, 0.068, 0.043], trim:[0.075, 0.047, 0.029],
+  woodCut:[0.38, 0.275, 0.175],
+  spruce:[0.028, 0.067, 0.045], spruce2:[0.039, 0.081, 0.052],
+  bark:[0.060, 0.042, 0.032], stone:[0.19, 0.20, 0.225], stoneLight:[0.30, 0.31, 0.34],
+  chink:[0.023, 0.018, 0.014], iron:[0.028, 0.031, 0.037], brass:[0.34, 0.24, 0.11],
+  ice:[0.58, 0.75, 0.89], lamp:[1.00, 0.62, 0.30],
+  doorGreen:[0.045, 0.105, 0.088], doorRed:[0.125, 0.046, 0.032],
 };
+const FLOOR_Y = 0.47;
+const SITE_HOUSES = [
+  {x0:-13.2,x1:-6.0,z0:-13.2,z1:2.0},
+  {x0:5.8,x1:13.4,z0:-14.2,z1:1.2},
+  {x0:-2.8,x1:2.8,z0:-24.2,z1:-18.8},
+];
+const TREES = [
+  [-4.45, 0.35, 6.25, 1.62, 101],
+  [ 4.35,-4.65, 5.85, 1.52, 102],
+  [-3.85,-8.85, 5.02, 1.36, 103],
+  [ 4.38,-9.55, 6.65, 1.73, 104],
+  [ 0.92,-16.7, 4.80, 1.32, 105],
+  [-11.2,-16.8, 8.40, 2.15, 106],
+  [10.55,-17.0, 8.85, 2.24, 107],
+  [-7.2,-18.1, 6.50, 1.80, 108],
+  [14.9,-7.8, 7.20, 1.85, 109],
+  [-14.8,-4.6, 6.9, 1.74, 110],
+];
+const FENCES = [[1.65, 5.05, -5.75, 208], [-5.0, -2.7, -13.9, 209]];
+const LAMPS = [
+  [-8.83, 2.34,  2.43],   // right of the left cabin's door
+  [10.21, 2.34,  1.63],   // right of the right cabin's door
+  [ 0.65, 2.05,-18.37],   // beside the middle cabin's door
+];
 const geo = [];
 function V(p, n, c, uv, mat, aux){ geo.push(p[0],p[1],p[2], n[0],n[1],n[2], c[0],c[1],c[2], uv?uv[0]:0, uv?uv[1]:0, mat, aux||0); }
 function tri(p0,p1,p2,n,c,mat,aux,uv0,uv1,uv2){
@@ -575,6 +610,11 @@ function quad(p0,p1,p2,p3,n,c,mat,aux,uv0,uv1,uv2,uv3){
   tri(p0,p1,p2,n,c,mat,aux,uv0,uv1,uv2);
   tri(p0,p2,p3,n,c,mat,aux,uv0,uv2,uv3);
 }
+function quadFacing(p0,p1,p2,p3,hint,c,mat,aux,uv0,uv1,uv2,uv3){
+  let n = norm3(cross3(sub3(p1,p0), sub3(p2,p0)));
+  if(dot3(n, hint) < 0) n = mul3(n, -1);
+  quad(p0,p1,p2,p3,n,c,mat,aux,uv0,uv1,uv2,uv3);
+}
 function box(x0,x1,y0,y1,z0,z1,c,mat,aux=0){
   const X0=x0, X1=x1, Y0=y0, Y1=y1, Z0=z0, Z1=z1;
   quad([X1,Y0,Z0],[X1,Y0,Z1],[X1,Y1,Z1],[X1,Y1,Z0],[1,0,0],c,mat,aux);
@@ -582,186 +622,576 @@ function box(x0,x1,y0,y1,z0,z1,c,mat,aux=0){
   quad([X0,Y0,Z1],[X1,Y0,Z1],[X1,Y1,Z1],[X0,Y1,Z1],[0,0,1],c,mat,aux);
   quad([X1,Y0,Z0],[X0,Y0,Z0],[X0,Y1,Z0],[X1,Y1,Z0],[0,0,-1],c,mat,aux);
   quad([X0,Y1,Z1],[X1,Y1,Z1],[X1,Y1,Z0],[X0,Y1,Z0],[0,1,0],c,mat,aux);
-  // bottoms are normally hidden; include for closed shapes that sit above snow
   quad([X0,Y0,Z0],[X1,Y0,Z0],[X1,Y0,Z1],[X0,Y0,Z1],[0,-1,0],c,mat,aux);
 }
-function roofQuad(p0,p1,p2,p3,mat,c){
-  let n = norm3(cross3(sub3(p1,p0), sub3(p2,p0)));
-  if(n[1] < 0) n = mul3(n, -1);
-  quad(p0,p1,p2,p3,n,c,mat,0);
+function planeUV(center,right,up,n,x0,x1,y0,y1,color,mat,aux,u0,u1,v0,v1){
+  const A=(x,y)=>add3(center, add3(mul3(right,x),mul3(up,y)));
+  quad(A(x0,y0),A(x1,y0),A(x1,y1),A(x0,y1),n,color,mat,aux,[u0,v0],[u1,v0],[u1,v1],[u0,v1]);
+}
+function oBox(c,right,up,n,x0,x1,y0,y1,z0,z1,color,mat,aux=0){
+  const P=(x,y,z)=>add3(c, add3(mul3(right,x), add3(mul3(up,y), mul3(n,z))));
+  quad(P(x0,y0,z1),P(x1,y0,z1),P(x1,y1,z1),P(x0,y1,z1),n,color,mat,aux);
+  quad(P(x1,y0,z0),P(x0,y0,z0),P(x0,y1,z0),P(x1,y1,z0),mul3(n,-1),color,mat,aux);
+  quad(P(x1,y0,z0),P(x1,y1,z0),P(x1,y1,z1),P(x1,y0,z1),right,color,mat,aux);
+  quad(P(x0,y0,z1),P(x0,y1,z1),P(x0,y1,z0),P(x0,y0,z0),mul3(right,-1),color,mat,aux);
+  quad(P(x0,y1,z1),P(x1,y1,z1),P(x1,y1,z0),P(x0,y1,z0),up,color,mat,aux);
+  quad(P(x0,y0,z0),P(x1,y0,z0),P(x1,y0,z1),P(x0,y0,z1),mul3(up,-1),color,mat,aux);
+}
+function addBeam(a,b,r0,r1,segs,color,mat,aux=0,capMat=null,capColor=null,caps=true,theta0=0){
+  const dv=sub3(b,a), len=Math.hypot(dv[0],dv[1],dv[2]);
+  if(len < 1e-4) return;
+  const dir=mul3(dv,1/len);
+  const ref=Math.abs(dir[1])>0.93?[1,0,0]:[0,1,0];
+  const eu=norm3(cross3(ref,dir)), ev=cross3(dir,eu);
+  const r0s=[],r1s=[],ns=[],cs=[],sn=[];
+  for(let i=0;i<segs;i++){
+    const th=theta0+i/segs*TAU, ca=Math.cos(th), sa=Math.sin(th);
+    const radial=add3(mul3(eu,ca),mul3(ev,sa));
+    r0s.push(add3(a,mul3(radial,r0))); r1s.push(add3(b,mul3(radial,r1)));
+    ns.push(radial); cs.push(ca); sn.push(sa);
+  }
+  for(let i=0;i<segs;i++){
+    const j=(i+1)%segs;
+    V(r0s[i],ns[i],color,[0,i/segs],mat,aux); V(r0s[j],ns[j],color,[0,j/segs],mat,aux); V(r1s[j],ns[j],color,[len,j/segs],mat,aux);
+    V(r0s[i],ns[i],color,[0,i/segs],mat,aux); V(r1s[j],ns[j],color,[len,j/segs],mat,aux); V(r1s[i],ns[i],color,[len,i/segs],mat,aux);
+  }
+  if(caps){
+    const cm=capMat===null?mat:capMat, cc=capColor||color;
+    for(const end of [0,1]){
+      const pts=end?r1s:r0s, n=end?dir:mul3(dir,-1), center=end?b:a;
+      for(let i=0;i<segs;i++){
+        const j=(i+1)%segs;
+        const uva=[0.5+0.5*cs[i],0.5+0.5*sn[i]], uvb=[0.5+0.5*cs[j],0.5+0.5*sn[j]];
+        V(center,n,cc,[0.5,0.5],cm,aux); V(pts[i],n,cc,uva,cm,aux); V(pts[j],n,cc,uvb,cm,aux);
+      }
+    }
+  }
+}
+function addLump(cx,cy,cz,rx,ry,rz,color,mat=MAT.ROOF,aux=0.2,lat=5,lon=9){
+  const P=(th,ph)=>[cx+rx*Math.sin(th)*Math.cos(ph), cy+ry*Math.cos(th), cz+rz*Math.sin(th)*Math.sin(ph)];
+  const N=(p)=>{
+    const n=[(p[0]-cx)/(rx*rx),(p[1]-cy)/(ry*ry),(p[2]-cz)/(rz*rz)];
+    return norm3(n);
+  };
+  const emit=(a,b,c,ua,ub,uc)=>{
+    V(a,N(a),color,ua,mat,aux); V(b,N(b),color,ub,mat,aux); V(c,N(c),color,uc,mat,aux);
+  };
+  for(let j=0;j<lon;j++){
+    const p0=(j/lon)*TAU, p1=((j+1)/lon)*TAU;
+    const a=P(0,p0), b=P(0,p1), c=P(PI/lat,p1), d=P(PI/lat,p0);
+    emit(a,b,c,[j/lon,0],[(j+1)/lon,0],[(j+1)/lon,1/lat]);
+  }
+  for(let i=1;i<lat-1;i++){
+    const t0=PI*i/lat, t1=PI*(i+1)/lat;
+    for(let j=0;j<lon;j++){
+      const p0=(j/lon)*TAU, p1=((j+1)/lon)*TAU;
+      const a=P(t0,p0), b=P(t0,p1), c=P(t1,p1), d=P(t1,p0);
+      emit(a,b,c,[j/lon,i/lat],[(j+1)/lon,i/lat],[(j+1)/lon,(i+1)/lat]);
+      emit(a,c,d,[j/lon,i/lat],[(j+1)/lon,(i+1)/lat],[j/lon,(i+1)/lat]);
+    }
+  }
+  for(let j=0;j<lon;j++){
+    const p0=(j/lon)*TAU, p1=((j+1)/lon)*TAU;
+    const a=P(PI-PI/lat,p0), b=P(PI-PI/lat,p1), c=P(PI,p1);
+    emit(a,b,c,[j/lon,(lat-1)/lat],[(j+1)/lon,(lat-1)/lat],[(j+1)/lon,1]);
+  }
+}
+function scaleColor(c,s){ return [c[0]*s,c[1]*s,c[2]*s]; }
+
+// ── Deterministic snow field ──────────────────────────────────────────────────
+function hashGrid(ix, iz){
+  let h = Math.imul(ix|0, 374761393) ^ Math.imul(iz|0, 668265263);
+  h = Math.imul(h ^ (h>>>13), 1274126177);
+  return ((h ^ (h>>>16))>>>0) / 4294967296;
+}
+function vnoiseJS(x,z){
+  const ix=Math.floor(x), iz=Math.floor(z), fx=x-ix, fz=z-iz;
+  const u=fx*fx*(3-2*fx), v=fz*fz*(3-2*fz);
+  return lerp(lerp(hashGrid(ix,iz),hashGrid(ix+1,iz),u), lerp(hashGrid(ix,iz+1),hashGrid(ix+1,iz+1),u), v);
+}
+function fbmJS(x,z,oct=4){
+  let a=0.5,s=0,n=0;
+  for(let i=0;i<oct;i++){ s+=a*vnoiseJS(x,z); n+=a; x=x*2.03+17.17; z=z*2.03+9.11; a*=0.5; }
+  return s/n;
+}
+function trailX(z){ return 0.58*Math.sin((z+5.0)*0.17) + 0.22*Math.sin(z*0.47+1.2); }
+function rectDist(x,z,x0,x1,z0,z1){
+  const dx=Math.max(x0-x,0,x-x1), dz=Math.max(z0-z,0,z-z1);
+  return Math.hypot(dx,dz);
+}
+function snowHeightAt(x,z){
+  let h = 0.06 + (fbmJS(x*0.056+3.1, z*0.056+7.4, 4)-0.5)*0.82
+              + (fbmJS(x*0.21+11.3, z*0.21+2.7, 3)-0.5)*0.18
+              + (fbmJS(x*0.83+4.1, z*0.83+8.2, 2)-0.5)*0.05;
+  // A shallow, wind-packed walking lane leads from the camera to the middle cabin.
+  const lane = 1 - smooth(0.35, 2.7, Math.abs(x - trailX(z)));
+  h -= lane*0.075;
+  // Drifts bank up against walls and chimney footings.
+  for(const b of SITE_HOUSES) h += 0.30*Math.exp(-rectDist(x,z,b.x0,b.x1,b.z0,b.z1)*1.7);
+  // Fir trees collect little white skirts around their trunks.
+  for(const t of TREES){
+    const dx=x-t[0], dz=z-t[1];
+    h += 0.14*Math.exp(-(dx*dx+dz*dz)/(0.55 + t[3]*t[3]*0.28));
+  }
+  // Low windrows along the two fences.
+  for(const f of FENCES){
+    const dz=z-f[2], along=smooth(f[0]-0.5,f[0],x)*(1-smooth(f[1],f[1]+0.5,x));
+    h += 0.075*Math.exp(-dz*dz/0.32)*along;
+  }
+  return clamp(h,-0.07,0.86);
+}
+function axisValues(segments){
+  const a=[];
+  for(const [from,to,step] of segments) for(let v=from; v<to-1e-6; v+=step) a.push(v);
+  a.push(segments[segments.length-1][1]);
+  return a;
+}
+function addTerrainMesh(){
+  const xs=axisValues([[-180,-28,4],[-28,28,0.7],[28,180,4]]);
+  const zs=axisValues([[-240,-46,6],[-46,-32,2],[-32,20,0.7],[20,110,2.5]]);
+  const nx=xs.length, nz=zs.length, hs=new Float32Array(nx*nz), ns=new Float32Array(nx*nz*3);
+  for(let j=0;j<nz;j++) for(let i=0;i<nx;i++){
+    const x=xs[i], z=zs[j], h=snowHeightAt(x,z), e=0.45, o=(i*nz+j);
+    hs[o]=h;
+    const nn=norm3([snowHeightAt(x-e,z)-snowHeightAt(x+e,z), 2*e, snowHeightAt(x,z-e)-snowHeightAt(x,z+e)]);
+    ns[o*3]=nn[0]; ns[o*3+1]=nn[1]; ns[o*3+2]=nn[2];
+  }
+  for(let j=0;j<nz-1;j++) for(let i=0;i<nx-1;i++){
+    const a=i*nz+j, b=(i+1)*nz+j, c=(i+1)*nz+j+1, d=i*nz+j+1;
+    for(const k of [a,b,c,a,c,d]){
+      const ii=Math.floor(k/nz), jj=k%nz;
+      V([xs[ii],hs[k],zs[jj]],[ns[k*3],ns[k*3+1],ns[k*3+2]],COL.ground,[xs[ii]*0.08,zs[jj]*0.08],MAT.SNOW,0);
+    }
+  }
+}
+function addSnowRoof(x0,x1,z0,z1,wallH,roofH,ov,rng,roofC){
+  const xc=(x0+x1)*0.5, top=wallH+roofH;
+  const xL=x0-ov-0.10, xR=x1+ov+0.10, zA=z0-ov-0.07, zB=z1+ov+0.07;
+  const eY=wallH+0.055, rY=top+0.055;
+  const nS=5, nZ=Math.max(6,Math.round((zB-zA)/0.72));
+  for(const side of [-1,1]){
+    const xE=side<0?xL:xR, slope=(eY-rY)/(xE-xc), n=norm3([-slope,1,0]);
+    const grid=[];
+    for(let i=0;i<=nS;i++){
+      const s=i/nS, row=[];
+      for(let j=0;j<=nZ;j++){
+        const t=j/nZ, x=lerp(xc,xE,s), z=lerp(zA,zB,t), baseY=lerp(rY,eY,s);
+        const th=0.105 + (fbmJS(x*0.55+side*9.2,z*0.55+3.7,3)-0.5)*0.075 + 0.018*Math.sin(z*1.5+s*5.0+side);
+        const p=add3([x,baseY,z],mul3(n,th));
+        row.push({p,base:[x,baseY,z],s,t});
+      }
+      grid.push(row);
+    }
+    for(let i=0;i<nS;i++) for(let j=0;j<nZ;j++){
+      const p00=grid[i][j], p10=grid[i+1][j], p11=grid[i+1][j+1], p01=grid[i][j+1];
+      quadFacing(p00.p,p10.p,p11.p,p01.p,n,roofC,MAT.ROOF,0.35,
+        [p00.s,p00.t],[p10.s,p10.t],[p11.s,p11.t],[p01.s,p01.t]);
+      const u00=add3(p00.p,mul3(n,-0.20)), u10=add3(p10.p,mul3(n,-0.20)), u11=add3(p11.p,mul3(n,-0.20)), u01=add3(p01.p,mul3(n,-0.20));
+      quadFacing(u00,u10,u11,u01,mul3(n,-1),COL.wood2,MAT.WOOD,0.25);
+    }
+    // rounded, overhanging eave edge of the snow blanket
+    for(let j=0;j<nZ;j++){
+      const t0=grid[nS][j].p, t1=grid[nS][j+1].p;
+      const b0=add3(t0,mul3(n,-0.22)), b1=add3(t1,mul3(n,-0.22));
+      quadFacing(t0,t1,b1,b0,[side,0,0],COL.snow,MAT.ROOF,0.2);
+    }
+    // the two gable-end edges, slightly thinner than the eave lip
+    for(let i=0;i<nS;i++){
+      for(const e of [0,1]){
+        const j=e?nZ:0, a=grid[i][j].p, b=grid[i+1][j].p;
+        const a2=add3(a,mul3(n,-0.17)), b2=add3(b,mul3(n,-0.17));
+        quadFacing(a,b,b2,a2,[0,0,e?1:-1],COL.snow,MAT.ROOF,0.2);
+      }
+    }
+    // snow roll along the eave
+    addBeam([xE+n[0]*0.045,eY+0.02,zA+0.06],[xE+n[0]*0.045,eY+0.02,zB-0.06],0.105,0.115,9,COL.snow,MAT.ROOF,0.3,null,null,false);
+    // visible rafter tails under the eave
+    for(let z=zA+0.32; z<zB; z+=0.68){
+      const bx0=side<0?xL-0.05:xR-0.52, bx1=side<0?xL+0.52:xR+0.05;
+      box(bx0,bx1,wallH-0.075,wallH+0.018,z-0.043,z+0.043,COL.wood2,MAT.WOOD,0.3);
+    }
+    // short, irregular icicles catching the low sun
+    let z=zA+0.18;
+    while(z<zB-0.16){
+      if(rng()<0.64){
+        const len=0.20 + Math.pow(rng(),1.65)*0.92;
+        const r=0.017 + 0.028*rng();
+        const x=xE + side*0.035 + (rng()-0.5)*0.06;
+        addBeam([x,eY-0.005,z],[x+(rng()-0.5)*0.06,eY-0.005-len,z+(rng()-0.5)*0.045],r,0.003,5,COL.ice,MAT.ICICLE,0.6+rng()*0.4,null,null,true,rng()*TAU);
+      }
+      z += 0.13 + rng()*0.17;
+    }
+  }
+  // soft, slightly sagging ridge cap
+  addBeam([xc,rY+0.10,zA+0.06],[xc,rY+0.10,zB-0.06],0.155,0.16,9,COL.snow,MAT.ROOF,0.32,null,null,false);
 }
 function addWindow(center, normal, w, h, glow){
-  const up = [0,1,0], right = norm3(cross3(up, normal));
-  const hw = w * 0.5, hh = h * 0.5;
-  const p0 = sub3(sub3(center, mul3(right, hw)), mul3(up, hh));
-  const p1 = sub3(add3(center, mul3(right, hw)), mul3(up, hh));
-  const p2 = add3(add3(center, mul3(right, hw)), mul3(up, hh));
-  const p3 = add3(sub3(center, mul3(right, hw)), mul3(up, hh));
-  quad(p0,p1,p2,p3,normal,[0.5,0.6,0.7],MAT.WINDOW,glow,[0,0],[1,0],[1,1],[0,1]);
+  const right=norm3(cross3([0,1,0],normal)), up=[0,1,0];
+  planeUV(add3(center,mul3(normal,0.012)),right,up,normal,-w*0.5,w*0.5,-h*0.5,h*0.5,[0.5,0.56,0.66],MAT.WINDOW,glow,0,1,0,1);
+  const trim=0.076, d=0.095;
+  oBox(center,right,up,normal,-w*0.5-trim,-w*0.5,-h*0.5-trim,h*0.5+trim,0,d,COL.trim,MAT.WOOD,0.35);
+  oBox(center,right,up,normal,w*0.5,w*0.5+trim,-h*0.5-trim,h*0.5+trim,0,d,COL.trim,MAT.WOOD,0.32);
+  oBox(center,right,up,normal,-w*0.5,w*0.5,h*0.5,h*0.5+trim,0,d,COL.trim,MAT.WOOD,0.38);
+  // a projecting sill and a thin cap of snow
+  oBox(center,right,up,normal,-w*0.5-0.16,w*0.5+0.16,-h*0.5-0.17,-h*0.5-0.078,0,0.17,COL.trim,MAT.WOOD,0.5);
+  oBox(center,right,up,normal,-w*0.5-0.13,w*0.5+0.13,-h*0.5-0.078,-h*0.5-0.038,0.006,0.19,COL.snow,MAT.ROOF,0.2);
+  // a drip board over the lintel carries its own little snow load
+  oBox(center,right,up,normal,-w*0.5-0.13,w*0.5+0.13,h*0.5+trim,h*0.5+trim+0.052,0,0.155,COL.trim,MAT.WOOD,0.45);
+  oBox(center,right,up,normal,-w*0.5-0.11,w*0.5+0.11,h*0.5+trim+0.052,h*0.5+trim+0.09,0.008,0.17,COL.snow,MAT.ROOF,0.22);
+}
+function addDoor(center, normal, w, h, opts={}){
+  const right=norm3(cross3([0,1,0],normal)), up=[0,1,0];
+  const color=opts.color||COL.doorGreen, glow=opts.glow===undefined?0.68:opts.glow;
+  planeUV(add3(center,mul3(normal,0.012)),right,up,normal,-w*0.5,w*0.5,-h*0.5,h*0.5,color,MAT.DOOR,glow,0,1,0,1);
+  // heavy timber frame, side posts and a wide head
+  const trim=0.09, d=0.115;
+  oBox(center,right,up,normal,-w*0.5-trim,-w*0.5,-h*0.5-trim,h*0.5+trim,0,d,COL.trim,MAT.WOOD,0.3);
+  oBox(center,right,up,normal,w*0.5,w*0.5+trim,-h*0.5-trim,h*0.5+trim,0,d,COL.trim,MAT.WOOD,0.3);
+  oBox(center,right,up,normal,-w*0.5-trim,w*0.5+trim,h*0.5,h*0.5+trim,0,d,COL.trim,MAT.WOOD,0.35);
+  oBox(center,right,up,normal,-w*0.5-trim-0.02,w*0.5+trim+0.02,h*0.5+trim+0.02,h*0.5+trim+0.075,0,0.17,COL.snow,MAT.ROOF,0.25);
+  // forged strap hinges on the hinge edge
+  for(const yy of [-h*0.30, h*0.24]){
+    oBox(center,right,up,normal,-w*0.5-0.005,-w*0.5+w*0.30,yy-0.027,yy+0.027,0.015,0.043,COL.iron,MAT.IRON,0.7);
+  }
+  // brass knob and its little back plate
+  const hx=w*0.5-0.145, hy=-0.04;
+  const bc=add3(center,add3(mul3(right,hx),add3(mul3(up,hy),mul3(normal,0.028))));
+  oBox(center,right,up,normal,hx-0.047,hx+0.047,hy-0.105,hy+0.105,0.012,0.036,COL.brass,MAT.IRON,0.7);
+  addBeam(add3(bc,mul3(normal,0.01)),add3(bc,mul3(normal,0.10)),0.037,0.030,8,COL.brass,MAT.IRON,0.9,null,null,true);
+  addBeam(add3(bc,mul3(normal,0.10)),add3(bc,mul3(normal,0.17)),0.030,0.040,8,COL.brass,MAT.IRON,0.9,null,null,true);
+  // one broad stone doorstep, capped with old snow
+  if(opts.steps!==false){
+    const x0=-w*0.5-0.30, x1=w*0.5+0.30, yb=-h*0.5;
+    oBox(center,right,up,normal,x0,x1,yb-0.24,yb-0.025,0.01,0.43,COL.stone,MAT.STONE,0.15);
+    oBox(center,right,up,normal,x0+0.05,x1-0.05,yb-0.025,yb+0.012,0.02,0.40,COL.snow,MAT.ROOF,0.25);
+  }
+}
+function addLantern(center, normal, power=1){
+  const right=norm3(cross3([0,1,0],normal)), up=[0,1,0];
+  oBox(center,right,up,normal,-0.060,0.060,-0.118,0.118,-0.052,0.052,COL.lamp,MAT.LANTERN,power);
+  oBox(center,right,up,normal,-0.084,0.084,0.118,0.158,-0.078,0.078,COL.iron,MAT.IRON,0.4);
+  oBox(center,right,up,normal,-0.077,0.077,-0.158,-0.118,-0.072,0.072,COL.iron,MAT.IRON,0.4);
+  for(const sx of [-1,1]) for(const sz of [-1,1]){
+    const xx=0.061*sx, zz=0.054*sz;
+    oBox(center,right,up,normal,xx-0.009,xx+0.009,-0.12,0.12,zz-0.010,zz+0.010,COL.iron,MAT.IRON,0.5);
+  }
+  const wall=add3(center,add3(mul3(normal,-0.245),mul3(up,0.17)));
+  addBeam(wall,add3(center,mul3(up,0.15)),0.017,0.017,6,COL.iron,MAT.IRON,0.3,null,null,true);
+  addBeam(add3(center,mul3(normal,-0.245)),add3(center,mul3(normal,-0.02)),0.014,0.014,6,COL.iron,MAT.IRON,0.3,null,null,true);
+}
+function addLogWall(x0,x1,z0,z1,wallH,wallC,rng){
+  // dark core closes the gaps between rounds and keeps the interior opaque
+  box(x0+0.055,x1-0.055,FLOOR_Y,wallH,z0+0.055,z1-0.055,COL.chink,MAT.CHINK,0);
+  const r=0.137, pitch=0.268;
+  let row=0;
+  for(let y=FLOOR_Y+r*0.95; y<wallH-0.13; y+=pitch, row++){
+    const rr=r*(0.93+0.10*rng());
+    const extX=(row&1)?0.33:0.18, extZ=(row&1)?0.18:0.33;
+    const shade=0.87+0.18*rng();
+    const c=scaleColor(wallC,shade), aux=rng();
+    // north and south walls run along x
+    for(const zz of [z1+0.055,z0-0.055]){
+      addBeam([x0-extX,y,zz],[x1+extX,y,zz],rr,rr,10,c,MAT.LOG,aux,MAT.LOG_END,COL.woodCut,true,rng()*TAU);
+    }
+    // east and west walls run along z, alternating their corner notches
+    for(const xx of [x1+0.055,x0-0.055]){
+      addBeam([xx,y,z0-extZ],[xx,y,z1+extZ],rr,rr,10,c,MAT.LOG,aux,MAT.LOG_END,COL.woodCut,true,rng()*TAU);
+    }
+  }
+  // heavy wall plates tucked under the roof
+  addBeam([x0-0.32,wallH-0.085,z1+0.055],[x1+0.32,wallH-0.085,z1+0.055],r,r,10,scaleColor(wallC,0.90),MAT.LOG,0.55,MAT.LOG_END,COL.woodCut,true,rng()*TAU);
+  addBeam([x0-0.32,wallH-0.085,z0-0.055],[x1+0.32,wallH-0.085,z0-0.055],r,r,10,scaleColor(wallC,0.90),MAT.LOG,0.55,MAT.LOG_END,COL.woodCut,true,rng()*TAU);
+}
+function addPorch(x0,x1,zWall,frontZ,roofY,rng){
+  // plank deck on a low stone skirt
+  box(x0,x1,FLOOR_Y-0.15,FLOOR_Y,zWall+0.10,frontZ,COL.wood2,MAT.WOOD,0.35);
+  box(x0+0.06,x1-0.06,0.06,FLOOR_Y-0.15,zWall+0.18,frontZ-0.06,COL.stone,MAT.STONE,0.1);
+  // upper and lower treads, both snow-dusted
+  const sx0=x0+0.55, sx1=x1-0.55;
+  box(sx0,sx1,0.14,FLOOR_Y-0.025,frontZ,frontZ+0.42,COL.wood,MAT.WOOD,0.28);
+  box(sx0+0.04,sx1-0.04,FLOOR_Y-0.025,FLOOR_Y+0.008,frontZ+0.015,frontZ+0.40,COL.snow,MAT.ROOF,0.22);
+  box(sx0+0.10,sx1-0.10,0.02,0.275,frontZ+0.42,frontZ+0.80,COL.wood2,MAT.WOOD,0.22);
+  box(sx0+0.14,sx1-0.14,0.275,0.300,frontZ+0.435,frontZ+0.76,COL.snow,MAT.ROOF,0.22);
+  // posts, braces and their snowy footing blocks
+  for(const px of [x0+0.20,x1-0.20]){
+    addBeam([px,FLOOR_Y-0.01,frontZ-0.14],[px,roofY-0.10,frontZ-0.14],0.070,0.058,9,COL.wood,MAT.LOG,0.3,MAT.LOG_END,COL.woodCut,true,rng()*TAU);
+    addBeam([px,roofY-0.43,frontZ-0.14],[px,roofY-0.09,zWall+0.22],0.038,0.032,7,COL.wood2,MAT.WOOD,0.45,null,null,true);
+    addLump(px,FLOOR_Y+0.02,frontZ-0.14,0.13,0.055,0.13,COL.snow,MAT.ROOF,0.2,4,8);
+  }
+  // shallow-crowned canopy under the main eave
+  box(x0-0.28,x1+0.28,roofY-0.115,roofY+0.025,zWall-0.08,frontZ+0.26,COL.snow,MAT.ROOF,0.32);
+  addBeam([x0-0.20,roofY-0.005,frontZ+0.18],[x1+0.20,roofY-0.005,frontZ+0.18],0.112,0.112,9,COL.snow,MAT.ROOF,0.3,null,null,false);
+  // timber soffit just below the snow slab
+  quad([x0-0.25,roofY-0.123,frontZ+0.24],[x1+0.25,roofY-0.123,frontZ+0.24],
+       [x1+0.25,roofY-0.123,zWall-0.06],[x0-0.25,roofY-0.123,zWall-0.06],
+       [0,-1,0],COL.wood2,MAT.WOOD,0.2);
+  for(let x=x0+0.12; x<x1; x+=0.18){
+    if(rng()<0.56){
+      const len=0.16+Math.pow(rng(),1.6)*0.55, r=0.015+0.020*rng();
+      addBeam([x,roofY-0.01,frontZ+0.17],[x+(rng()-0.5)*0.04,roofY-0.01-len,frontZ+0.16+(rng()-0.5)*0.04],r,0.003,5,COL.ice,MAT.ICICLE,0.75,null,null,true,rng()*TAU);
+    }
+  }
 }
 function addHouse(cfg){
   const {x0,x1,z0,z1,wallH,roofH,wallC,roofC,ov=0.5,seed=1} = cfg;
   const rng = mulberry32(seed);
-  box(x0-0.13, x1+0.13, 0, 0.38, z0-0.13, z1+0.13, COL.stone, MAT.STONE);
-  box(x0, x1, 0.38, wallH, z0, z1, wallC, MAT.WOOD);
-  const xc = (x0 + x1) * 0.5, top = wallH + roofH;
-  // gable triangles at both ends
-  tri([x0,wallH,z1+0.004],[x1,wallH,z1+0.004],[xc,top,z1+0.004],[0,0,1],wallC,MAT.WOOD);
-  tri([x1,wallH,z0-0.004],[x0,wallH,z0-0.004],[xc,top,z0-0.004],[0,0,-1],wallC,MAT.WOOD);
-  // snow roof slabs, with a little overhang
-  const xL = x0 - ov, xR = x1 + ov, zA = z0 - ov, zB = z1 + ov;
-  roofQuad([xL,wallH+0.04,zA],[xc,top+0.04,zA],[xc,top+0.04,zB],[xL,wallH+0.04,zB],MAT.ROOF,roofC);
-  roofQuad([xc,top+0.04,zA],[xR,wallH+0.04,zA],[xR,wallH+0.04,zB],[xc,top+0.04,zB],MAT.ROOF,roofC);
-  // a thick snow ridge cap
-  box(xc-0.15, xc+0.15, top+0.02, top+0.20, z0+0.2, z1-0.2, COL.snow, MAT.ROOF);
-  // chimney
-  const chx = xc + (x1 - x0) * 0.24, chz = z0 + (z1 - z0) * 0.34;
-  const chTop = top + 0.45;
-  box(chx-0.25, chx+0.25, wallH + roofH*0.22, chTop, chz-0.22, chz+0.22, COL.stone, MAT.STONE);
-  box(chx-0.32, chx+0.32, chTop, chTop+0.16, chz-0.29, chz+0.29, COL.snow, MAT.ROOF);
-  // windows, with seeded warm/cold panes
-  const glowList = cfg.glows || [];
-  let wi = 0;
-  for(const w of (cfg.windows || [])){
-    const glow = glowList.length ? glowList[wi % glowList.length] : (rng() < 0.6 ? 0.45 + rng()*0.35 : 0.015*rng());
+  const xc=(x0+x1)*0.5, top=wallH+roofH;
+  // stone foundation with a projecting weathering course
+  box(x0-0.18,x1+0.18,-0.18,FLOOR_Y,z0-0.17,z1+0.17,COL.stone,MAT.STONE,0.0);
+  box(x0-0.195,x1+0.195,FLOOR_Y-0.065,FLOOR_Y+0.015,z0-0.185,z1+0.185,COL.stoneLight,MAT.STONE,0.1);
+  addLogWall(x0,x1,z0,z1,wallH,wallC,rng);
+  // board-and-batten gables. UVs are in metres so the vertical boards line up.
+  const gz1=z1+0.07, gz0=z0-0.07, gc=scaleColor(wallC,1.12);
+  tri([x0,wallH,gz1],[x1,wallH,gz1],[xc,top,gz1],[0,0,1],gc,MAT.PLANK,0.4,[x0,wallH],[x1,wallH],[xc,top]);
+  tri([x1,wallH,gz0],[x0,wallH,gz0],[xc,top,gz0],[0,0,-1],gc,MAT.PLANK,0.4,[x1,wallH],[x0,wallH],[xc,top]);
+  // snow roof with rounded eaves, wood soffit and icicles
+  addSnowRoof(x0,x1,z0,z1,wallH,roofH,ov,rng,roofC);
+  // glowing windows; the topmost gable windows sit on the board siding
+  const glows=cfg.glows||[];
+  let wi=0;
+  for(const w of cfg.windows||[]){
+    const glow = glows.length ? glows[wi % glows.length] : (rng()<0.6 ? 0.45+rng()*0.35 : 0.015*rng());
     wi++;
-    if(w.wall === 'E'){
-      addWindow([x1+0.03, w.y, w.at], [1,0,0], w.w || 1.05, w.h || 1.18, glow);
-    } else if(w.wall === 'W'){
-      addWindow([x0-0.03, w.y, w.at], [-1,0,0], w.w || 1.05, w.h || 1.18, glow);
-    } else if(w.wall === 'S'){
-      addWindow([w.at, w.y, z1+0.03], [0,0,1], w.w || 1.07, w.h || 1.20, glow);
-    } else {
-      addWindow([w.at, w.y, z0-0.03], [0,0,-1], w.w || 1.07, w.h || 1.20, glow);
+    const ww=w.w||1.05, wh=w.h||1.18;
+    const isGable = (w.wall==='S'||w.wall==='N') && w.y > wallH-0.15;
+    const out=isGable?0.095:0.19;
+    if(w.wall==='E') addWindow([x1+out,w.y,w.at],[1,0,0],ww,wh,glow);
+    else if(w.wall==='W') addWindow([x0-out,w.y,w.at],[-1,0,0],ww,wh,glow);
+    else if(w.wall==='S') addWindow([w.at,w.y,z1+out],[0,0,1],ww,wh,glow);
+    else addWindow([w.at,w.y,z0-out],[0,0,-1],ww,wh,glow);
+  }
+  // plank doors with a tiny warm pane, frame, hinges, sill and stone step
+  for(const d of cfg.doors||[]){
+    const dw=d.w||1.0, dh=d.h||2.02, dc=FLOOR_Y+dh*0.5;
+    if(d.wall==='E') addDoor([x1+0.19,dc,d.at],[1,0,0],dw,dh,{color:d.color||COL.doorGreen,glow:d.glow,steps:d.steps});
+    else if(d.wall==='W') addDoor([x0-0.19,dc,d.at],[-1,0,0],dw,dh,{color:d.color||COL.doorGreen,glow:d.glow,steps:d.steps});
+    else if(d.wall==='S') addDoor([d.at,dc,z1+0.19],[0,0,1],dw,dh,{color:d.color||COL.doorGreen,glow:d.glow,steps:d.steps});
+    else addDoor([d.at,dc,z0-0.19],[0,0,-1],dw,dh,{color:d.color||COL.doorGreen,glow:d.glow,steps:d.steps});
+  }
+  // soot-darkened masonry chimney with a stovepipe and its own snow collar
+  const chx=xc+(x1-x0)*0.24, chz=z0+(z1-z0)*0.32, chHalf=0.235;
+  const chBase=wallH+roofH*0.28, chTop=top+0.58;
+  box(chx-chHalf,chx+chHalf,chBase,chTop,chz-chHalf*0.9,chz+chHalf*0.9,COL.stone,MAT.STONE,0.15);
+  box(chx-chHalf-0.055,chx+chHalf+0.055,chTop,chTop+0.10,chz-chHalf*0.9-0.05,chz+chHalf*0.9+0.05,COL.stoneLight,MAT.STONE,0.05);
+  box(chx-chHalf-0.09,chx+chHalf+0.09,chTop+0.10,chTop+0.17,chz-chHalf*0.9-0.08,chz+chHalf*0.9+0.08,COL.snow,MAT.ROOF,0.25);
+  addBeam([chx,chTop+0.17,chz],[chx,chTop+0.48,chz],0.080,0.070,8,COL.iron,MAT.IRON,0.4,null,null,true);
+  addBeam([chx,chTop+0.48,chz],[chx,chTop+0.53,chz],0.145,0.155,8,COL.iron,MAT.IRON,0.5,null,null,true);
+  if(cfg.porch) addPorch(cfg.porch.x0,cfg.porch.x1,z1,cfg.porch.frontZ,cfg.porch.roofY,rng);
+}
+function addWoodpile(xWall,zCenter,seed){
+  const rng=mulberry32(seed);
+  for(let row=0; row<5; row++){
+    for(let c=0; c<6; c++){
+      const rr=0.095+0.038*rng();
+      const z=zCenter+(c-2.5)*0.255+(rng()-0.5)*0.035;
+      const y=0.27+row*0.214+rr*0.45+(rng()-0.5)*0.028;
+      const xEnd=xWall+0.64+0.06*rng();
+      const ccol=scaleColor(rng()<0.45?[0.15,0.10,0.075]:COL.bark,0.86+0.25*rng());
+      addBeam([xWall-0.05,y,z],[xEnd,y,z],rr,rr*(0.95+0.07*rng()),9,ccol,MAT.BARK,0.25+rng()*0.5,MAT.LOG_END,COL.woodCut,true,rng()*TAU);
     }
   }
-}
-function addCylinder(cx, y0, y1, cz, r, segs, c, mat, aux=0){
-  for(let i = 0; i < segs; i++){
-    const a0 = i / segs * TAU, a1 = (i + 1) / segs * TAU;
-    const p0 = [cx + Math.cos(a0)*r, y0, cz + Math.sin(a0)*r];
-    const p1 = [cx + Math.cos(a1)*r, y0, cz + Math.sin(a1)*r];
-    const p2 = [cx + Math.cos(a1)*r, y1, cz + Math.sin(a1)*r];
-    const p3 = [cx + Math.cos(a0)*r, y1, cz + Math.sin(a0)*r];
-    const n = norm3(cross3(sub3(p1,p0), sub3(p3,p0)));
-    quad(p0,p1,p2,p3,n[1] < 0 ? mul3(n,-1) : n,c,mat,aux);
+  // a soft white quilt on the top row
+  for(const zz of [zCenter-0.52,zCenter-0.18,zCenter+0.20,zCenter+0.52]){
+    addLump(xWall+0.29,0.27+4*0.214+0.19,zz,0.33+0.03*rng(),0.085,0.20+0.04*rng(),COL.snow,MAT.ROOF,0.2,4,8);
   }
 }
-function addSpruce(x, z, h, r, seed=1){
+function addFence(x0,x1,z,seed=1){
   const rng = mulberry32(seed);
-  addCylinder(x, 0, h*0.32, z, Math.max(0.085, r*0.075), 7, COL.bark, MAT.BARK);
-  const tiers = 6, segs = 10, y0 = h*0.14, span = h - y0;
-  let ang = rng() * TAU;
-  for(let i = 0; i < tiers; i++){
-    const t = i / (tiers - 1);
-    const baseY = y0 + span * (0.80 * t) - (i ? h*0.015 : 0);
-    const apexY = Math.min(h, baseY + h*0.29);
-    const rr = Math.max(r*0.18, r * Math.pow(1 - t*0.87, 0.9));
-    const cc = i % 2 ? COL.spruce : COL.spruce2;
-    const apex = [x, apexY, z];
-    for(let k = 0; k < segs; k++){
-      const a0 = ang + k / segs * TAU, a1 = ang + (k + 1) / segs * TAU;
-      const p0 = [x + Math.cos(a0)*rr, baseY, z + Math.sin(a0)*rr];
-      const p1 = [x + Math.cos(a1)*rr, baseY, z + Math.sin(a1)*rr];
-      let n = norm3(cross3(sub3(p1,p0), sub3(apex,p0)));
-      if(n[1] < 0) n = mul3(n, -1);
-      tri(p0, p1, apex, n, cc, MAT.SPRUCE, 0.35 + 0.25*rng());
-      // dark underside, keeps the skirt closed from low viewpoints
-      tri([x, baseY, z], p1, p0, [0,-1,0], [cc[0]*0.55, cc[1]*0.55, cc[2]*0.58], MAT.SPRUCE, 0.05);
+  const n = Math.max(2, Math.round((x1-x0)/1.05)+1);
+  const posts=[];
+  for(let i=0;i<n;i++){
+    const x = x0+(x1-x0)*i/(n-1);
+    const h = 0.93+0.07*rng();
+    const y0 = snowHeightAt(x,z)-0.05;
+    addBeam([x+(rng()-0.5)*0.035,y0,z+(rng()-0.5)*0.04],[x+(rng()-0.5)*0.035,h,z+(rng()-0.5)*0.04],0.058,0.045,8,scaleColor(COL.wood,0.86+0.25*rng()),MAT.LOG,0.2+rng()*0.4,MAT.LOG_END,COL.woodCut,true,rng()*TAU);
+    addLump(x,h+0.02,z,0.09+0.015*rng(),0.048,0.085+0.01*rng(),COL.snow,MAT.ROOF,0.2,4,8);
+    posts.push([x,h]);
+  }
+  // two split rails, slightly kinked from post to post
+  for(const [yy,rad] of [[0.43,0.040],[0.75,0.043]]){
+    for(let i=0;i<n-1;i++){
+      const a=posts[i], b=posts[i+1];
+      const za=z+(rng()-0.5)*0.025, zb=z+(rng()-0.5)*0.025;
+      addBeam([a[0],yy+(rng()-0.5)*0.025,za],[b[0],yy+(rng()-0.5)*0.025,zb],rad,rad*(0.92+0.15*rng()),8,scaleColor(COL.wood,0.84+0.28*rng()),MAT.LOG,0.3+rng()*0.35,MAT.LOG_END,COL.woodCut,true,rng()*TAU);
+      if(yy>0.6 && rng()<0.78){
+        const t0=0.18+0.18*rng(), t1=0.80-0.2*rng();
+        const A=lerp2(a[0],b[0],t0), B=lerp2(a[0],b[0],t1);
+        addBeam([A,yy+rad*0.78,za+0.005],[B,yy+rad*0.78,zb+0.005],rad*(0.70+0.25*rng()),0.012,6,COL.snow,MAT.ROOF,0.2,null,null,true,rng()*TAU);
+      }
     }
-    ang += 0.31;
   }
+  // a little crossed brace on the end post
+  addBeam([posts[0][0],0.16,z+0.055],[posts[1][0],0.61,z+0.055],0.026,0.023,6,COL.wood2,MAT.LOG,0.5,null,null,true,rng()*TAU);
+  addBeam([posts[1][0],0.16,z-0.055],[posts[0][0],0.61,z-0.055],0.026,0.023,6,COL.wood2,MAT.LOG,0.5,null,null,true,rng()*TAU);
 }
-function addFence(x0, x1, z, seed=1){
-  const rng = mulberry32(seed);
-  const n = Math.max(2, Math.round((x1 - x0) / 1.05) + 1);
-  for(let i = 0; i < n; i++){
-    const x = x0 + (x1 - x0) * i / (n - 1);
-    const h = 0.95 + 0.08*rng();
-    box(x-0.075, x+0.075, 0, h, z-0.075, z+0.075, COL.wood, MAT.WOOD);
-    box(x-0.105, x+0.105, h, h+0.07, z-0.095, z+0.095, COL.snow, MAT.ROOF);
+function lerp2(a,b,t){ return a+(b-a)*t; }
+function addSpruce(x,z,h,r,seed=1){
+  const rng=mulberry32(seed);
+  const trunkR=Math.max(0.075,0.019*h);
+  addBeam([x,0,z],[x,h*0.97,z],trunkR,trunkR*0.22,9,COL.bark,MAT.BARK,0.3,MAT.LOG_END,COL.woodCut,true,rng()*TAU);
+  const layers=Math.max(7,Math.round(h*1.48));
+  const baseY=h*0.115;
+  for(let li=0; li<layers; li++){
+    const t=li/(layers-1);
+    const yy=baseY+(h*0.91-baseY)*t;
+    const rr=Math.max(0.055, r*Math.pow(1-t*0.90,0.9));
+    const nb=Math.max(5, Math.round(11.2-4.7*t+(rng()-0.5)*1.8));
+    const ang0=rng()*TAU;
+    for(let bi=0; bi<nb; bi++){
+      const ang=ang0+bi/nb*TAU+(rng()-0.5)*0.32;
+      const len=rr*(0.80+0.43*rng());
+      if(len<0.13) continue;
+      const dx=Math.cos(ang), dz=Math.sin(ang), px=-dz, pz=dx;
+      const droop=len*(0.29+0.16*rng())*(1-t*0.32);
+      const rise=len*(0.06+0.06*rng());
+      const halfMul=0.82+0.26*rng();
+      const top=[],bot=[],mid=[],midBot=[];
+      for(let si=0; si<3; si++){
+        const s=[0,0.52,1][si];
+        const rad=rr*0.07+len*s;
+        const sway=Math.sin(s*PI*0.82)*rise;
+        const cy=yy+sway-droop*s*s;
+        const half=len*(0.031+0.142*Math.pow(Math.sin(PI*Math.min(0.98,s*0.93+0.07)),0.82))*halfMul;
+        const edgeDrop=half*0.44;
+        mid.push([x+dx*rad,cy,z+dz*rad]);
+        top.push([x+dx*rad+px*half,cy-edgeDrop,z+dz*rad+pz*half]);
+        bot.push([x+dx*rad-px*half,cy-edgeDrop,z+dz*rad-pz*half]);
+        midBot.push([x+dx*rad,cy-0.035,z+dz*rad]);
+      }
+      const cc=(li+bi)&1?COL.spruce:COL.spruce2;
+      const shade=0.80+0.34*rng();
+      const c=scaleColor(cc,shade);
+      const under=scaleColor(cc,shade*0.46);
+      for(let q=0;q<2;q++){
+        quadFacing(mid[q],top[q],top[q+1],mid[q+1],[0,1,0],c,MAT.SPRUCE,0.25,0,0,0,0);
+        quadFacing(mid[q],bot[q],bot[q+1],mid[q+1],[0,1,0],c,MAT.SPRUCE,0.25,0,0,0,0);
+        const d0=mul3(midBot[q],1), d1=mul3(midBot[q+1],1);
+        const t0=add3(top[q],[0,-0.025,0]), t1=add3(top[q+1],[0,-0.025,0]);
+        const b0=add3(bot[q],[0,-0.025,0]), b1=add3(bot[q+1],[0,-0.025,0]);
+        quadFacing(d0,t0,t1,d1,[0,-1,0],under,MAT.SPRUCE,0.1,0,0,0,0);
+        quadFacing(d0,b0,b1,d1,[0,-1,0],under,MAT.SPRUCE,0.1,0,0,0,0);
+      }
+      // snow resting in the saddle of a bough
+      if(rng()<0.65){
+        const sTop=[],sBot=[],sMid=[];
+        for(let si=0; si<3; si++){
+          const s=[0.17,0.62,1][si];
+          const rad=rr*0.07+len*s;
+          const cy=yy+Math.sin(s*PI*0.82)*rise-droop*s*s+0.028;
+          const half=len*(0.018+0.080*Math.pow(Math.sin(PI*Math.min(0.98,s*0.93+0.07)),0.82))*halfMul;
+          sMid.push([x+dx*rad,cy,z+dz*rad]);
+          sTop.push([x+dx*rad+px*half,cy-half*0.25,z+dz*rad+pz*half]);
+          sBot.push([x+dx*rad-px*half,cy-half*0.25,z+dz*rad-pz*half]);
+        }
+        for(let q=0;q<2;q++){
+          quadFacing(sMid[q],sTop[q],sTop[q+1],sMid[q+1],[0,1,0],COL.boughSnow,MAT.ROOF,0.2,0,0,0,0);
+          quadFacing(sMid[q],sBot[q],sBot[q+1],sMid[q+1],[0,1,0],COL.boughSnow,MAT.ROOF,0.2,0,0,0,0);
+        }
+      }
+      // Short lateral sprays break the silhouette into real needle clusters.
+      if(len>0.42 && li<layers-1){
+        for(let si=0;si<2;si++){
+          if(rng()>0.56) continue;
+          const s0=[0.34,0.64][si]+0.10*rng();
+          const ta=ang+(si?1:-1)*(0.52+0.26*rng());
+          const tdx=Math.cos(ta), tdz=Math.sin(ta), tpx=-tdz, tpz=tdx;
+          const tl=len*(0.27+0.13*rng());
+          const startRad=rr*0.07+len*s0;
+          const startY=yy+Math.sin(s0*PI*0.82)*rise-droop*s0*s0;
+          const tDrop=tl*(0.30+0.16*rng()), tRise=tl*(0.04+0.04*rng());
+          const tMul=0.86+0.20*rng();
+          const sm=[],st=[],sb=[];
+          for(let q=0;q<3;q++){
+            const u=[0,0.58,1][q], rad=startRad+tl*u;
+            const cy=startY+tRise*Math.sin(u*PI*0.9)-tDrop*u*u;
+            const half=tl*(0.026+0.115*Math.sin(PI*Math.min(0.99,u*0.92+0.08)))*tMul;
+            sm.push([x+tdx*rad,cy,z+tdz*rad]);
+            st.push([x+tdx*rad+tpx*half,cy-half*0.42,z+tdz*rad+tpz*half]);
+            sb.push([x+tdx*rad-tpx*half,cy-half*0.42,z+tdz*rad-tpz*half]);
+          }
+          for(let q=0;q<2;q++){
+            quadFacing(sm[q],st[q],st[q+1],sm[q+1],[0,1,0],c,MAT.SPRUCE,0.25,0,0,0,0);
+            quadFacing(sm[q],sb[q],sb[q+1],sm[q+1],[0,1,0],c,MAT.SPRUCE,0.25,0,0,0,0);
+          }
+        }
+      }
+    }
   }
-  box(x0, x1, 0.42, 0.51, z-0.045, z+0.045, COL.wood, MAT.WOOD);
-  box(x0, x1, 0.77, 0.86, z-0.045, z+0.045, COL.wood, MAT.WOOD);
-  box(x0, x1, 0.86, 0.91, z-0.07, z+0.07, COL.snow, MAT.ROOF);
+  // a small tuft of leader twigs closes the spire
+  for(let k=0;k<5;k++){
+    const a=k/5*TAU+rng();
+    const len=h*(0.035+0.018*rng()), y=h*(0.92+0.02*rng());
+    addBeam([x,y,z],[x+Math.cos(a)*len*0.7,y-len*0.35,z+Math.sin(a)*len*0.7],0.014,0.003,5,COL.spruce2,MAT.SPRUCE,0.3,null,null,false);
+  }
 }
 function addRidge(z, seed, baseC, topC, amp, stepX=13, baseY=-1.5){
-  const rng = mulberry32(seed);
-  const xs = [], hs = [];
-  for(let x = -150; x <= 150; x += stepX){
-    const a = Math.sin(x*0.047 + seed*0.8) * 0.38 + Math.sin(x*0.113 + 1.7) * 0.20;
-    const b = (rng() - 0.5) * 0.46;
-    xs.push(x); hs.push(baseY + amp * clamp(0.52 + a + b, 0.12, 1.0));
+  const rng=mulberry32(seed);
+  const xs=[], hs=[];
+  for(let x=-170;x<=170;x+=stepX){
+    const a=Math.sin(x*0.047+seed*0.8)*0.38+Math.sin(x*0.113+1.7)*0.20+Math.sin(x*0.021+seed)*0.16;
+    const b=(rng()-0.5)*0.46;
+    xs.push(x); hs.push(baseY+amp*clamp(0.52+a+b,0.12,1.0));
   }
-  for(let i = 0; i < xs.length - 1; i++){
-    const xl = xs[i], xr = xs[i+1], yl = hs[i], yr = hs[i+1];
-    const p0 = [xl, baseY, z], p1 = [xr, baseY, z], p2 = [xr, yr, z], p3 = [xl, yl, z];
-    let n = norm3(cross3(sub3(p1,p0), sub3(p2,p0))); if(n[2] < 0) n = mul3(n, -1);
-    const cTopL = topC, cTopR = topC, cBot = baseC;
-    // one quad per ridge interval, slightly jittered middle edge for facets
-    const xm = (xl + xr) * 0.5, ym = (yl + yr) * 0.5 - amp * 0.08;
-    tri(p0, p1, [xr, yr, z], n, [baseC, baseC, topC], MAT.MOUNTAIN, 0.15);
-    tri(p0, [xr, yr, z], p3, n, [baseC, topC, topC], MAT.MOUNTAIN, 0.15);
-    // a small secondary facet for a less ruler-straight ridge
-    if(i % 2 === 0){
-      tri([xl, yl*0.74, z], [xm, ym*0.72, z], [xl, yl, z], n, [baseC, baseC, topC], MAT.MOUNTAIN, 0.12);
-    }
+  for(let i=0;i<xs.length-1;i++){
+    const xl=xs[i], xr=xs[i+1], yl=hs[i], yr=hs[i+1];
+    const p0=[xl,baseY,z], p1=[xr,baseY,z], p2=[xr,yr,z], p3=[xl,yl,z];
+    let n=norm3(cross3(sub3(p1,p0),sub3(p2,p0))); if(n[2]<0) n=mul3(n,-1);
+    tri(p0,p1,p2,n,[baseC,baseC,topC],MAT.MOUNTAIN,0.15);
+    tri(p0,p2,p3,n,[baseC,topC,topC],MAT.MOUNTAIN,0.15);
+    const xm=(xl+xr)*0.5, ym=(yl+yr)*0.5-amp*0.085;
+    if(i%2===0) tri([xl,yl*0.74,z],[xm,ym*0.72,z],[xl,yl,z],n,[baseC,baseC,topC],MAT.MOUNTAIN,0.12);
   }
 }
-
 function buildSceneMesh(){
   geo.length = 0;
-  // snow ground
-  quad([-190,0,110],[190,0,110],[190,0,-240],[-190,0,-240],[0,1,0],COL.ground,MAT.SNOW,0);
-  // timber houses, lit windows and warm/cool interiors
+  addTerrainMesh();
   addHouse({
     x0:-13.2, x1:-6.0, z0:-13.2, z1:2.0, wallH:4.4, roofH:2.6, wallC:COL.wood, roofC:COL.roof, seed:11,
     windows:[
       {wall:'E', at:-9.4, y:2.65}, {wall:'E', at:-5.4, y:2.65}, {wall:'E', at:-1.4, y:2.65},
-      {wall:'S', at:-11.3, y:2.65}, {wall:'S', at:-8.0, y:2.65},
+      {wall:'S', at:-11.3, y:2.65}, {wall:'S', at:-8.0, y:2.65}, {wall:'S', at:-9.6, y:5.34, w:0.56, h:0.68},
     ],
-    glows:[0.74, 0.50, 0.03, 0.68, 0.04],
+    glows:[0.74, 0.50, 0.03, 0.68, 0.04, 0.52],
+    doors:[{wall:'S',at:-9.65,h:2.06,w:1.02,color:COL.doorGreen,glow:0.72}],
   });
   addHouse({
     x0:5.8, x1:13.4, z0:-14.2, z1:1.2, wallH:4.9, roofH:2.9, wallC:COL.wood2, roofC:COL.roof, seed:22,
     windows:[
       {wall:'W', at:-11.0, y:2.95}, {wall:'W', at:-6.9, y:2.95}, {wall:'W', at:-2.8, y:2.95},
-      {wall:'S', at:7.9, y:2.95}, {wall:'S', at:11.0, y:2.95}, {wall:'S', at:9.45, y:4.7, w:0.75, h:0.85},
+      {wall:'S', at:7.9, y:2.95}, {wall:'S', at:11.0, y:2.95}, {wall:'S', at:9.45, y:5.88, w:0.60, h:0.72},
     ],
-    glows:[0.04, 0.68, 0.58, 0.05, 0.76, 0.34],
+    glows:[0.04, 0.68, 0.58, 0.05, 0.76, 0.42],
+    doors:[{wall:'S',at:9.45,h:2.04,w:0.98,color:COL.doorRed,glow:0.56}],
   });
   addHouse({
     x0:-2.8, x1:2.8, z0:-24.2, z1:-18.8, wallH:2.8, roofH:1.7, wallC:COL.wood, roofC:COL.roof, ov:0.35, seed:33,
-    windows:[{wall:'S', at:-1.25, y:1.85, w:0.78, h:0.9}, {wall:'S', at:1.25, y:1.85, w:0.78, h:0.9}],
-    glows:[0.52, 0.03],
+    windows:[
+      {wall:'S', at:-1.25, y:1.85, w:0.78, h:0.9}, {wall:'S', at:1.25, y:1.85, w:0.78, h:0.9},
+      {wall:'S', at:0.0, y:3.45, w:0.50, h:0.58},
+    ],
+    glows:[0.52, 0.03, 0.28],
+    doors:[{wall:'S',at:0,h:1.92,w:0.88,color:COL.doorGreen,glow:0.82,steps:false}],
+    porch:{x0:-2.05,x1:2.05,frontZ:-17.56,roofY:2.72},
   });
-  // barn door
-  quad([-0.62,0.42,-18.765],[0.62,0.42,-18.765],[0.62,2.32,-18.765],[-0.62,2.32,-18.765],[0,0,1],[0.064,0.040,0.028],MAT.WOOD,0.08);
+  // firewood stacked under the left cabin's east windows
+  addWoodpile(-6.0,-3.35,411);
+  // hand lanterns beside each door
+  for(const l of LAMPS) addLantern(l,[0,0,1],1);
   // snow-laden spruces, placed so the low sun still slips through the gap
-  const trees = [
-    [-4.45, 0.35, 6.25, 1.62, 101],
-    [ 4.35,-4.65, 5.85, 1.52, 102],
-    [-3.85,-8.85, 5.02, 1.36, 103],
-    [ 4.38,-9.55, 6.65, 1.73, 104],
-    [ 0.92,-16.7, 4.80, 1.32, 105],
-    [-11.2,-16.8, 8.40, 2.15, 106],
-    [10.55,-17.0, 8.85, 2.24, 107],
-    [-7.2,-18.1, 6.50, 1.80, 108],
-    [14.9,-7.8, 7.20, 1.85, 109],
-    [-14.8,-4.6, 6.9, 1.74, 110],
-  ];
-  for(const t of trees) addSpruce(t[0], t[1], t[2], t[3], t[4]);
-  // a small split-rail fence, snow on the top rail
-  addFence(1.65, 5.05, -5.75, 208);
-  addFence(-5.0, -2.7, -13.9, 209);
-  // layered mountain silhouette, far enough that fog takes over
-  addRidge(-96, 301, [0.115,0.165,0.255], [0.22,0.29,0.40], 10.5, 14);
-  addRidge(-134, 302, [0.15,0.20,0.30], [0.29,0.36,0.48], 16.5, 17);
+  for(const t of TREES) addSpruce(t[0],t[1],t[2],t[3],t[4]);
+  // split-rail fences
+  for(const f of FENCES) addFence(f[0],f[1],f[2],f[3]);
+  // layered mountain silhouettes; fog turns them into blue paper cut-outs
+  addRidge(-74,299,[0.050,0.078,0.135],[0.115,0.165,0.265],7.0,11,-1.0);
+  addRidge(-112,301,[0.105,0.150,0.238],[0.205,0.270,0.385],18.0,13,-1.7);
+  addRidge(-154,302,[0.150,0.200,0.300],[0.320,0.385,0.510],28.0,14,-2.2);
+  addRidge(-208,303,[0.190,0.248,0.360],[0.410,0.475,0.600],42.0,18,-2.8);
   return new Float32Array(geo);
 }
 
 const MESH = buildSceneMesh();
 const MESH_VERTEX_COUNT = MESH.length / 13;
+
 
 // ── Near crystals: FOV-only glint field, importance-sampled from the 2D LUT ───
 // Only crystals that can be seen in the current frustum are represented. Their
@@ -999,83 +1429,238 @@ in vec3 vWorld,vNormal,vColor;
 in vec2 vUV;
 in float vMat,vAux;
 uniform vec3 uCamPos,uSunDir,uSunColor,uSkyAmb,uGroundAmb,uFogAway,uFogSun;
+uniform vec3 uLamp0,uLamp1,uLamp2;
 uniform mat4 uLightVP;
 uniform sampler2D uShadowMap;
 uniform float uShadowTexel,uFogDensity,uTime;
 out vec4 outColor;
 ${GLSL_NOISE}
 ${GLSL_SHADOW}
+float trailCenterX(float z){ return 0.58*sin((z+5.0)*0.17)+0.22*sin(z*0.47+1.2); }
+float trailMask(vec2 p, out float footprint){
+  float dx=p.x-trailCenterX(p.y);
+  float lane=1.0-smoothstep(0.62,1.35,abs(dx));
+  float zz=p.y+2.33;
+  float row=floor(zz/0.68);
+  float fz=fract(zz/0.68);
+  float side=mod(row,2.0)<1.0?-0.150:0.150;
+  vec2 q=vec2((dx-side)/0.048,(fz-0.50)/0.155);
+  footprint=(1.0-smoothstep(0.45,1.05,length(q)))*lane;
+  return lane;
+}
+vec3 lampFill(vec3 world, vec3 albedo){
+  vec3 lamp=vec3(0.0);
+  vec3 d=world-uLamp0; float r=sqrt(dot(d,d));
+  lamp+=vec3(1.0,0.56,0.26)*(0.72/(1.0+r*r*0.9))*smoothstep(8.0,2.0,r);
+  d=world-uLamp1; r=sqrt(dot(d,d));
+  lamp+=vec3(1.0,0.56,0.26)*(0.72/(1.0+r*r*0.9))*smoothstep(8.0,2.0,r);
+  d=world-uLamp2; r=sqrt(dot(d,d));
+  lamp+=vec3(1.0,0.56,0.26)*(0.72/(1.0+r*r*0.9))*smoothstep(8.0,2.0,r);
+  return albedo*lamp;
+}
 void main(){
   vec3 N=normalize(vNormal);
-  float ndl=max(dot(N,uSunDir),0.0);
-  float vis=shadowPCF(vWorld+N*0.045, 0.0009, 1.0);
   vec3 albedo=vColor;
   vec3 emission=vec3(0.0);
-  float snowGrain=0.0;
+  float snowGrain=0.0, specScale=0.0;
   if(vMat<0.5){
+    // Loose drift snow: wind crust, boot-packed lane and two scales of ice grain.
     vec2 xz=vWorld.xz;
-    vec2 e=vec2(0.24,0.0);
-    float h0=fbm2(xz*0.42+vec2(5.1,2.7));
-    float hx=fbm2((xz+e.xy)*0.42+vec2(5.1,2.7));
-    float hz=fbm2((xz+e.yx)*0.42+vec2(5.1,2.7));
-    N=normalize(vec3(-(hx-h0)*0.95,1.0,-(hz-h0)*0.95));
-    ndl=max(dot(N,uSunDir),0.0);
+    float boot; float lane=trailMask(xz,boot);
+    vec2 e=vec2(0.19,0.0);
+    float h0=fbm2(xz*0.45+vec2(5.1,2.7));
+    float hx=fbm2((xz+e.xy)*0.45+vec2(5.1,2.7));
+    float hz=fbm2((xz+e.yx)*0.45+vec2(5.1,2.7));
+    N.xz+=vec2(-(hx-h0),-(hz-h0))*(0.95+0.35*noise2(xz*0.17));
+    N.xz*=1.0-0.30*lane;
+    N=normalize(N);
     float n=fbm2(xz*0.33+vec2(3.1,7.4));
     float n2=fbm2(xz*2.7+vec2(1.7,2.1));
-    albedo=vColor*(0.86+0.21*n);
-    albedo=mix(albedo, vec3(0.79,0.84,0.94), smoothstep(0.55,0.86,n)*0.25);
-    albedo += vec3(0.012,0.018,0.030)*(n2-0.5);
-    vec2 g=xz*13.0;
-    float h=hash12(floor(g));
-    vec2 gf=fract(g)-0.5;
-    snowGrain=smoothstep(0.17,0.02,length(gf))*step(0.947,h);
+    albedo=vColor*(0.82+0.23*n);
+    albedo=mix(albedo,vec3(0.79,0.84,0.94),smoothstep(0.55,0.86,n)*0.25);
+    albedo+=vec3(0.012,0.018,0.030)*(n2-0.5);
+    albedo*=mix(1.0,0.94,lane);
+    albedo*=mix(1.0,0.965,boot);
+    albedo=mix(albedo,vec3(0.72,0.79,0.90),boot*0.06);
+    vec2 g=xz*13.0, gf=fract(g)-0.5;
+    snowGrain=smoothstep(0.17,0.02,length(gf))*step(0.947,hash12(floor(g)));
+    vec2 g2=xz*37.0+vec2(2.1,9.3), gf2=fract(g2)-0.5;
+    snowGrain=max(snowGrain,0.75*smoothstep(0.20,0.025,length(gf2))*step(0.972,hash12(floor(g2))));
+    snowGrain*=1.0-boot*0.55;
+    specScale=0.07+0.66*snowGrain;
   } else if(vMat<1.5){
-    float u=abs(N.z)>abs(N.x)?vWorld.x:vWorld.z;
-    float seam=abs(fract(u*4.0)-0.5);
-    albedo=vColor*(0.81+0.19*smoothstep(0.0,0.43,seam))*(0.85+0.23*fbm2(vec2(u*7.0,vWorld.y*2.0)));
+    // Weathered timber: long grain, dark checks and fine weathering noise.
+    vec2 q=abs(N.z)>0.55?vec2(vWorld.x,vWorld.y):(abs(N.x)>0.55?vec2(vWorld.z,vWorld.y):vWorld.xz);
+    float grain=fbm2(vec2(q.x*3.2+q.y*0.35,q.y*12.0)+vAux*13.0);
+    float check=smoothstep(0.58,0.76,fbm2(vec2(q.x*0.92+q.y*0.12,q.y*27.0)+vAux*5.0));
+    albedo=vColor*(0.76+0.36*grain)*(1.0-0.26*check);
+    albedo+=vec3(0.032,0.021,0.010)*smoothstep(0.60,0.88,grain);
+    albedo*=0.86+0.20*noise2(q*vec2(11.0,31.0));
   } else if(vMat<2.5){
-    float n=fbm2(vWorld.xz*0.83+vec2(vWorld.y*0.8,1.4));
-    albedo=vColor*(0.93+0.11*n);
+    // Thick roof snow: soft pillows, blue hollows and a little glint.
+    float n=fbm2(vWorld.xz*0.9+vec2(vWorld.y*1.3,1.4));
+    float n2=noise2(vWorld.xz*7.0+vec2(vWorld.y*2.0,3.1));
+    albedo=vColor*(0.92+0.115*n);
+    albedo+=vec3(0.015,0.020,0.032)*(n2-0.5);
+    vec2 g=vWorld.xz*19.0+vec2(vWorld.y*7.0,3.0), gf=fract(g)-0.5;
+    snowGrain=smoothstep(0.19,0.025,length(gf))*step(0.958,hash12(floor(g)));
+    specScale=0.025+0.30*snowGrain;
   } else if(vMat<3.5){
-    float sn=smoothstep(0.43,0.86, 0.62*max(N.y,0.0)+0.38*fbm2(vWorld.xz*2.1+vWorld.y*0.7)+vAux*0.10);
-    albedo=mix(vColor, vec3(0.63,0.71,0.83), sn);
-    albedo*=0.86+0.18*noise2(vWorld.xy*8.0+vWorld.zz*7.0);
+    // Spruce boughs: individual needle speckle and wind-thin frost on the tips.
+    float nA=noise2(vec2(vWorld.x*25.0+vWorld.z*11.0,vWorld.y*32.0+vWorld.z*17.0));
+    float nB=noise2(vec2(vWorld.x*58.0-vWorld.z*20.0,vWorld.y*70.0+vWorld.z*31.0));
+    float mottle=fbm2(vWorld.xz*3.2+vWorld.y*0.8);
+    albedo=vColor*(0.55+0.55*(0.55*nA+0.45*nB))*(0.84+0.23*mottle);
+    albedo=mix(albedo,vColor*1.25,smoothstep(0.55,0.95,mottle)*0.25);
+    float frost=smoothstep(0.62,0.88,fbm2(vWorld.xz*5.0+vWorld.y*1.7)*0.8+max(N.y,0.0)*0.15+vAux*0.15);
+    albedo=mix(albedo,vec3(0.48,0.57,0.72),frost*0.16);
   } else if(vMat<4.5){
-    albedo=vColor*(0.80+0.35*fbm2(vec2(vWorld.x*8.0+vWorld.z*6.0,vWorld.y*2.0)));
+    // Bark: deep furrows on trunks and firewood sides.
+    float furrow=fbm2(vec2(vWorld.x*4.5+vWorld.z*3.1,vWorld.y*3.3));
+    float grain=fbm2(vec2(vWorld.x*9.0+vWorld.z*7.0,vWorld.y*16.0));
+    albedo=vColor*(0.66+0.55*grain)*(1.0-0.36*smoothstep(0.52,0.78,furrow));
   } else if(vMat<5.5){
+    // Warm rooms seen through thick storm glass: curtains, lamp, plant, rim frost.
     vec2 uv=vUV;
-    bool frame=uv.x<0.065||uv.x>0.935||uv.y<0.065||uv.y>0.935||abs(uv.x-0.5)<0.028||abs(uv.y-0.5)<0.028;
+    float bx=min(uv.x,1.0-uv.x), by=min(uv.y,1.0-uv.y);
+    bool frame=bx<0.055||by<0.055||abs(uv.x-0.5)<0.022||abs(uv.y-0.5)<0.022;
     if(frame){
-      albedo=vec3(0.036,0.024,0.018);
+      albedo=vec3(0.035,0.023,0.016)*(0.8+0.3*noise2(uv*vec2(35.0,13.0)));
     } else {
-      vec2 q=fract(uv*2.0);
-      float curtain=0.82+0.18*sin(uv.x*21.0+uv.y*2.0+sin(uv.y*9.0));
+      vec2 q=uv;
       float warm=vAux;
-      vec3 inside=mix(vec3(0.012,0.026,0.047), vec3(0.90,0.39,0.12), warm*curtain);
-      inside+=vec3(1.0,0.55,0.22)*warm*0.40*smoothstep(0.36,0.0,distance(q,vec2(0.5,0.45)));
-      emission=inside*(0.35+2.0*warm);
-      albedo=mix(vec3(0.028,0.045,0.07), vec3(0.07,0.035,0.018), warm);
+      float curtain=0.80+0.20*sin(uv.x*27.0+uv.y*2.2+sin(uv.y*11.0)*0.9);
+      float lampSpot=smoothstep(0.23,0.0,length((q-vec2(0.58,0.60))*vec2(1.0,1.16)));
+      vec3 cool=vec3(0.016,0.033,0.058)+vec3(0.07,0.12,0.19)*smoothstep(0.55,0.08,length((q-vec2(0.65,0.72))*vec2(1.0,0.9)));
+      vec3 warmCol=vec3(0.92,0.39,0.12);
+      vec3 inside=mix(cool,warmCol,warm*0.78)*curtain;
+      inside+=warmCol*warm*(0.22*lampSpot+0.08);
+      // heavier curtains pulled back to either side of the sash
+      float drape=smoothstep(0.21,0.065,uv.x)+smoothstep(0.79,0.935,uv.x);
+      inside*=1.0-0.46*drape*(0.80+0.20*sin(uv.y*31.0+uv.x*4.0));
+      // a little potted plant silhouetted on the inner sill
+      float plant=smoothstep(0.24,0.07,length((q-vec2(0.30,0.17))*vec2(1.0,1.9)))*0.28;
+      plant+=smoothstep(0.06,0.008,abs(q.x-0.30))*smoothstep(0.15,0.38,q.y)*step(0.18,q.y)*0.12;
+      inside*=1.0-plant;
+      // rime the sash and the four corners
+      float edge=min(bx,by);
+      float frost=smoothstep(0.16,0.012,edge)*(0.55+0.45*noise2(uv*vec2(19.0,31.0)));
+      inside=mix(inside,vec3(0.19,0.26,0.36)*(0.62+warm*0.45),frost*0.42);
+      emission=inside*(0.20+1.42*warm);
+      albedo=mix(vec3(0.027,0.042,0.065),vec3(0.075,0.036,0.018),warm);
     }
   } else if(vMat<6.5){
-    float n=fbm2(vWorld.xz*0.09+vec2(1.2,8.0));
-    float alt=clamp((vWorld.y+1.5)/22.0,0.0,1.0);
-    albedo=mix(vColor, vec3(0.44,0.51,0.62), smoothstep(0.25,0.85,alt)*0.55+0.18*n);
+    // Layered winter mountains: dark forest near the base, old snow above.
+    float strata=fbm2(vWorld.xz*vec2(0.028,0.07)+vec2(5.2,1.1));
+    float detail=fbm2(vWorld.xz*0.17+vec2(1.2,8.0));
+    float alt=clamp((vWorld.y+2.0)/32.0,0.0,1.0)*0.70+0.30*strata+0.08*detail;
+    float snow=smoothstep(0.45,0.72,alt);
+    vec3 rock=mix(vColor,vec3(0.055,0.085,0.14),0.28);
+    vec3 snowCol=vec3(0.46,0.55,0.69);
+    albedo=mix(rock,snowCol,snow*0.72);
+    albedo*=0.88+0.16*detail;
+  } else if(vMat<7.5){
+    // Irregular coursed masonry, with dark mortar joints and snow in the ledges.
+    bool topFace=abs(N.y)>0.6;
+    float along=(topFace||abs(N.x)>abs(N.z))?vWorld.x:vWorld.z;
+    float yy=topFace?vWorld.z:vWorld.y;
+    float row=floor(yy/0.215);
+    float fy=fract(yy/0.215);
+    float off=hash12(vec2(row,3.1));
+    float width=0.25+0.22*hash12(vec2(row,7.7));
+    float cx=(along+off*2.0)/width;
+    float col=floor(cx);
+    float fx=fract(cx);
+    float id=hash12(vec2(col,row+13.3));
+    float edge=min(min(fy,1.0-fy),min(fx,1.0-fx));
+    float joint=1.0-smoothstep(0.0,0.085,edge);
+    vec3 mortar=vec3(0.070,0.074,0.083);
+    vec3 stone=vColor*(0.72+0.52*id);
+    albedo=mix(stone,mortar,joint*0.88);
+    albedo*=0.80+0.32*fbm2(vec2(along*14.0,yy*14.0));
+    float topSnow=smoothstep(0.55,0.9,max(N.y,0.0)*0.6+fbm2(vWorld.xz*4.0)*0.4);
+    albedo=mix(albedo,vec3(0.58,0.66,0.80),topSnow*0.25*(1.0-joint*0.3));
+  } else if(vMat<8.5){
+    // Hewn, debarked logs. UV.x runs along the log, UV.y around its girth.
+    float u=vUV.x, w=vUV.y;
+    float warp=fbm2(vec2(u*0.52+vAux*9.0,w*3.4+vAux*2.7));
+    float grain=fbm2(vec2(u*1.5+vAux*15.0,w*15.0));
+    float check=smoothstep(0.58,0.75,fbm2(vec2(u*0.72+vAux*7.0,w*27.0)));
+    albedo=vColor*(0.72+0.44*grain)*(1.0-0.25*check);
+    albedo+=vec3(0.035,0.020,0.010)*smoothstep(0.62,0.90,warp);
+    albedo*=0.82+0.20*noise2(vec2(u*3.7,w*8.0));
+  } else if(vMat<9.5){
+    // Vertical boards and battens on the gables.
+    float bw=0.205, bx=vUV.x/bw, id=floor(bx), fx=fract(bx);
+    float groove=smoothstep(0.0,0.045,fx)*smoothstep(1.0,0.955,fx);
+    float grain=fbm2(vec2(vUV.x*3.8+id*1.7,vUV.y*7.0+id*0.3));
+    float ch=grain*(0.80+0.25*hash12(vec2(id,5.2)));
+    albedo=vColor*(0.76+0.36*ch);
+    albedo*=0.24+0.76*groove;
+    albedo*=0.88+0.20*noise2(vec2(vUV.x*16.0,vUV.y*4.0));
+  } else if(vMat<10.5){
+    albedo=mix(vColor,vec3(0.72,0.86,0.96),0.35);
+  } else if(vMat<11.5){
+    // Painted plank doors, worn at the edges, with a small warm glass pane.
+    vec2 uv=vUV;
+    float bx=uv.x*5.0, id=floor(bx), fx=fract(bx);
+    float seam=smoothstep(0.0,0.035,fx)*smoothstep(1.0,0.965,fx);
+    float grain=fbm2(vec2(uv.x*10.0+id*1.3,uv.y*11.0+id*0.7));
+    float wear=smoothstep(0.62,0.86,fbm2(uv*vec2(17.0,25.0)+vec2(vAux*3.0,0.0)));
+    albedo=vColor*(0.76+0.24*grain);
+    albedo*=0.34+0.66*seam;
+    albedo=mix(albedo,vec3(0.16,0.105,0.068),wear*0.28);
+    float rail=(1.0-smoothstep(0.015,0.030,abs(uv.y-0.18)))+(1.0-smoothstep(0.015,0.030,abs(uv.y-0.82)));
+    albedo*=1.0-0.22*clamp(rail,0.0,1.0);
+    vec2 wq=(uv-vec2(0.5,0.69))/vec2(0.14,0.105);
+    float winMask=step(abs(wq.x),1.0)*step(abs(wq.y),1.0);
+    float winFrame=smoothstep(0.82,0.97,max(abs(wq.x),abs(wq.y)));
+    float winCross=max(1.0-step(0.055,abs(wq.x)),1.0-step(0.055,abs(wq.y)));
+    albedo=mix(albedo,vec3(0.030,0.020,0.015),winMask*clamp(max(winFrame,winCross),0.0,1.0));
+    emission+=vec3(1.0,0.48,0.16)*vAux*winMask*(1.0-winFrame)*(1.0-winCross)*(1.6+0.35*sin(uv.y*90.0+id*3.0));
+  } else if(vMat<12.5){
+    // A hand lantern's warm panes; tiny irregular flicker.
+    float flick=0.88+0.12*sin(uTime*8.3+vWorld.z*4.1)+0.05*sin(uTime*14.7+vWorld.x*9.0);
+    albedo=vColor*0.62;
+    emission+=vColor*(1.55+0.65*flick)*vAux;
+  } else if(vMat<13.5){
+    // Iron fittings and brushed brass.
+    albedo=vColor*(0.72+0.44*noise2(vec2(vWorld.x*17.0+vWorld.y*9.0,vWorld.z*23.0)));
+    specScale=0.08+0.26*vAux;
+  } else if(vMat<14.5){
+    // Sawn log ends: growth rings and a dark cambium edge.
+    vec2 q=vUV-vec2(0.5);
+    float rr=length(q)*2.0;
+    float rings=0.5+0.5*sin(rr*24.0+fbm2(q*7.0+vAux*3.0)*3.6);
+    float crack=smoothstep(0.79,0.95,noise2(q*vec2(13.0,5.0)+vAux*11.0));
+    albedo=vColor*(0.74+0.29*rings)*(1.0-0.35*crack);
+    albedo*=mix(1.0,0.50,smoothstep(0.82,0.99,rr));
   } else {
-    float n=fbm2(vWorld.xz*2.6+vWorld.y*1.6);
-    albedo=vColor*(0.78+0.42*n);
+    albedo=vColor*(0.70+0.30*noise2(vWorld.xy*7.0+vWorld.zz*5.0));
   }
+  float ndl=max(dot(N,uSunDir),0.0);
+  float vis=shadowPCF(vWorld+N*0.045,0.0009,1.0);
   vec3 amb=mix(uGroundAmb,uSkyAmb,0.5+0.5*N.y);
-  vec3 col=albedo*(amb + uSunColor*ndl*vis) + emission;
+  vec3 col=albedo*(amb+uSunColor*ndl*vis)+emission;
+  col+=lampFill(vWorld,albedo);
+  vec3 V=normalize(uCamPos-vWorld);
   if(vMat<2.5){
-    vec3 V=normalize(uCamPos-vWorld);
     vec3 H=normalize(V+uSunDir);
     float sp=pow(max(dot(N,H),0.0),48.0)*vis*ndl;
-    col += uSunColor*sp*(vMat<0.5 ? 0.07+0.70*snowGrain : 0.022);
-  }
-  if(vMat>4.5 && vMat<5.5){
-    vec3 V=normalize(uCamPos-vWorld);
+    col+=uSunColor*sp*specScale;
+  } else if(vMat>9.5 && vMat<10.5){
+    vec3 H=normalize(V+uSunDir);
+    float sp=pow(max(dot(N,H),0.0),96.0)*vis*ndl;
+    float fr=pow(1.0-max(dot(N,V),0.0),2.5);
+    float back=max(dot(-N,uSunDir),0.0);
+    col+=uSunColor*sp*1.1+vec3(0.25,0.38,0.56)*fr*(0.15+0.25*ndl)+uSunColor*vec3(0.34,0.50,0.72)*back*vis*0.42;
+  } else if(vMat>4.5 && vMat<5.5){
     float fr=pow(1.0-max(dot(N,V),0.0),3.0);
-    col += vec3(0.15,0.24,0.39)*fr*0.30;
+    col+=vec3(0.15,0.24,0.39)*fr*0.30;
+  } else if(vMat>12.5 && vMat<13.5){
+    vec3 H=normalize(V+uSunDir);
+    float sp=pow(max(dot(N,H),0.0),36.0)*vis*ndl;
+    col+=uSunColor*sp*specScale;
   }
   vec3 rd=normalize(vWorld-uCamPos);
   float dist=length(vWorld-uCamPos);
@@ -1086,6 +1671,7 @@ void main(){
   float fog=1.0-exp(-max(dist-5.0,0.0)*uFogDensity);
   outColor=vec4(mix(col,fogCol,fog),1.0);
 }`;
+
 
 const SHADOW_VS = `#version 300 es
 precision highp float;
@@ -1679,6 +2265,7 @@ function renderFrame(time){
   bindTex(0,RT.shadowTex); u1i(P.scene,'uShadowMap',0);
   u1f(P.scene,'uShadowTexel',1/RT.shadowSize);
   u1f(P.scene,'uFogDensity',0.0027); u1f(P.scene,'uTime',time);
+  u3f(P.scene,'uLamp0',LAMPS[0]); u3f(P.scene,'uLamp1',LAMPS[1]); u3f(P.scene,'uLamp2',LAMPS[2]);
   gl.bindVertexArray(sceneVao);
   gl.drawArrays(gl.TRIANGLES,0,MESH_VERTEX_COUNT);
   gl.bindVertexArray(null);
