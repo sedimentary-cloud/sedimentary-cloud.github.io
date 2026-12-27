@@ -377,22 +377,22 @@ function mat4LookAt(eye, target, up){
 const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
-    windSpeed:1.05, windDir:-28, fallSpeed:0.51, nearDensity:4, nearFar:35, farDensity:54,
-    lutPreset:'mixed', defect:0.18, nearBrightness:1.0, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0,
+    windSpeed:0.20, windDir:-28, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:150,
+    lutPreset:'mixed', defect:0.18, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0,
     focus:100, fstop:2.8, fov:52, exposure:0, bloom:10,
     camYaw:-2, camPitch:3.6,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
-    windSpeed:0.85, windDir:-16, fallSpeed:0.45, nearDensity:4, nearFar:35, farDensity:76,
-    lutPreset:'plates', defect:0.28, nearBrightness:1.0, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0,
+    windSpeed:0.20, windDir:-16, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:150,
+    lutPreset:'plates', defect:0.28, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0,
     focus:100, fstop:4, fov:50, exposure:0.1, bloom:10,
     camYaw:5, camPitch:2.4,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
-    windSpeed:1.25, windDir:-35, fallSpeed:0.54, nearDensity:6, nearFar:35, farDensity:32,
-    lutPreset:'columns', defect:0.35, nearBrightness:1.0, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0,
+    windSpeed:0.20, windDir:-35, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:150,
+    lutPreset:'columns', defect:0.35, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0,
     focus:100, fstop:1.4, fov:45, exposure:0.15, bloom:10,
     camYaw:-3.5, camPitch:3.7,
   },
@@ -557,7 +557,7 @@ function bindRange(id, key, fmt){
 for(const b of RANGE_BINDINGS) bindRange(b[0], b[1], b[2]);
 function syncAllRanges(){ for(const b of RANGE_BINDINGS) syncRange(b[0]); }
 
-// ── Scene geometry: hand-built timber cabins, snow-laden spruces, ridges ─────
+// ── Scene geometry: hand-built timber cabins and snowy ridges ────────────────
 // The scene stays deliberately stylised, but the surfaces now carry real
 // structure: loose snow drifts and a trodden path, log courses with cut ends,
 // plank gables, masonry joints, heavy roof snow, rime, icicles and firewood.
@@ -567,10 +567,8 @@ const MAT = {
 };
 const COL = {
   ground:[0.77, 0.82, 0.90], snow:[0.76, 0.82, 0.91], roof:[0.74, 0.80, 0.91],
-  boughSnow:[0.625, 0.705, 0.825],
   wood:[0.145, 0.086, 0.052], wood2:[0.112, 0.068, 0.043], trim:[0.075, 0.047, 0.029],
   woodCut:[0.38, 0.275, 0.175],
-  spruce:[0.028, 0.067, 0.045], spruce2:[0.039, 0.081, 0.052],
   bark:[0.060, 0.042, 0.032], stone:[0.19, 0.20, 0.225], stoneLight:[0.30, 0.31, 0.34],
   chink:[0.023, 0.018, 0.014], iron:[0.028, 0.031, 0.037], brass:[0.34, 0.24, 0.11],
   ice:[0.58, 0.75, 0.89], lamp:[1.00, 0.62, 0.30],
@@ -581,18 +579,6 @@ const SITE_HOUSES = [
   {x0:-13.2,x1:-6.0,z0:-13.2,z1:2.0},
   {x0:5.8,x1:13.4,z0:-14.2,z1:1.2},
   {x0:-2.8,x1:2.8,z0:-24.2,z1:-18.8},
-];
-const TREES = [
-  [-4.45, 0.35, 6.25, 1.62, 101],
-  [ 4.35,-4.65, 5.85, 1.52, 102],
-  [-3.85,-8.85, 5.02, 1.36, 103],
-  [ 4.38,-9.55, 6.65, 1.73, 104],
-  [ 0.92,-16.7, 4.80, 1.32, 105],
-  [-11.2,-16.8, 8.40, 2.15, 106],
-  [10.55,-17.0, 8.85, 2.24, 107],
-  [-7.2,-18.1, 6.50, 1.80, 108],
-  [14.9,-7.8, 7.20, 1.85, 109],
-  [-14.8,-4.6, 6.9, 1.74, 110],
 ];
 const FENCES = [[1.65, 5.05, -5.75, 208], [-5.0, -2.7, -13.9, 209]];
 const LAMPS = [
@@ -728,11 +714,6 @@ function snowHeightAt(x,z){
   h -= lane*0.075;
   // Drifts bank up against walls and chimney footings.
   for(const b of SITE_HOUSES) h += 0.30*Math.exp(-rectDist(x,z,b.x0,b.x1,b.z0,b.z1)*1.7);
-  // Fir trees collect little white skirts around their trunks.
-  for(const t of TREES){
-    const dx=x-t[0], dz=z-t[1];
-    h += 0.14*Math.exp(-(dx*dx+dz*dz)/(0.55 + t[3]*t[3]*0.28));
-  }
   // Low windrows along the two fences.
   for(const f of FENCES){
     const dz=z-f[2], along=smooth(f[0]-0.5,f[0],x)*(1-smooth(f[1],f[1]+0.5,x));
@@ -1025,105 +1006,6 @@ function addFence(x0,x1,z,seed=1){
   addBeam([posts[1][0],0.16,z-0.055],[posts[0][0],0.61,z-0.055],0.026,0.023,6,COL.wood2,MAT.LOG,0.5,null,null,true,rng()*TAU);
 }
 function lerp2(a,b,t){ return a+(b-a)*t; }
-function addSpruce(x,z,h,r,seed=1){
-  const rng=mulberry32(seed);
-  const trunkR=Math.max(0.075,0.019*h);
-  addBeam([x,0,z],[x,h*0.97,z],trunkR,trunkR*0.22,9,COL.bark,MAT.BARK,0.3,MAT.LOG_END,COL.woodCut,true,rng()*TAU);
-  const layers=Math.max(7,Math.round(h*1.48));
-  const baseY=h*0.115;
-  for(let li=0; li<layers; li++){
-    const t=li/(layers-1);
-    const yy=baseY+(h*0.91-baseY)*t;
-    const rr=Math.max(0.055, r*Math.pow(1-t*0.90,0.9));
-    const nb=Math.max(5, Math.round(11.2-4.7*t+(rng()-0.5)*1.8));
-    const ang0=rng()*TAU;
-    for(let bi=0; bi<nb; bi++){
-      const ang=ang0+bi/nb*TAU+(rng()-0.5)*0.32;
-      const len=rr*(0.80+0.43*rng());
-      if(len<0.13) continue;
-      const dx=Math.cos(ang), dz=Math.sin(ang), px=-dz, pz=dx;
-      const droop=len*(0.29+0.16*rng())*(1-t*0.32);
-      const rise=len*(0.06+0.06*rng());
-      const halfMul=0.82+0.26*rng();
-      const top=[],bot=[],mid=[],midBot=[];
-      for(let si=0; si<3; si++){
-        const s=[0,0.52,1][si];
-        const rad=rr*0.07+len*s;
-        const sway=Math.sin(s*PI*0.82)*rise;
-        const cy=yy+sway-droop*s*s;
-        const half=len*(0.031+0.142*Math.pow(Math.sin(PI*Math.min(0.98,s*0.93+0.07)),0.82))*halfMul;
-        const edgeDrop=half*0.44;
-        mid.push([x+dx*rad,cy,z+dz*rad]);
-        top.push([x+dx*rad+px*half,cy-edgeDrop,z+dz*rad+pz*half]);
-        bot.push([x+dx*rad-px*half,cy-edgeDrop,z+dz*rad-pz*half]);
-        midBot.push([x+dx*rad,cy-0.035,z+dz*rad]);
-      }
-      const cc=(li+bi)&1?COL.spruce:COL.spruce2;
-      const shade=0.80+0.34*rng();
-      const c=scaleColor(cc,shade);
-      const under=scaleColor(cc,shade*0.46);
-      for(let q=0;q<2;q++){
-        quadFacing(mid[q],top[q],top[q+1],mid[q+1],[0,1,0],c,MAT.SPRUCE,0.25,0,0,0,0);
-        quadFacing(mid[q],bot[q],bot[q+1],mid[q+1],[0,1,0],c,MAT.SPRUCE,0.25,0,0,0,0);
-        const d0=mul3(midBot[q],1), d1=mul3(midBot[q+1],1);
-        const t0=add3(top[q],[0,-0.025,0]), t1=add3(top[q+1],[0,-0.025,0]);
-        const b0=add3(bot[q],[0,-0.025,0]), b1=add3(bot[q+1],[0,-0.025,0]);
-        quadFacing(d0,t0,t1,d1,[0,-1,0],under,MAT.SPRUCE,0.1,0,0,0,0);
-        quadFacing(d0,b0,b1,d1,[0,-1,0],under,MAT.SPRUCE,0.1,0,0,0,0);
-      }
-      // snow resting in the saddle of a bough
-      if(rng()<0.65){
-        const sTop=[],sBot=[],sMid=[];
-        for(let si=0; si<3; si++){
-          const s=[0.17,0.62,1][si];
-          const rad=rr*0.07+len*s;
-          const cy=yy+Math.sin(s*PI*0.82)*rise-droop*s*s+0.028;
-          const half=len*(0.018+0.080*Math.pow(Math.sin(PI*Math.min(0.98,s*0.93+0.07)),0.82))*halfMul;
-          sMid.push([x+dx*rad,cy,z+dz*rad]);
-          sTop.push([x+dx*rad+px*half,cy-half*0.25,z+dz*rad+pz*half]);
-          sBot.push([x+dx*rad-px*half,cy-half*0.25,z+dz*rad-pz*half]);
-        }
-        for(let q=0;q<2;q++){
-          quadFacing(sMid[q],sTop[q],sTop[q+1],sMid[q+1],[0,1,0],COL.boughSnow,MAT.ROOF,0.2,0,0,0,0);
-          quadFacing(sMid[q],sBot[q],sBot[q+1],sMid[q+1],[0,1,0],COL.boughSnow,MAT.ROOF,0.2,0,0,0,0);
-        }
-      }
-      // Short lateral sprays break the silhouette into real needle clusters.
-      if(len>0.42 && li<layers-1){
-        for(let si=0;si<2;si++){
-          if(rng()>0.56) continue;
-          const s0=[0.34,0.64][si]+0.10*rng();
-          const ta=ang+(si?1:-1)*(0.52+0.26*rng());
-          const tdx=Math.cos(ta), tdz=Math.sin(ta), tpx=-tdz, tpz=tdx;
-          const tl=len*(0.27+0.13*rng());
-          const startRad=rr*0.07+len*s0;
-          const startY=yy+Math.sin(s0*PI*0.82)*rise-droop*s0*s0;
-          const tDrop=tl*(0.30+0.16*rng()), tRise=tl*(0.04+0.04*rng());
-          const tMul=0.86+0.20*rng();
-          const sm=[],st=[],sb=[];
-          for(let q=0;q<3;q++){
-            const u=[0,0.58,1][q], rad=startRad+tl*u;
-            const cy=startY+tRise*Math.sin(u*PI*0.9)-tDrop*u*u;
-            const half=tl*(0.026+0.115*Math.sin(PI*Math.min(0.99,u*0.92+0.08)))*tMul;
-            sm.push([x+tdx*rad,cy,z+tdz*rad]);
-            st.push([x+tdx*rad+tpx*half,cy-half*0.42,z+tdz*rad+tpz*half]);
-            sb.push([x+tdx*rad-tpx*half,cy-half*0.42,z+tdz*rad-tpz*half]);
-          }
-          for(let q=0;q<2;q++){
-            quadFacing(sm[q],st[q],st[q+1],sm[q+1],[0,1,0],c,MAT.SPRUCE,0.25,0,0,0,0);
-            quadFacing(sm[q],sb[q],sb[q+1],sm[q+1],[0,1,0],c,MAT.SPRUCE,0.25,0,0,0,0);
-          }
-        }
-      }
-    }
-  }
-  // a small tuft of leader twigs closes the spire
-  for(let k=0;k<5;k++){
-    const a=k/5*TAU+rng();
-    const len=h*(0.035+0.018*rng()), y=h*(0.92+0.02*rng());
-    addBeam([x,y,z],[x+Math.cos(a)*len*0.7,y-len*0.35,z+Math.sin(a)*len*0.7],0.014,0.003,5,COL.spruce2,MAT.SPRUCE,0.3,null,null,false);
-  }
-}
 function addRidge(z, seed, baseC, topC, amp, stepX=13, baseY=-1.5){
   const rng=mulberry32(seed);
   const xs=[], hs=[];
@@ -1177,8 +1059,6 @@ function buildSceneMesh(){
   addWoodpile(-6.0,-3.35,411);
   // hand lanterns beside each door
   for(const l of LAMPS) addLantern(l,[0,0,1],1);
-  // snow-laden spruces, placed so the low sun still slips through the gap
-  for(const t of TREES) addSpruce(t[0],t[1],t[2],t[3],t[4]);
   // split-rail fences
   for(const f of FENCES) addFence(f[0],f[1],f[2],f[3]);
   // layered mountain silhouettes; fog turns them into blue paper cut-outs
@@ -2468,8 +2348,8 @@ canvas.addEventListener('pointerdown',e=>{
 canvas.addEventListener('pointermove',e=>{
   if(!dragOn || e.pointerId!==dragId) return;
   const dx=e.clientX-dragX, dy=e.clientY-dragY; dragX=e.clientX; dragY=e.clientY;
-  S.camYaw += dx*0.115;
-  S.camPitch -= dy*0.10;
+  S.camYaw -= dx*0.115;
+  S.camPitch += dy*0.10;
 });
 function endDrag(e){
   if(!dragOn || (e && e.pointerId!==dragId)) return;
