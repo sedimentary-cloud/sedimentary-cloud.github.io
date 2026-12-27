@@ -75,7 +75,7 @@ h1{font-size:21px;letter-spacing:.04em;line-height:1.25;margin:2px 0 0;font-weig
 .sideScroll::-webkit-scrollbar{width:7px}
 .sideScroll::-webkit-scrollbar-thumb{background:#21364b;border-radius:4px}
 .sec{border-bottom:1px solid var(--line)}
-.sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:9px 0 6px;
+.sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:8px 0 5px;
   color:var(--ice);font:10px/1.2 var(--mono);letter-spacing:.15em;text-transform:uppercase;user-select:none}
 .sec>summary::-webkit-details-marker{display:none}
 .sec>summary::before{content:"+";width:11px;color:var(--dim);font-size:12px;letter-spacing:0}
@@ -214,7 +214,7 @@ select:hover,select:focus{border-color:var(--line2)}
         </div>
       </details>
 <details class="sec" open>
-        <summary>冰晶散射 <span class="tiny">预烘焙 / 可导入</span></summary>
+        <summary>散射表 <span class="tiny">预烘焙 / 可导入</span></summary>
         <div class="secBody">
           <div class="selectCtrl"><span>散射表</span>
             <div class="lutPick"><select id="lutPreset" aria-label="散射表"></select>
@@ -223,11 +223,33 @@ select:hover,select:focus{border-color:var(--line2)}
           <div class="lutImportMsg" id="lutImportState" hidden></div>
           <div class="prevWrap"><canvas id="lutPrev" aria-label="当前 2D 散射表预览"></canvas>
             <div class="prevCap"><span>相对太阳的 2D 散射</span><b id="lutAltCap"></b></div></div>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">表来自 GPU 几何光学 Monte Carlo 的出射方向统计（WebGL2 变换反馈 + GPU 角直方图，每张 50 亿条光线，含折射、内反射与 9 波段色散）；固定太阳高度，901 × 451 采样（约 0.2° × 0.4°），取向展宽也已收窄。每颗闪光的颜色取自它所在散射方向的色散色，而不是统一涂白。页面运行时只查表，不追迹冰晶。「导入」读取 ice_halo.html 的「导出散射表」文件（DDSCT/1，PGF32v1 float32）：保留其 θ/φ 分辨率，自动折叠 φ、按亮度积分归一，并做三通道灰度世界白平衡；物理光学全天空表在折叠时会平均 ±φ。</div></details>
+        </div>
+      </details>
+<details class="sec" open>
+        <summary>远近与大气 <span class="tiny">亮度 / 尘量 / 霾</span></summary>
+        <div class="secBody">
+          <div class="ctrlGrid">
+          <label class="ctrl"><div class="ctrlTop"><span>远近分界</span><output id="nearFarOut"></output></div>
+            <input id="nearFar" type="range" min="6" max="60" step="1"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>近晶亮度</span><output id="nearBrightnessOut"></output></div>
+            <input id="nearBrightness" type="range" min="-2" max="0.3010299957" step="0.001"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>远处尘量</span><output id="farDensityOut"></output></div>
+            <input id="farDensity" type="range" min="0" max="50" step="1"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>Mie 霾浓度</span><output id="mieHazeOut"></output></div>
+            <input id="mieHaze" type="range" min="0" max="200" step="1"></label>
+          </div>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">「近晶亮度」调近处逐颗冰晶的总亮度，「远处尘量」调远处由散射表积分成的尘雾亮度，两者共同决定近 / 远场的亮度比例；「远近分界」决定从哪一深度开始由逐颗显示切换为体积尘雾。近处逐颗显示，小于「远近分界」的冰晶计入近晶；更远处由同一张散射表积分。远处尘量是相对密度，不是某个有界区间里的总数：从「远近分界」起一直积分到实际可见深度，不设绝对距离或高度上限，高度方向也按同一密度处理；同样立体角里越远冰晶越多。物体与大气共用消光路径：τ_total=τ_Mie+τ_尘，物体颜色按 e^(−τ_total) 衰减，再叠加 Mie 霾散射与远尘散射表散射。天空底图是大气入辐射边界，不重复消光；「Mie 霾浓度」也改变背景天空，0% 更清透偏深蓝，100% 为当前渐变，200% 更偏灰白。Mie 背景霾的基准消光系数为 0.0010/m（从 5 m 起连续），「Mie 霾浓度」100% 对应此基准，0% 关闭、最高 200%。近晶亮度以 100 万颗为基准（1.00× = 100 万颗时每颗增益 0.005，可调范围 0.01×–2.00×）；增减近晶数量时，系统会自动反向调整每颗的增益，保持近场总亮度不变。</div></details>
+        </div>
+      </details>
+<details class="sec">
+        <summary>近晶闪烁 <span class="tiny">晶面 / 色散 / 脉冲</span></summary>
+        <div class="secBody">
           <div class="ctrlGrid">
           <label class="ctrl"><div class="ctrlTop"><span>晶面误差</span><output id="defectOut"></output></div>
             <input id="defect" type="range" min="0" max="50" step="0.01"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>近晶亮度</span><output id="nearBrightnessOut"></output></div>
-            <input id="nearBrightness" type="range" min="-2" max="0.3010299957" step="0.001"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>闪光色散</span><output id="chromaOut"></output></div>
+            <input id="chroma" type="range" min="0" max="3" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>闪光扫动随机性</span><output id="glintSweepRandomOut"></output></div>
             <input id="glintSweepRandom" type="range" min="0" max="2" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>脉冲频率</span><output id="pulseFrequencyOut"></output></div>
@@ -236,12 +258,8 @@ select:hover,select:focus{border-color:var(--line2)}
             <input id="pulseStrength" type="range" min="0" max="100" step="0.5"></label>
           <label class="ctrl"><div class="ctrlTop"><span>脉冲持续时间</span><output id="pulseDurationOut"></output></div>
             <input id="pulseDuration" type="range" min="20" max="250" step="5"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>闪光色散</span><output id="chromaOut"></output></div>
-            <input id="chroma" type="range" min="0" max="3" step="0.05"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>远近分界</span><output id="nearFarOut"></output></div>
-            <input id="nearFar" type="range" min="6" max="60" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">表来自 GPU 几何光学 Monte Carlo 的出射方向统计（WebGL2 变换反馈 + GPU 角直方图，每张 50 亿条光线，含折射、内反射与 9 波段色散）；固定太阳高度，901 × 451 采样（约 0.2° × 0.4°），取向展宽也已收窄。每颗闪光的颜色取自它所在散射方向的色散色，而不是统一涂白；小于「远近分界」的冰晶逐颗显示，更远处由平均散射接管。页面运行时只查表，不追迹冰晶。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。脉冲闪光在每个 lobe 上独立随机重触发，只乘亮度、不改位置与色散：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。「导入」读取 ice_halo.html 的「导出散射表」文件（DDSCT/1，PGF32v1 float32）：保留其 θ/φ 分辨率，自动折叠 φ、按亮度积分归一，并做三通道灰度世界白平衡；物理光学全天空表在折叠时会平均 ±φ。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。脉冲闪光在每个 lobe 上独立随机重触发，只乘亮度、不改位置与色散：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -277,7 +295,7 @@ select:hover,select:focus{border-color:var(--line2)}
         </div>
       </details>
 <details class="sec">
-        <summary>风与尘 <span class="tiny">粒子状态</span></summary>
+        <summary>风与粒子 <span class="tiny">风场 / 下落 / 数量</span></summary>
         <div class="secBody">
           <div class="ctrlGrid">
           <label class="ctrl"><div class="ctrlTop"><span>风速</span><output id="windSpeedOut"></output></div>
@@ -290,12 +308,8 @@ select:hover,select:focus{border-color:var(--line2)}
             <input id="driftRandom" type="range" min="0" max="2" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>近晶数量</span><output id="nearDensityOut"></output></div>
             <input id="nearDensity" type="range" min="0" max="100" step="0.01"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>远处尘量</span><output id="farDensityOut"></output></div>
-            <input id="farDensity" type="range" min="0" max="50" step="1"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>Mie 霾浓度</span><output id="mieHazeOut"></output></div>
-            <input id="mieHaze" type="range" min="0" max="200" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。「远处尘量」是相对密度，不是某个有界区间里的总数：从「远近分界」起一直积分到实际可见深度，不设绝对距离或高度上限，高度方向也按同一密度处理。物体与大气现用同一条消光路径：τ_total=τ_Mie+τ_尘，物体颜色按 e^(−τ_total) 衰减，再叠加 Mie 霾散射与远尘散射表散射；天空底图是大气入辐射边界，不重复消光。「Mie 霾浓度」也改变背景天空：0% 更清透偏深蓝，100% 为当前渐变，200% 更偏灰白。Mie 背景霾的基准消光系数为 0.0010/m（从 5 m 起连续），「Mie 霾浓度」100% 对应此基准，0% 关闭、最高 200%。远尘的消光与散射由「远处尘量」单独控制。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。近晶亮度以 100 万颗为基准（1.00× = 100 万颗时每颗增益 0.005，可调范围 0.01×–2.00×）；增减近晶数量会自动反向调整每颗的闪耀增益，保持总亮度一致。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光。风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。近晶数量按当前可见场内的颗粒数计；增减近晶数量时，系统会自动反向调整每颗的闪耀增益，保持近场总亮度不变。</div></details>
         </div>
       </details>
 <details class="sec">
