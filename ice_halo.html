@@ -2913,6 +2913,45 @@ in vec3 vColor;
 out vec4 o;
 void main(){ o = vec4(vColor, 1.0); }`;
 
+// Geometric-optics angular histogram splat (GPU baking for 2D scattering tables).
+// a_dw = (exit direction, weight); sky = -exit direction is the visible light direction.
+// theta = angle from sun (observer->sun); phi uses the vertical plane (0 = up).
+const HIST_VS = `#version 300 es
+precision highp float;
+precision highp int;
+layout(location=0) in vec4 a_dw;
+uniform vec3 uToSun;
+uniform int uK;
+uniform int uNB;
+uniform sampler2D uBandTex;
+out vec3 vColor;
+uint hash32(uint x){ x ^= x>>16; x *= 0x7feb352du; x ^= x>>15; x *= 0x846ca68bu; x ^= x>>16; return x; }
+void main(){
+  vColor = vec3(0.0);
+  if(a_dw.w <= 0.0){ gl_Position = vec4(2.0,2.0,2.0,1.0); gl_PointSize = 1.0; return; }
+  vec3 sky = -a_dw.xyz;
+  vec3 toSun = normalize(uToSun);
+  float ct = clamp(dot(normalize(sky), toSun), -1.0, 1.0);
+  float theta = acos(ct);
+  // Same folded frame as the diamond-dust renderer and the old CPU bake:
+  // k = propagation from the sun, o = exit propagation (-sky), e1 = projected up,
+  // e2 = cross(k,e1), phi = atan2(o·e2, o·e1). (Earlier scribble used +sky and
+  // cross(toSun,e1), which mirrored phi to pi-phi and reversed up/down in the sky.)
+  vec3 k = -toSun;
+  vec3 up = vec3(0.0,0.0,1.0);
+  vec3 e1 = normalize(up - dot(up,k)*k);
+  vec3 e2 = normalize(cross(k,e1));
+  vec3 o = -sky;
+  float phi = atan(dot(o,e2), dot(o,e1));
+  float absPhi = abs(phi);
+  gl_Position = vec4(absPhi/3.141592653589793*2.0-1.0, theta/3.141592653589793*2.0-1.0, 0.0, 1.0);
+  gl_PointSize = 1.0;
+  int ray = gl_VertexID/uK;
+  int band = int(hash32(uint(ray) ^ 0x85ebca6bu) % uint(uNB));
+  vec4 bc = texelFetch(uBandTex, ivec2(band,0), 0);
+  vColor = bc.rgb * a_dw.w;
+}`;
+
 const TONE_VS = `#version 300 es
 precision highp float;
 out vec2 vUV;
@@ -2963,8 +3002,8 @@ function makeProgram(vsSrc, fsSrc, tfVaryings, name){
 
 const MAX_EXITS = 14;              // hits 上限 12：外反射 + 0..12 次内反射出射
 const GL_OK = !!(gl && extCBF);
-let splatProg = null, toneProg = null;
-let SU = null, OU = null;
+let splatProg = null, toneProg = null, histProg = null;
+let SU = null, OU = null, HU = null;
 let bandTex = null, accumTex = null, fbo = null, tfBuf = null, traceVAO = null, splatVAO = null, tf = null;
 const MAX_BATCH = 1<<21;
 let tfCap = 0, tfK = 0;
@@ -2996,8 +3035,10 @@ function getTraceProgram(k){
 if(GL_OK){
   splatProg = makeProgram(SPLAT_VS, SPLAT_FS, null, 'splat');
   toneProg  = makeProgram(TONE_VS, TONE_FS, null, 'tone');
+  histProg  = makeProgram(HIST_VS, SPLAT_FS, null, 'hist');
   SU = locs(splatProg, ['uCam','uFov','uCosMax','uOneMinusCosMax','uTanMax','uLens','uK','uNB','uGround','uBandTex']);
   OU = locs(toneProg, ['uAccum','uScale','uExposure']);
+  HU = locs(histProg, ['uToSun','uK','uNB','uBandTex']);
 
   // ================= §3 着色器资源（纹理 / 缓冲 / TF） =================
   bandTex = gl.createTexture();
@@ -4007,7 +4048,7 @@ function ensureTF(n,kx){
   tfK = kx;
 }
 
-function renderPass(n, seed, kx){
+function renderPass(n, seed, kx, histMode){
   ensureTF(n,kx);
   const item = getTraceProgram(kx);
   if(!item) return;
@@ -4060,6 +4101,18 @@ function renderPass(n, seed, kx){
   gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
   gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
 
+  if(histMode){
+    if(!histProg) return;
+    gl.useProgram(histProg);
+    gl.uniform3f(HU.uToSun, sun[0], sun[1], sun[2]);
+    gl.uniform1i(HU.uK, kx);
+    gl.uniform1i(HU.uNB, NBANDS);
+    gl.uniform1i(HU.uBandTex, 0);
+    gl.bindVertexArray(splatVAO);
+    gl.drawArrays(gl.POINTS, 0, n*kx);
+    gl.bindVertexArray(null);
+    return;
+  }
   if(window.__nosplat) return;
   gl.useProgram(splatProg);
   gl.uniformMatrix3fv(SU.uCam, false, cameraMatrix(state.camAlt, state.camAz));
@@ -4109,6 +4162,96 @@ function renderBatch(n, skipTone){
   gl.bindVertexArray(null);
   state.samples += n;
 }
+
+// ================= GPU geometric scattering-table bake =================
+// Reuses the GPU trace/transform-feedback pass; a histogram splat maps each
+// exit direction to folded (theta, |phi|) and additively accumulates RGB into
+// an RGBA32F target. No PGOM/physical optics is involved.
+let ghistTex = null, ghistFbo = null, ghistW = 0, ghistH = 0;
+function initGeoHistogram(w, h){
+  w = Math.max(16, Math.min(2048, w|0));
+  h = Math.max(16, Math.min(2048, h|0));
+  if(!GL_OK || !histProg || !splatVAO) throw new Error('WebGL2 几何 GPU 不可用');
+  if(!ghistTex) ghistTex = gl.createTexture();
+  if(!ghistFbo) ghistFbo = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D, ghistTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, ghistFbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ghistTex, 0);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
+    throw new Error('几何直方图浮点帧缓冲不完整');
+  gl.viewport(0,0,w,h);
+  gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  ghistW = w; ghistH = h;
+}
+function renderHistBatch(n, seed){
+  const ci = pickCrystal();
+  curCry = state.crystals[ci];
+  const d = crystalAt(ci);
+  planes = d.planes; faceAreas = d.areas; faceCount = d.faceCount;
+  h2 = d.h2; zTop = d.zTop; zBot = d.zBot; aTop = d.aTop; aBot = d.aBot; S = d.S; isPyr = d.isPyr;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, ghistFbo);
+  gl.viewport(0,0,ghistW,ghistH);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.disable(gl.DEPTH_TEST);
+  renderPass(n, seed, state.hits + 2, true);
+}
+window.__geoBakeTable = async function(opts){
+  opts = opts || {};
+  if(!GL_OK || (typeof cpuMode !== 'undefined' && cpuMode)) throw new Error('需要 WebGL2 几何 GPU');
+  if(window.__geoBakeBusy) throw new Error('几何散射表烘焙已在进行');
+  const rays = Math.max(1, Math.floor(+opts.rays || 1000000));
+  const thetaBins = Math.max(16, Math.min(2048, Math.floor(+opts.thetaBins || 721)));
+  const phiBins = Math.max(16, Math.min(2048, Math.floor(+opts.phiBins || 361)));
+  const batchLog2 = Math.max(14, Math.min(21, Math.floor(+opts.batchLog2 || 19)));
+  window.__geoBakeBusy = true;
+  const wasRunning = state.running;
+  state.running = false;
+  if(rafId){ cancelAnimationFrame(rafId); rafId = 0; }
+  initGeoHistogram(phiBins, thetaBins);
+  const batch = 1 << batchLog2;
+  let done = 0;
+  const t0 = performance.now();
+  window.__geoBakeProgress = { done:0, rays, thetaBins, phiBins };
+  try{
+    while(done < rays){
+      const n = Math.min(batch, rays - done);
+      renderHistBatch(n, (state.seed + done) >>> 0);
+      done += n;
+      window.__geoBakeProgress.done = done;
+      if((done % (batch * 4)) === 0 || (performance.now() - t0) % 137 < 1){
+        gl.flush();
+        await new Promise(r=>setTimeout(r, 0));
+      }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ghistFbo);
+    const px = new Float32Array(phiBins * thetaBins * 4);
+    gl.readPixels(0, 0, phiBins, thetaBins, gl.RGBA, gl.FLOAT, px);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    const cpuCrystals = (typeof snapshotCrystals === 'function') ? snapshotCrystals() : null;
+    const result = { width:phiBins, height:thetaBins, data:px, rays:done, thetaBins, phiBins,
+      timeMs: performance.now() - t0, sunAltDeg: state.alt, sourceTempK: state.temp,
+      sunDiameterDeg: state.dia, crystals:cpuCrystals };
+    window.__geoBakeProgress = { done, rays, elapsedMs:result.timeMs };
+    window.__geoBakeBusy = false;
+    state.running = wasRunning;
+    if(wasRunning){ if(typeof syncRunUI === 'function') syncRunUI(); if(!rafId) loop(performance.now()); }
+    return result;
+  }catch(err){
+    window.__geoBakeBusy = false;
+    state.running = wasRunning;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    throw err;
+  }
+};
 
 let lastT = 0, fps = 0, rafId = 0, frameCount = 0;
 // 曝光锚点 = 每光线均值 × EV_ANCHOR。
