@@ -261,7 +261,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>脉冲持续时间</span><output id="pulseDurationOut"></output></div>
             <input id="pulseDuration" type="range" min="20" max="250" step="5"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。条纹沿近晶的屏幕运动方向拉长，方向与角速度来自风、下落和视场；帧率越低曝光越长，条纹也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，只乘亮度、不改位置与色散：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形，方向与角速度来自风、下落和视场；帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，只乘亮度、不改位置与色散：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -293,7 +293,7 @@ select:hover,select:focus{border-color:var(--line2)}
               <option value="2">等面积鱼眼</option>
             </select></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">相机位置限制在木屋之间的雪院走廊：X −4.5–4.5 m，Y 0.8–30 m，Z −12–14 m；双击画面同时复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的六边形；近的更亮、更大、远的更暗、更小。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">相机位置限制在木屋之间的雪院走廊：X −4.5–4.5 m，Y 0.8–30 m，Z −12–14 m；双击画面同时复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的圆形散景；动态模糊会沿屏幕运动方向把这枚圆形扫成圆头胶囊形。近的更亮、更大，远的更暗、更小。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -329,7 +329,7 @@ select:hover,select:focus{border-color:var(--line2)}
               <option value="high">高（更细的尘与光晕）</option>
               <option value="low">低（省电 / 移动端）</option>
             </select></label>
-          <details class="noteFold"><summary>效果说明</summary><div class="note">效果偏视觉化：单次散射、无粒间多次散射，也没有严格的波动光学衍射；远场亮度做了柔和压缩，避免太阳附近过曝。近晶只生成在视锥内，亮度按 1/z² 与光圈面积缩放，并做高光压缩以保留颜色；合焦是圆点，失焦是镜头光圈形状的六边形。</div></details>
+          <details class="noteFold"><summary>效果说明</summary><div class="note">效果偏视觉化：单次散射、无粒间多次散射，也没有严格的波动光学衍射；远场亮度做了柔和压缩，避免太阳附近过曝。近晶只生成在视锥内，亮度按 1/z² 与光圈面积缩放，并做高光压缩以保留颜色；合焦是圆点，失焦是圆形光斑，动态模糊沿运动方向形成圆头胶囊。</div></details>
         </div>
       </details>
     </div>
@@ -1340,7 +1340,7 @@ const FIELD_NDC = 1.20;
 const NP_MAX = 1000000, K_LOBES = 2;
 const FALL_FACTOR_MEAN = 0.51; // old per-crystal mean; normalised so S.fallSpeed is in m/s
 const NEAR_MIN_DIST = 0.75;
-const BASE_GLINT = 300.0, GLINT_ZREF = 10.0, APERTURE_ANGLE = 0.22, NEAR_PHASE_GAIN = 2.3;
+const BASE_GLINT = 300.0, GLINT_ZREF = 10.0, NEAR_PHASE_GAIN = 2.3;
 let lobeBuffersReady = false;
 const nearRng = mulberry32(0x51F7E2D3);
 const cdfRng = mulberry32(0xA13F55C1);
@@ -2038,7 +2038,7 @@ in vec2 vMotion;
 uniform vec3 uSunDir;
 uniform mat4 uLightVP;
 uniform sampler2D uShadowMap,uLut;
-uniform float uShadowTexel,uChroma,uApertureAngle,uNearPhaseGain;
+uniform float uShadowTexel,uChroma,uNearPhaseGain;
 out vec4 outColor;
 ${GLSL_SHADOW}
 void main(){
@@ -2067,17 +2067,20 @@ void main(){
   }
   if(bmix>0.001){
     float R=max(0.5*vCoc,0.85);
-    float stretch=1.0+motionLen/max(2.0*R,0.001);
-    vec2 vShape=mdir*(along/stretch)+mperp*perp;
-    float ang=atan(vShape.y,vShape.x)+uApertureAngle;
-    float apot=R*cos(PI/6.0), sec=mod(ang+PI/6.0,PI/3.0)-PI/6.0;
-    float rPoly=apot/cos(sec), f=length(vShape)/max(rPoly,0.001);
+    // Circular aperture. Under shutter motion the disk is swept along the
+    // screen-velocity segment, giving a round-ended capsule (not a stretched
+    // polygon). f is distance to the swept segment normalised by the radius.
+    float clampedAlong=clamp(along,-0.5*motionLen,0.5*motionLen);
+    float f=length(vec2(along-clampedAlong,perp))/max(R,0.001);
     float edge=clamp(1.45/max(R,0.8),0.12,0.46);
     float inside=1.0-smoothstep(1.0-edge,1.0+edge*0.25,f);
     float ring=exp(-pow((f-0.84)/(0.07+0.035*edge),2.0));
     float soft=1.0-0.28*f*f;
     float shape=inside*(soft+0.25*ring);
-    col+=flux*bmix*shape/(max(2.598076*R*R*0.83,0.5)*stretch);
+    float capsuleArea=PI*R*R+2.0*R*motionLen;
+    // Keep the old total flux calibration at zero motion while conserving it
+    // as the circular capsule grows with shutter exposure.
+    col+=flux*bmix*shape/max(capsuleArea*(2.598076*0.83/PI),0.5);
   }
   // Soft-limit only glint pixels, preserving their colour at the display ceiling.
   float cm=max(col.r,max(col.g,col.b));
@@ -2572,7 +2575,8 @@ function renderFrame(time){
   gl.disable(gl.BLEND);
 
   // 4) near crystals: the GPU evaluates each sparse lobe, then draws a round
-  //    in-focus dot or a camera-aperture hexagon for defocused light.
+  //    in-focus dot or a circular aperture disk for defocused light; shutter
+  //    motion sweeps the disk into a round-ended capsule.
   const nearOn = S.view !== 'far' && activeParticles > 0;
   if(nearOn){
     gl.bindFramebuffer(gl.FRAMEBUFFER, RT.postFBO);
@@ -2601,7 +2605,7 @@ function renderFrame(time){
     u1f(P.particle,'uPulseStrength',clamp(S.pulseStrength,0,100));
     u1f(P.particle,'uPulseDuration',clamp(S.pulseDuration,0,250)*0.001);
     um4(P.particle,'uLightVP',lightVP); u1f(P.particle,'uShadowTexel',1/RT.shadowSize);
-    u1f(P.particle,'uChroma',S.chroma); u1f(P.particle,'uApertureAngle',APERTURE_ANGLE); u1f(P.particle,'uNearPhaseGain',NEAR_PHASE_GAIN);
+    u1f(P.particle,'uChroma',S.chroma); u1f(P.particle,'uNearPhaseGain',NEAR_PHASE_GAIN);
     bindTex(0,RT.shadowTex); u1i(P.particle,'uShadowMap',0);
     bindTex(1,lutTex); u1i(P.particle,'uLut',1);
     for(let k = 0; k < K_LOBES; k++){
