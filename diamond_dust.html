@@ -237,7 +237,7 @@ select:hover,select:focus{border-color:var(--line2)}
             <div class="prevCap"><span>相对太阳的 2D 散射</span><b id="lutAltCap"></b></div></div>
           <div class="ctrlGrid">
           <label class="ctrl"><div class="ctrlTop"><span>晶面误差</span><output id="defectOut"></output></div>
-            <input id="defect" type="range" min="0" max="10" step="0.01"></label>
+            <input id="defect" type="range" min="0" max="50" step="0.01"></label>
           <label class="ctrl"><div class="ctrlTop"><span>近晶亮度</span><output id="nearBrightnessOut"></output></div>
             <input id="nearBrightness" type="range" min="-2" max="0.3010299957" step="0.001"></label>
           <label class="ctrl"><div class="ctrlTop"><span>闪光扫动随机性</span><output id="glintSweepRandomOut"></output></div>
@@ -434,21 +434,21 @@ const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
     windSpeed:1.20, windDir:-28, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
-    lutPreset:'mixed', defect:0.18, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80,
+    lutPreset:'mixed', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80,
     focus:100, fstop:3.0, fov:52, exposure:0, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-2, camPitch:3.6, projection:0,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
     windSpeed:1.20, windDir:-16, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
-    lutPreset:'plates', defect:0.28, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80,
+    lutPreset:'plates', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80,
     focus:100, fstop:3.0, fov:50, exposure:0.1, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:5, camPitch:2.4, projection:0,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
     windSpeed:1.20, windDir:-35, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
-    lutPreset:'columns', defect:0.35, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80,
+    lutPreset:'columns', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80,
     focus:100, fstop:3.0, fov:45, exposure:0.15, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-3.5, camPitch:3.7, projection:0,
   },
