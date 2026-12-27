@@ -250,7 +250,7 @@ select:hover,select:focus{border-color:var(--line2)}
             <input id="nearDensity" type="range" min="0" max="100" step="0.01"></label>
           <label class="ctrl"><div class="ctrlTop"><span>远处尘量</span><output id="farDensityOut"></output></div>
             <input id="farDensity" type="range" min="0" max="150" step="1"></label>
-          <div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头。近晶亮度以 100 万颗为基准（0.005× 即 100 万颗时每颗增益 0.005）；增减近晶数量会自动反向调整每颗的闪耀增益，保持总亮度一致。</div>
+          <div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。近晶亮度以 100 万颗为基准（0.005× 即 100 万颗时每颗增益 0.005）；增减近晶数量会自动反向调整每颗的闪耀增益，保持总亮度一致。</div>
         </div>
       </details>
 <details class="sec">
@@ -373,21 +373,21 @@ function mat4LookAt(eye, target, up){
 const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
-    windSpeed:1.05, windDir:-28, fallSpeed:1, nearDensity:4, nearFar:35, farDensity:54,
+    windSpeed:1.05, windDir:-28, fallSpeed:0.51, nearDensity:4, nearFar:35, farDensity:54,
     lutPreset:'mixed', defect:0.18, nearBrightness:0.005, chroma:0.40,
     focus:100, fstop:2.8, fov:52, exposure:0, bloom:10,
     camYaw:-2, camPitch:3.6,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
-    windSpeed:0.85, windDir:-16, fallSpeed:0.88, nearDensity:4, nearFar:35, farDensity:76,
+    windSpeed:0.85, windDir:-16, fallSpeed:0.45, nearDensity:4, nearFar:35, farDensity:76,
     lutPreset:'plates', defect:0.28, nearBrightness:0.005, chroma:0.40,
     focus:100, fstop:4, fov:50, exposure:0.1, bloom:10,
     camYaw:5, camPitch:2.4,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
-    windSpeed:1.25, windDir:-35, fallSpeed:1.06, nearDensity:6, nearFar:35, farDensity:32,
+    windSpeed:1.25, windDir:-35, fallSpeed:0.54, nearDensity:6, nearFar:35, farDensity:32,
     lutPreset:'columns', defect:0.35, nearBrightness:0.005, chroma:0.40,
     focus:100, fstop:1.4, fov:45, exposure:0.15, bloom:10,
     camYaw:-3.5, camPitch:3.7,
@@ -509,7 +509,7 @@ const RANGE_BINDINGS = [
   ['sunAz', 'sunAz', v => (v > 0 ? '+' : '') + Math.round(v) + '°'],
   ['windSpeed', 'windSpeed', v => v.toFixed(2) + ' m/s'],
   ['windDir', 'windDir', v => Math.round(v) + '°'],
-  ['fallSpeed', 'fallSpeed', v => v.toFixed(2) + '×'],
+  ['fallSpeed', 'fallSpeed', v => v.toFixed(2) + ' m/s'],
   ['nearDensity', 'nearDensity', v => Math.round(v / 100 * NP_MAX).toLocaleString('en-US') + ' 颗'],
   ['nearFar', 'nearFar', v => Math.round(v) + ' m'],
   ['farDensity', 'farDensity', v => Math.round(v) + '%'],
@@ -766,6 +766,7 @@ const MESH_VERTEX_COUNT = MESH.length / 13;
 // artificial density/fade boundary; visible density stays the same.
 const FIELD_NDC = 1.20;
 const NP_MAX = 1000000, K_LOBES = 2;
+const FALL_FACTOR_MEAN = 0.51; // old per-crystal mean; normalised so S.fallSpeed is in m/s
 const NEAR_MIN_DIST = 0.75;
 const BASE_GLINT = 300.0, GLINT_ZREF = 10.0, APERTURE_ANGLE = 0.22, NEAR_PHASE_GAIN = 2.3;
 let lobeBuffersReady = false;
@@ -775,7 +776,7 @@ let particleData = null;
 let lobeData = [];
 let particleCap = 0;
 let activeParticles = 0;
-// Particle row: ndcX, ndcY, depthU, fallFactor (m/s before fallSpeed ×), renderScale.
+// Particle row: ndcX, ndcY, depthU, fallFactor (dimensionless around 1), renderScale.
 // Lobe row: d0, sweepA, omega, phase, sigma0, energy, defectJitter, unused.
 function fillLobe(i, k){
   const d = lobeData[k], o = i * 8;
@@ -802,7 +803,7 @@ function ensureParticleCapacity(need){
     np[o] = (nearRng() * 2 - 1) * FIELD_NDC;
     np[o+1] = (nearRng() * 2 - 1) * FIELD_NDC;
     np[o+2] = nearRng();
-    np[o+3] = 0.24 + 0.40 * (0.35 + 0.65 * nearRng());
+    np[o+3] = (0.24 + 0.40 * (0.35 + 0.65 * nearRng())) / FALL_FACTOR_MEAN;
     np[o+4] = 0.55 + 0.95 * nearRng();
   }
   const nl = Array.from({ length:K_LOBES }, () => new Float32Array(cap * 8));
