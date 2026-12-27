@@ -29,10 +29,6 @@ body.dragging #view{cursor:grabbing}
   border:1px solid rgba(190,225,255,.14);border-radius:12px;
   backdrop-filter:blur(12px) saturate(120%);-webkit-backdrop-filter:blur(12px) saturate(120%);
   box-shadow:0 8px 30px rgba(0,0,0,.16)}
-#titleCard{left:22px;top:20px;padding:11px 15px 12px;min-width:216px}
-#titleCard .eyebrow{font:10px/1.2 var(--mono);letter-spacing:.19em;color:var(--ice);opacity:.9}
-#titleCard .name{font-size:19px;letter-spacing:.03em;margin-top:4px;font-weight:600}
-#titleCard .sub{font-size:11px;color:var(--muted);margin-top:3px;letter-spacing:.02em}
 #gestureHint{left:22px;bottom:20px;padding:7px 11px;font:11px/1.4 var(--mono);color:#a9bdd0;
   display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 #gestureHint kbd{font:10px var(--mono);color:var(--ice2);border:1px solid rgba(173,213,244,.25);
@@ -163,9 +159,6 @@ select:hover,select:focus{border-color:var(--line2)}
   .presetRow{grid-template-columns:repeat(3,1fr);margin-top:6px}
   .presetBtn{padding:5px 4px;font-size:10.5px}
   .sideFoot{padding:8px 14px calc(9px + env(safe-area-inset-bottom,0px))}
-  #titleCard{left:12px;top:12px;padding:8px 11px 9px;min-width:0}
-  #titleCard .name{font-size:15px}
-  #titleCard .sub{display:none}
   #gestureHint{display:none}
   #hud{right:12px;top:12px;padding:6px 8px;font-size:10px}
 }
@@ -183,11 +176,6 @@ select:hover,select:focus{border-color:var(--line2)}
 <div id="app">
   <section id="stage">
     <canvas id="view" tabindex="0" aria-label="雪地院落里的钻石尘实时渲染"></canvas>
-    <div id="titleCard" class="stageGlass">
-      <div class="eyebrow">DIAMOND DUST / 05</div>
-      <div class="name">风里的钻石尘</div>
-      <div class="sub">低角度日光 · 雪院 · 空气冰晶</div>
-    </div>
     <div id="gestureHint" class="stageGlass">
       <span><kbd>拖动</kbd> 转向</span><span class="sep">/</span>
       <span><kbd>滚轮</kbd> 视场</span><span class="sep">/</span>
