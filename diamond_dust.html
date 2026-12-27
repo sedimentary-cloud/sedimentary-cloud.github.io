@@ -112,6 +112,15 @@ select{appearance:none;-webkit-appearance:none;width:100%;color:#dfeefc;backgrou
 select:hover,select:focus{border-color:var(--line2)}
 .selectCtrl{margin-top:7px}
 .selectCtrl>span{display:block;font-size:11px;color:#b4c6d7;margin-bottom:2px}
+.lutPick{display:flex;gap:5px;align-items:center}
+.lutPick select{flex:1;min-width:0}
+.importBtn{flex:none;border:1px solid var(--line);border-radius:7px;padding:6px 8px;font-size:10.5px;color:#cfe3f4;
+  background:rgba(14,26,41,.76)}
+.importBtn:hover{border-color:var(--line2);color:#fff}
+.importBtn:disabled{opacity:.55;cursor:wait}
+.lutImportMsg{margin:5px 0 0;padding:5px 7px;border:1px solid var(--line);border-radius:6px;font-size:10px;line-height:1.45;
+  color:var(--dim);background:rgba(9,18,29,.5);overflow-wrap:anywhere}
+.lutImportMsg.err{color:#ffb7ad;border-color:rgba(255,137,121,.35)}
 .note{font-size:10px;line-height:1.55;color:var(--dim);margin:5px 0 0}
 .note b{color:#a5bfd4;font-weight:500}
 .noteFold{margin:7px 0 0;padding-top:5px;border-top:1px dashed rgba(157,198,232,.12)}
@@ -126,7 +135,7 @@ select:hover,select:focus{border-color:var(--line2)}
   padding:5px 3px;font-size:10.5px;line-height:1.25}
 .chip:hover{border-color:var(--line2);color:var(--text)}
 .chip.on{border-color:rgba(167,232,255,.48);background:rgba(57,99,128,.28);color:#e7f7ff}
-.prevWrap{margin:6px 0 0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#08101a}
+.prevWrap{margin:4px 0 0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#08101a}
 #lutPrev{display:block;width:100%;height:64px}
 .prevCap{display:flex;justify-content:space-between;gap:8px;padding:4px 8px;border-top:1px solid var(--line);
   font:9.5px/1.35 var(--mono);color:var(--dim)}
@@ -215,10 +224,13 @@ select:hover,select:focus{border-color:var(--line2)}
         </div>
       </details>
 <details class="sec" open>
-        <summary>冰晶散射 <span class="tiny">预烘焙蒙特卡洛</span></summary>
+        <summary>冰晶散射 <span class="tiny">预烘焙 / 可导入</span></summary>
         <div class="secBody">
-          <label class="selectCtrl"><span>散射表</span>
-            <select id="lutPreset" aria-label="预设散射表"></select></label>
+          <div class="selectCtrl"><span>散射表</span>
+            <div class="lutPick"><select id="lutPreset" aria-label="散射表"></select>
+              <button id="btnImportLut" type="button" class="importBtn" title="导入 ice_halo.html 导出的 DDSCT/1 .pgf32 散射表">导入</button></div></div>
+          <input id="lutFile" type="file" accept=".pgf32,.bin,application/octet-stream" hidden>
+          <div class="lutImportMsg" id="lutImportState" hidden></div>
           <div class="prevWrap"><canvas id="lutPrev" aria-label="当前 2D 散射表预览"></canvas>
             <div class="prevCap"><span>相对太阳的 2D 散射</span><b id="lutAltCap"></b></div></div>
           <div class="ctrlGrid">
@@ -239,7 +251,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>远近分界</span><output id="nearFarOut"></output></div>
             <input id="nearFar" type="range" min="6" max="60" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">表来自 GPU 几何光学 Monte Carlo 的出射方向统计（WebGL2 变换反馈 + GPU 角直方图，每张 50 亿条光线，含折射、内反射与 9 波段色散）；固定太阳高度，901 × 451 采样（约 0.2° × 0.4°），取向展宽也已收窄。每颗闪光的颜色取自它所在散射方向的色散色，而不是统一涂白；小于「远近分界」的冰晶逐颗显示，更远处由平均散射接管。页面运行时只查表，不追迹冰晶。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。脉冲闪光在每个 lobe 上独立随机重触发，只乘亮度、不改位置与色散：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">表来自 GPU 几何光学 Monte Carlo 的出射方向统计（WebGL2 变换反馈 + GPU 角直方图，每张 50 亿条光线，含折射、内反射与 9 波段色散）；固定太阳高度，901 × 451 采样（约 0.2° × 0.4°），取向展宽也已收窄。每颗闪光的颜色取自它所在散射方向的色散色，而不是统一涂白；小于「远近分界」的冰晶逐颗显示，更远处由平均散射接管。页面运行时只查表，不追迹冰晶。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。脉冲闪光在每个 lobe 上独立随机重触发，只乘亮度、不改位置与色散：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。「导入」读取 ice_halo.html 的「导出散射表」文件（DDSCT/1，PGF32v1 float32）：保留其 θ/φ 分辨率，自动折叠 φ、按亮度积分归一，并做三通道灰度世界白平衡；物理光学全天空表在折叠时会平均 ±φ。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -440,7 +452,7 @@ if(QS.get('preset')) S.lutPreset = QS.get('preset');
 
 // ── Decode the baked 2D angular tables ───────────────────────────────────────
 const LUTMETA = JSON.parse($('ddLut').textContent);
-const TH = LUTMETA.thetaBins, PH = LUTMETA.phiBins;
+let TH = LUTMETA.thetaBins, PH = LUTMETA.phiBins;
 const LUT = LUTMETA.tables.map(arr => arr.map(obj => {
   const bytes = Uint8Array.from(atob(obj.data), ch => ch.charCodeAt(0));
   const data = new Float32Array(TH * PH * 3);
@@ -451,23 +463,23 @@ const LUT = LUTMETA.tables.map(arr => arr.map(obj => {
       data[i*3+ch] = Math.exp(lo[ch] + q * span[ch]);
     }
   }
-  return { altDeg:obj.altDeg, data, cdf:null, cdfTotal:0 };
+  return { altDeg:obj.altDeg, data, cdf:null, cdfTotal:0, thetaBins:TH, phiBins:PH };
 }));
 // The baked tables are geometric Monte Carlo histograms. A light separable
 // [1,2,1]/4 smoothing pass takes the grain out while leaving the halo, sun dogs
 // and pillar structure intact (pass count is read from the LUT metadata).
-function smoothLutTable(data, passes = 2){
+function smoothLutTable(data, passes = 2, th = TH, ph = PH){
   let a = data, b = new Float32Array(data.length);
   for(let pass = 0; pass < passes; pass++){
-    for(let ix = 0; ix < TH; ix++) for(let iy = 0; iy < PH; iy++){
-      const i0 = (Math.max(0,ix-1)*PH + iy)*3, i1 = (ix*PH + iy)*3, i2 = (Math.min(TH-1,ix+1)*PH + iy)*3;
+    for(let ix = 0; ix < th; ix++) for(let iy = 0; iy < ph; iy++){
+      const i0 = (Math.max(0,ix-1)*ph + iy)*3, i1 = (ix*ph + iy)*3, i2 = (Math.min(th-1,ix+1)*ph + iy)*3;
       b[i1] = 0.25*a[i0] + 0.5*a[i1] + 0.25*a[i2];
       b[i1+1] = 0.25*a[i0+1] + 0.5*a[i1+1] + 0.25*a[i2+1];
       b[i1+2] = 0.25*a[i0+2] + 0.5*a[i1+2] + 0.25*a[i2+2];
     }
     [a,b] = [b,a];
-    for(let ix = 0; ix < TH; ix++) for(let iy = 0; iy < PH; iy++){
-      const i0 = (ix*PH + Math.max(0,iy-1))*3, i1 = (ix*PH + iy)*3, i2 = (ix*PH + Math.min(PH-1,iy+1))*3;
+    for(let ix = 0; ix < th; ix++) for(let iy = 0; iy < ph; iy++){
+      const i0 = (ix*ph + Math.max(0,iy-1))*3, i1 = (ix*ph + iy)*3, i2 = (ix*ph + Math.min(ph-1,iy+1))*3;
       b[i1] = 0.25*a[i0] + 0.5*a[i1] + 0.25*a[i2];
       b[i1+1] = 0.25*a[i0+1] + 0.5*a[i1+1] + 0.25*a[i2+1];
       b[i1+2] = 0.25*a[i0+2] + 0.5*a[i1+2] + 0.25*a[i2+2];
@@ -505,17 +517,18 @@ function sampleLut(data, theta, phi, out, outOff){
 let activeLut = null;
 function buildNearCdf(table, maxThetaDeg = 78, minThetaDeg = 4){
   if(table.cdf && table.cdfMaxTheta === maxThetaDeg && table.cdfMinTheta === minThetaDeg) return table.cdf;
-  const n = TH * PH, w = new Float64Array(n);
-  const maxIx = Math.min(TH, Math.ceil(maxThetaDeg / 180 * TH));
-  const minIx = Math.max(0, Math.ceil(minThetaDeg / 180 * TH));
+  const T = table.thetaBins || TH, P = table.phiBins || PH;
+  const n = T * P, w = new Float64Array(n);
+  const maxIx = Math.min(T, Math.ceil(maxThetaDeg / 180 * T));
+  const minIx = Math.max(0, Math.ceil(minThetaDeg / 180 * T));
   let total = 0;
-  for(let ix = 0; ix < TH; ix++){
-    const th = (ix + 0.5) / TH * PI, sb = Math.sin(th);
-    for(let iy = 0; iy < PH; iy++){
-      const o = (ix * PH + iy) * 3;
+  for(let ix = 0; ix < T; ix++){
+    const th = (ix + 0.5) / T * PI, sb = Math.sin(th);
+    for(let iy = 0; iy < P; iy++){
+      const o = (ix * P + iy) * 3;
       const lum = 0.2126*table.data[o] + 0.7152*table.data[o+1] + 0.0722*table.data[o+2];
       const v = (ix >= minIx && ix < maxIx) ? Math.max(0, lum) * sb : 0;
-      w[ix*PH+iy] = total += v;
+      w[ix*P+iy] = total += v;
     }
   }
   const cdf = new Float64Array(n);
@@ -525,12 +538,141 @@ function buildNearCdf(table, maxThetaDeg = 78, minThetaDeg = 4){
 }
 function sampleCdf(table, rng, out){
   const cdf = buildNearCdf(table), u = rng();
-  let lo = 0, hi = TH * PH - 1;
+  const T = table.thetaBins || TH, P = table.phiBins || PH;
+  let lo = 0, hi = T * P - 1;
   while(lo < hi){ const mid = (lo + hi) >> 1; if(cdf[mid] < u) lo = mid + 1; else hi = mid; }
-  const ix = Math.floor(lo / PH), iy = lo % PH;
-  out.theta = clamp((ix + rng()) * PI / TH, 0.0005, PI - 0.0005);
-  out.phi = (iy + rng()) * PI / PH * (rng() < 0.5 ? -1 : 1);
+  const ix = Math.floor(lo / P), iy = lo % P;
+  out.theta = clamp((ix + rng()) * PI / T, 0.0005, PI - 0.0005);
+  out.phi = (iy + rng()) * PI / P * (rng() < 0.5 ? -1 : 1);
   return out;
+}
+
+// ── DDSCT/1 scatter-table import (from ice_halo.html) ───────────────────────
+const DDSCT_PROTOCOL = 'DDSCT/1';
+const DDSCT_FRAME = 'diamond-dust-v1';
+let importedLutSeq = 0;
+
+function readDdsctBuffer(buffer){
+  const bytes = new Uint8Array(buffer), dv = new DataView(buffer);
+  if(bytes.length < 12) throw new Error('文件过短，不是 PGF32v1');
+  const magic = [80,71,70,51,50,118,49,0]; // "PGF32v1\0"
+  for(let i=0;i<magic.length;i++) if(bytes[i] !== magic[i]) throw new Error('不是 PGF32v1 文件（魔数不匹配）');
+  const hlen = dv.getUint32(8, true);
+  if(hlen < 2 || 12 + hlen > bytes.length) throw new Error('PGF32 头长度无效');
+  let header;
+  try{ header = JSON.parse(new TextDecoder().decode(bytes.subarray(12, 12 + hlen))); }
+  catch(err){ throw new Error('PGF32 头不是有效的 UTF-8 JSON'); }
+  if(header.protocol !== DDSCT_PROTOCOL)
+    throw new Error('不是 DDSCT/1 散射表。请在 ice_halo.html 的「导出散射表」生成（不是旧的普通浮点导出）');
+  if(header.format !== 'PGF32v1' || header.dtype !== 'float32' || header.byteOrder !== 'littleEndian')
+    throw new Error('不是 PGF32v1 / float32 littleEndian 容器');
+  if(header.frame !== DDSCT_FRAME)
+    throw new Error('坐标约定不是 '+DDSCT_FRAME+'（请在 ice_halo.html 重新导出）');
+  const g = header.grid || {};
+  const W = Math.floor(Number(g.width)), H = Math.floor(Number(g.height));
+  if(!(W >= 8 && W <= 4096 && H >= 8 && H <= 2048 && W * H <= 4194304))
+    throw new Error('散射表尺寸无效或过大（要求 8–4096 × 8–2048，最多 4M 像素）');
+  const th0 = Number(g.thetaMin), th1 = Number(g.thetaMax);
+  const p0 = Number(g.phiMin), p1 = Number(g.phiMax);
+  const tol = 1e-4, folded = !!g.foldedPhi;
+  if(!Number.isFinite(th0) || !Number.isFinite(th1) || Math.abs(th0) > tol || Math.abs(th1 - 180) > tol)
+    throw new Error('散射表必须覆盖 θ 0–180°');
+  if(folded){
+    if(!Number.isFinite(p0) || !Number.isFinite(p1) || Math.abs(p0) > tol || Math.abs(p1 - 180) > tol)
+      throw new Error('折叠散射表必须覆盖 φ 0–180°');
+  } else {
+    if(W % 2) throw new Error('全天散射表的 φ 列数必须为偶数');
+    if(!Number.isFinite(p0) || !Number.isFinite(p1) || Math.abs(p0 + 180) > tol || Math.abs(p1 - 180) > tol)
+      throw new Error('全天散射表必须覆盖 φ −180–180°');
+  }
+  const arrays = new Map(), dataStart = 12 + hlen;
+  for(const a of header.arrays || []){
+    if(!a || !a.name) continue;
+    const sh = a.shape || [];
+    if(sh.length !== 2 || sh[0] !== H || sh[1] !== W) continue;
+    const n = H * W, fo = Number(a.floatOffset);
+    if(!Number.isFinite(fo) || fo < 0) throw new Error('数组 '+a.name+' 的 floatOffset 无效');
+    const start = dataStart + fo * 4;
+    if(start + n * 4 > bytes.length) throw new Error('数组 '+a.name+' 超出文件范围');
+    const f = new Float32Array(n);
+    for(let i=0;i<n;i++){
+      const v = dv.getFloat32(start + i * 4, true);
+      if(!Number.isFinite(v)) throw new Error('数组 '+a.name+' 含非有限浮点数');
+      f[i] = v;
+    }
+    arrays.set(a.name, f);
+  }
+  const rgb = ['rgb_r','rgb_g','rgb_b'].map(n => arrays.get(n));
+  if(rgb.some(a => !a)) throw new Error('缺少 rgb_r / rgb_g / rgb_b 浮点数组');
+  return { header, W, H, folded, rgb };
+}
+
+function ddsctToFoldedTable(d){
+  const { header, W, H, folded, rgb } = d;
+  const g = header.grid || {};
+  const method = String(header.source && header.source.method || '');
+  const ps = header.processing && header.processing.smoothingPasses;
+  let passes = Number(ps);
+  if(!Number.isFinite(passes)) passes = method === 'geometric-optics' ? 1 : 0;
+  passes = Math.max(0, Math.min(5, Math.round(passes)));
+  const THn = H, PHn = folded ? W : W / 2, N = THn * PHn;
+  const out = [new Float32Array(N), new Float32Array(N), new Float32Array(N)];
+  if(folded){
+    for(let c=0;c<3;c++){
+      const s = rgb[c], o = out[c];
+      for(let i=0;i<N;i++){ const v = s[i]; if(!Number.isFinite(v)) throw new Error('散射表含非有限值'); o[i] = Math.max(0, v); }
+    }
+  } else {
+    const p0 = Number(g.phiMin), p1 = Number(g.phiMax), span = p1 - p0;
+    for(let iy=0;iy<THn;iy++){
+      const row = iy * W;
+      for(let j=0;j<PHn;j++){
+        const phi = (j + 0.5) / PHn * 180;
+        const o = iy * PHn + j;
+        for(let c=0;c<3;c++){
+          let v = 0;
+          for(const pdeg of [phi, -phi]){
+            const x = (pdeg - p0) / span * W - 0.5;
+            const x0 = Math.floor(x), fx = x - x0, i0 = ((x0 % W) + W) % W, i1 = (i0 + 1) % W;
+            const a = rgb[c][row + i0], b = rgb[c][row + i1];
+            if(!Number.isFinite(a) || !Number.isFinite(b)) throw new Error('散射表含非有限值');
+            v += (a * (1 - fx) + b * fx) * 0.5;
+          }
+          out[c][o] = Math.max(0, v);
+        }
+      }
+    }
+  }
+  // Normalise ∫lum dΩ = 1 over the folded half sphere × 2, then neutralise
+  // global channel means so diamond_dust's own temperature tint is not doubled.
+  const dTh = Math.PI / THn, dPh = Math.PI / PHn;
+  const lumIntegral = (arrays) => {
+    let s = 0;
+    for(let iy=0;iy<THn;iy++){
+      const sb = Math.sin((iy + 0.5) / THn * Math.PI), ro = iy * PHn;
+      for(let j=0;j<PHn;j++){
+        const o = ro + j;
+        s += (0.2126*arrays[0][o] + 0.7152*arrays[1][o] + 0.0722*arrays[2][o]) * sb * dTh * dPh * 2;
+      }
+    }
+    return s;
+  };
+  const int0 = lumIntegral(out);
+  if(!(int0 > 0)) throw new Error('散射表亮度积分为 0');
+  for(const a of out) for(let i=0;i<N;i++) a[i] /= int0;
+  const means = out.map(a => { let s=0; for(let i=0;i<N;i++) s += a[i]; return s / N; });
+  const meanAll = (means[0] + means[1] + means[2]) / 3;
+  if(meanAll > 0) for(let c=0;c<3;c++) if(means[c] > 1e-20){
+    const k = meanAll / means[c], a = out[c];
+    for(let i=0;i<N;i++) a[i] *= k;
+  }
+  const int1 = lumIntegral(out);
+  if(int1 > 0) for(const a of out) for(let i=0;i<N;i++) a[i] /= int1;
+  const inter = new Float32Array(N * 3);
+  for(let i=0;i<N;i++){ inter[i*3] = out[0][i]; inter[i*3+1] = out[1][i]; inter[i*3+2] = out[2][i]; }
+  if(passes > 0) smoothLutTable(inter, passes, THn, PHn);
+  return { data:inter, thetaBins:THn, phiBins:PHn, passes, integral:int0,
+    method, header, sourceWidth:W, sourceHeight:H, wasFullSphere:!folded };
 }
 
 // ── UI wiring helpers ─────────────────────────────────────────────────────────
@@ -2126,10 +2268,14 @@ gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-const lutRGBA = new Float32Array(PH * TH * 4);
+let lutRGBA = null;
 function uploadActiveLut(){
   // One baked table per preset, at the preset's fixed sun height.
-  activeLut = LUT[lutIdx][0].data;
+  const table = LUT[lutIdx][0];
+  TH = table.thetaBins || LUTMETA.thetaBins; PH = table.phiBins || LUTMETA.phiBins;
+  activeLut = table.data;
+  const need = TH * PH * 4;
+  if(!lutRGBA || lutRGBA.length !== need) lutRGBA = new Float32Array(need);
   for(let i = 0, j = 0; i < TH * PH; i++, j += 4){
     lutRGBA[j] = activeLut[i*3]; lutRGBA[j+1] = activeLut[i*3+1]; lutRGBA[j+2] = activeLut[i*3+2]; lutRGBA[j+3] = 1;
   }
@@ -2417,9 +2563,79 @@ for(let i=0;i<LUTMETA.presets.length;i++){
   const op=document.createElement('option'); op.value=LUTMETA.presets[i].id; op.textContent=LUTMETA.presets[i].name+' · '+LUTMETA.presets[i].sub;
   lutSelect.appendChild(op);
 }
+let lutImportHideTimer = 0;
+function setLutImportMessage(text, isError){
+  const el = $('lutImportState'); if(!el) return;
+  clearTimeout(lutImportHideTimer);
+  el.textContent = text || '';
+  el.hidden = !text;
+  el.classList.toggle('err', !!isError);
+  if(text && !isError) lutImportHideTimer = setTimeout(()=>{ el.hidden = true; }, 6500);
+}
+function installImportedDdsct(buffer, fileName){
+  const d = readDdsctBuffer(buffer);
+  const t = ddsctToFoldedTable(d);
+  const alt = Number(d.header.source && d.header.source.sunAltDeg);
+  if(!Number.isFinite(alt) || alt < -90 || alt > 90)
+    throw new Error('散射表头缺少有效的 source.sunAltDeg，无法锁定太阳高度');
+  const method = String(d.header.source && d.header.source.method || '');
+  const methodLabel = method === 'geometric-optics' ? '几何光学' : method === 'physical-optics' ? '物理光学' : '散射表';
+  const safeName = String(fileName || '散射表').replace(/[\\/:*?"<>|]/g, '_');
+  const shortName = safeName.length > 25 ? safeName.slice(0, 12) + '…' + safeName.slice(-10) : safeName;
+  const preset = {
+    id: 'import-' + (++importedLutSeq) + '-' + Date.now().toString(36),
+    name: '导入 · ' + methodLabel,
+    sub: t.thetaBins + '×' + t.phiBins + ' · ' + shortName,
+    altDeg: alt,
+  };
+  const table = {
+    altDeg: alt, data: t.data, cdf: null, cdfTotal: 0,
+    thetaBins: t.thetaBins, phiBins: t.phiBins, custom: true,
+    sourceName: safeName, smoothingPasses: t.passes,
+  };
+  LUTMETA.presets.push(preset);
+  LUT.push([table]);
+  const op = document.createElement('option');
+  op.value = preset.id; op.textContent = preset.name + ' · ' + preset.sub;
+  lutSelect.appendChild(op);
+  S.lutPreset = preset.id; lutSelect.value = preset.id;
+  onParamChange('lutPreset');
+  syncControls();
+  return { id:preset.id, thetaBins:t.thetaBins, phiBins:t.phiBins, altDeg:alt, method:t.method,
+    passes:t.passes, filename:safeName, integral:t.integral, sourceWidth:t.sourceWidth,
+    sourceHeight:t.sourceHeight, wasFullSphere:t.wasFullSphere, header:t.header };
+}
+async function handleImportLutFile(file){
+  if(!file) return;
+  const btn = $('btnImportLut'); if(btn) btn.disabled = true;
+  setLutImportMessage('读取散射表 ' + file.name + ' …', false);
+  try{
+    if(file.size > 512 * 1024 * 1024) throw new Error('文件超过 512 MB');
+    const buffer = await file.arrayBuffer();
+    const r = installImportedDdsct(buffer, file.name);
+    setLutImportMessage('已导入 · ' + (r.method === 'physical-optics' ? '物理光学' : r.method === 'geometric-optics' ? '几何光学' : '散射表') +
+      ' · ' + r.thetaBins + '×' + r.phiBins + ' · 太阳 ' + r.altDeg.toFixed(1) + '° · ' +
+      (r.wasFullSphere ? '全天 φ，导入时折叠 ±φ' : '折叠 |φ|'), false);
+  }catch(err){
+    const msg = String(err && err.message || err);
+    setLutImportMessage('导入失败：' + msg, true);
+    console.error('DDSCT import failed:', err);
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+$('btnImportLut').addEventListener('click',()=>{
+  const fin = $('lutFile'); fin.value = ''; fin.click();
+});
+$('lutFile').addEventListener('change', async ()=>{
+  const fin = $('lutFile'), file = fin.files && fin.files[0];
+  if(file) await handleImportLutFile(file);
+  fin.value = '';
+});
 function syncControls(){
   syncAllRanges();
   lutSelect.value=S.lutPreset;
+  lutSelect.title = lutSelect.selectedOptions[0] ? lutSelect.selectedOptions[0].textContent : '';
   $('quality').value=S.quality;
   document.querySelectorAll('#viewChips .chip').forEach(b=>b.classList.toggle('on', b.dataset.view===S.view));
   document.querySelectorAll('#presetRow .presetBtn').forEach(b=>b.classList.toggle('on', b.dataset.scene===S.scene));
@@ -2580,6 +2796,9 @@ window.__DD__ = {
   render(){ renderFrame(simTime); },
   rebuildLobes(){ refreshAllLobes(); },
   sunDirection, cameraMatrices, atmosphere,
+  importDdsct(buffer, fileName){ return installImportedDdsct(buffer, fileName); },
+  readDdsct(buffer){ return readDdsctBuffer(buffer); },
+  get lutDims(){ return { thetaBins:TH, phiBins:PH, index:lutIdx, id:S.lutPreset }; },
 };
 requestAnimationFrame(frame);
 // Browsers may restore form controls after load; let them settle, then re-sync the UI from state.

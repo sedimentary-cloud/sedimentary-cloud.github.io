@@ -374,6 +374,22 @@ body.pgomMode .pgShare{display:block}
         </div>
       </details>
 
+      <details class="sec geoOnly" id="secGeoExport">
+        <summary>散射表导出 <span class="hint">DDSCT/1 → Diamond Dust</span></summary>
+        <div class="secBody">
+          <div class="note"><b>导出散射表：</b>用当前冰晶列表、追踪参数和光源，在 GPU 里重新统计一张二维角度表；不会改动画面的逐帧累积。输出为 float32 原值，可直接用 <b>diamond_dust.html</b> 的「导入散射表」读取。</div>
+          <div class="grid2">
+            <div><div class="mono2">θ bins（0–180°）</div><input type="number" id="geoTableTheta" min="16" max="2048" step="1" value="901"></div>
+            <div><div class="mono2">φ bins（折叠 0–180°）</div><input type="number" id="geoTablePhi" min="16" max="2048" step="1" value="451"></div>
+            <div><div class="mono2">光线数</div><input type="number" id="geoTableRays" min="1000000" max="20000000000" step="1000000" value="50000000"></div>
+            <div><div class="mono2">批大小 log₂（14–21）</div><input type="number" id="geoTableBatch" min="14" max="21" step="1" value="21"></div>
+          </div>
+          <button id="btnGeoTable" type="button" class="btnBlock">烘焙并导出散射表</button>
+          <div class="hint" id="geoTableState">默认 5000 万条光线；高分辨率或高光线数会更慢。</div>
+          <div class="note">文件是 <b>DDSCT/1</b>（PGF32v1 容器）：小端 float32 的 <code>rgb_r / rgb_g / rgb_b</code> 与 <code>scalar</code> 数组。θ 从入射方向（−太阳方向）起算，φ 是钻石尘运行时的折叠方位角 |φ|（0–180°，φ=0 为投影天顶）。分辨率和光线数独立于上面的相机/逐帧设置；导出时会把当前冰晶配置、太阳高度、色温、太阳角直径和最大内反射次数写入头信息。</div>
+        </div>
+      </details>
+
       <details class="sec" id="secPgom">
         <summary>物理光学 <span class="hint" id="hintPgom">PGOM-lite · 取向 / 波长可平均</span></summary>
         <div class="secBody">
@@ -466,6 +482,7 @@ body.pgomMode .pgShare{display:block}
                     <option value="360">360 像素</option>
                     <option value="480" selected>480 像素</option>
                     <option value="720">720 像素（精细）</option>
+                    <option value="901">901 像素（Diamond Dust 网格）</option>
                   </select>
                 </div>
               </div>
@@ -476,7 +493,8 @@ body.pgomMode .pgShare{display:block}
                   <option value="240">240 像素</option>
                   <option value="360">360 像素（精细）</option>
                   <option value="480">480 像素（高精度）</option>
-                  <option value="720">720 像素（超高精度）</option>
+                    <option value="720">720 像素（超高精度）</option>
+                    <option value="901">901 像素（Diamond Dust 网格）</option>
                   <option value="960">960 像素（极致精度，耗时较长）</option>
                 </select>
               </div>
@@ -536,6 +554,19 @@ body.pgomMode .pgShare{display:block}
               </div>
               <div class="note">强度图的 θ 从入射方向起算，φ 是同一入射散射坐标系内的方位角（不随相机变化）；纵向采样数按窗口宽高比自动取整。强度图显示 10·log₁₀(I/I<sub>max</sub>)；固定取向可用相位图，取向平均模式只计算非偏振强度。取向平均时，每个取向样本先与各波长强度加权求和，再按权重归一；不把不同取向或波长的复振幅直接相加。窄屏下远场图保留可读字号，可横向/纵向滚动查看。</div>
               <div class="note">导出浮点：点击「导出浮点」会把当前 PGOM 远场结果存为单个 PGF32 文件——8 字节魔数「PGF32v1\0」、小端 uint32 头部长度、UTF-8 JSON 元数据，随后按元数据 arrays 的顺序拼接小端 float32 数组。元数据列出网格、视角、光谱、每个数组的形状与 floatOffset；WebGPU 后端的结果会标为 backend:"webgpu"，并包含 WebGPU 归约出的 rgb 数组。导出的是当前已算出的结果，不会重新采样。</div>
+            </div>
+          </details>
+
+          <details class="sub" id="pgomTableExport">
+            <summary>③ 散射表导出 · Diamond Dust</summary>
+            <div class="subBody">
+              <div class="note"><b>导出给 Diamond Dust：</b>使用当前已经算出的全天二维散射表，不重新采样、不重算；相机局部图、单点曲线或相位图不能直接导出。若当前不是全天表，可点「准备全天表并计算」。导出时会把 PGOM 的 φ=0 水平坐标旋转到 Diamond Dust 的 φ=0 投影天顶坐标，并写出全 φ（−180° 到 180°）的 float32 RGB；若结果是各向同性的一维 θ 曲线，则展开为全天 θ–φ 表。</div>
+              <div class="btns near">
+                <button id="btnPgTablePrep" type="button" title="将取样设为沿用水晶列表、波长平均、全天光谱投影并开始计算">准备全天表并计算</button>
+                <button id="btnPgTableExport" type="button" title="把当前全天 PGOM 结果导出为 DDSCT/1 散射表">导出散射表</button>
+              </div>
+              <div class="hint" id="pgTableState">尚未导出。全天表的分辨率由②的「平均图横向采样」决定；太阳高度/色温与冰晶列表来自共享输入。</div>
+              <div class="note"><b>协议：</b>DDSCT/1 与几何光学导出共用 PGF32v1 小端 float32 容器和同一套 <code>rgb_r / rgb_g / rgb_b / scalar</code> 数组、角度网格与坐标字段；另保留 PGOM 的取向样本数、波长数、后端和光谱等来源信息，方便在 Diamond Dust 中区分来源。导入时会折叠 φ、按亮度积分归一，并对三通道做灰度世界白平衡。</div>
             </div>
           </details>
 
@@ -5121,7 +5152,7 @@ const ui = {
   runSeq:0, params:null, error:null, changedDuringRun:false, ready:false,
   partials:[], progress:[], workerDone:0, blobUrl:null, samplesTouched:false,
   hostSig:null, camSig:null, fixedData:null, fixedAux:null, fixedMeta:null,
-  gpuSupported:false, gpuInfo:null, gpuTouched:false,
+  gpuSupported:false, gpuInfo:null, gpuTouched:false, geoTableBusy:false,
 };
 window.__pgomActive = false;
 window.__pgomUi = ui;
@@ -6775,6 +6806,321 @@ function exportFloat(){
   E('stat').textContent=`已导出浮点 · ${file} · ${arrays.length} 个数组`;
 }
 
+// ── DDSCT/1 scatter-table export (geometry + PGOM-lite → diamond_dust) ──────
+// Both exporters use the same PGF32v1 float32 container, the same arrays and
+// the same angular frame. The protocol payload is deliberately raw (not
+// log-quantised); diamond_dust normalises the luminance integral on import.
+const DDSCT_PROTOCOL='DDSCT/1';
+const DDSCT_FRAME='diamond-dust-v1';
+const DDSCT_FRAME_DETAIL={
+  theta:'theta=acos(dot(k,o)); k=-sunDirection (incident propagation), o=-viewDirection (outgoing propagation toward the observer)',
+  phi:'phi=atan2(dot(o,e2),dot(o,e1)); e1=normalize(up-dot(up,k)*k); e2=normalize(cross(k,e1)); world up=+Y',
+  foldedPhi:'grid.foldedPhi=true: arrays store |phi| in 0..180 and are mirror-symmetric. false: phi spans -180..180; the importer folds by averaging +phi and -phi.',
+  indexing:'metadata angles are degrees; row r centre theta=thetaMin+(r+0.5)*(thetaMax-thetaMin)/height; column c centre phi=phiMin+(c+0.5)*(phiMax-phiMin)/width',
+};
+
+function ddsctCrystals(){
+  const list=(typeof state!=='undefined'&&state&&Array.isArray(state.crystals))?state.crystals:[];
+  return list.filter(c=>Number(c.weight)>0).map(c=>{
+    const D=Number(c.D);
+    return {
+      name:String(c.name||''), weight:Number(c.weight),
+      aspect:Number(c.height)>0?Number(c.height):(Number(c.aspect)>0?Number(c.aspect):1),
+      D:Number.isFinite(D)&&D>0?D:null, type:Number(c.type)===1?1:0,
+      upper:Number.isFinite(Number(c.upper))?Number(c.upper):0.3,
+      lower:Number.isFinite(Number(c.lower))?Number(c.lower):0.3,
+      wedge:Number.isFinite(Number(c.wedge))?Number(c.wedge):28,
+      zenMode:Number(c.zenMode)||0, zenMean:Number.isFinite(Number(c.zenMean))?Number(c.zenMean):0,
+      zenStd:Number.isFinite(Number(c.zenStd))?Number(c.zenStd):0,
+      rollMode:Number(c.rollMode)||0, rollMean:Number.isFinite(Number(c.rollMean))?Number(c.rollMean):0,
+      rollStd:Number.isFinite(Number(c.rollStd))?Number(c.rollStd):0,
+    };
+  });
+}
+function ddsctSource(res,method){
+  const R=res||{};
+  const alt=Number(R.sunAltDeg);
+  const temp=Number(R.sourceTempK);
+  const dia=Number(R.sunDiameterDeg);
+  return {
+    method,
+    model:method==='geometric-optics'?'geometric-optics GPU Monte Carlo (trace + angular histogram)'
+                                      :'PGOM-lite physical-optics far field (convex hexagonal ice, non-absorbing)',
+    sunAltDeg:Number.isFinite(alt)?alt:null,
+    sourceTempK:Number.isFinite(temp)?temp:
+      (typeof state!=='undefined'&&state&&Number.isFinite(Number(state.temp))?Number(state.temp):null),
+    sunDiameterDeg:method==='geometric-optics'&&Number.isFinite(dia)?dia:null,
+    crystals:ddsctCrystals(),
+    internalReflections:method==='geometric-optics'&&typeof state!=='undefined'&&state
+      ?Number(state.hits):null,
+    seed:method==='geometric-optics'&&typeof state!=='undefined'&&state
+      ?Number(state.seed):null,
+  };
+}
+function ddsctSpectrum(res){
+  if(!Array.isArray(res&&res.spectral)) return null;
+  return res.spectral.map(s=>({
+    lambdaUm:Number.isFinite(Number(s.lambdaUm))?Number(s.lambdaUm):null,
+    weight:Number.isFinite(Number(s.weight))?Number(s.weight):null,
+    rgb:Array.isArray(s.rgb)&&s.rgb.length>=3 ? s.rgb.slice(0,3).map(Number):null,
+  }));
+}
+function ddsctMakeBlob(config){
+  const W=config.width|0, H=config.height|0;
+  if(!(W>=8&&W<=4096&&H>=8&&H<=2048&&W*H<=4194304))
+    throw new Error('散射表尺寸超出范围（要求 8–4096 × 8–2048，最多 4M 像素）');
+  if(!(config.thetaMax>config.thetaMin&&config.phiMax>config.phiMin))
+    throw new Error('散射表角度范围无效');
+  const parts=[], arrays=[]; let off=0, px=0;
+  for(const a of config.arrays){
+    if(!(a.data instanceof Float32Array)||a.data.length!==W*H)
+      throw new Error('散射表数组 '+a.name+' 长度或类型不匹配');
+    arrays.push({name:a.name,shape:[H,W],floatOffset:off,role:a.role||''});
+    parts.push(a.data); off+=a.data.length; px+=a.data.length;
+  }
+  const header=Object.assign({
+    format:'PGF32v1', protocol:DDSCT_PROTOCOL, protocolVersion:1,
+    dtype:'float32', byteOrder:'littleEndian', generator:'ice_halo.html',
+    createdAt:new Date().toISOString(),
+    magic:'PGF32v1\0', header:'UTF-8 JSON', headerLengthBytes:'uint32 LE at byte 8',
+    dataStartBytes:'12 + headerLengthBytes',
+    payload:'little-endian float32 arrays concatenated in arrays[] order starting at dataStartBytes; array start = dataStartBytes + floatOffset*4',
+    grid:{width:W,height:H,rowOrder:'row-major; row 0 = thetaMin; column 0 = phiMin',
+      thetaMin:config.thetaMin,thetaMax:config.thetaMax,phiMin:config.phiMin,phiMax:config.phiMax,
+      cameraSampled:false,foldedPhi:!!config.foldedPhi},
+    frame:DDSCT_FRAME, frameDetail:DDSCT_FRAME_DETAIL,
+    source:config.source||{}, stats:config.stats||{},
+    processing:Object.assign({
+      encoding:'raw float32, not log-quantised',
+      values:'relative linear RGB / scalar weights; arbitrary overall scale; diamond_dust normalises the luminance integral on import',
+    },config.processing||{}),
+    arrays,
+  },config.extra||{});
+  let hb;
+  try{ hb=new TextEncoder().encode(JSON.stringify(header)); }
+  catch(err){ throw new Error('散射表头序列化失败: '+String(err&&err.message||err)); }
+  const prefix=new Uint8Array(12);
+  prefix.set([80,71,70,51,50,118,49,0],0); // "PGF32v1\0"
+  new DataView(prefix.buffer).setUint32(8,hb.length,true);
+  return {blob:new Blob([prefix,hb,...parts],{type:'application/octet-stream'}),header};
+}
+function ddsctDownload(blob,name){
+  const a=document.createElement('a'), url=URL.createObjectURL(blob);
+  a.href=url; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(url),3000);
+}
+function ddsctFname(prefix,res,rays){
+  const bits=[prefix,res.width+'x'+res.height];
+  if(rays!=null&&Number.isFinite(Number(rays))) bits.push(String(rays));
+  return bits.join('_')+'.pgf32';
+}
+
+async function buildGeoScatterTable(opts){
+  opts=opts||{};
+  if(!window.__geoBakeTable) throw new Error('当前浏览器/模式没有 WebGL2 几何散射表烘焙接口');
+  if(typeof state==='undefined'||!state) throw new Error('几何光学状态不可用');
+  const readInt=(id,min,max,def)=>{
+    const v=Number(opts[id]!==undefined?opts[id]:E(id)&&E(id).value);
+    if(!Number.isFinite(v)) return def;
+    return Math.max(min,Math.min(max,Math.floor(v)));
+  };
+  const thetaBins=readInt('thetaBins',16,2048,901);
+  const phiBins=readInt('phiBins',16,2048,451);
+  const rays=Math.max(1,Math.min(20000000000,Math.floor(Number(opts.rays!==undefined?opts.rays:(E('geoTableRays')&&E('geoTableRays').value))||50000000)));
+  const batchLog2=readInt('batchLog2',14,21,21);
+  const res=await window.__geoBakeTable({rays,thetaBins,phiBins,batchLog2});
+  const W=res.width,H=res.height,N=W*H,px=res.data;
+  const rr=new Float32Array(N),rg=new Float32Array(N),rb=new Float32Array(N),sc=new Float32Array(N);
+  for(let i=0;i<N;i++){
+    const o=i*4;
+    rr[i]=Math.max(0,Number(px[o])||0); rg[i]=Math.max(0,Number(px[o+1])||0);
+    rb[i]=Math.max(0,Number(px[o+2])||0); sc[i]=Math.max(0,Number(px[o+3])||0);
+  }
+  const source=ddsctSource(res,'geometric-optics');
+  source.rayWeightThreshold=typeof state!=='undefined'&&Number.isFinite(Number(state.wmin))?Number(state.wmin):null;
+  const out=ddsctMakeBlob({
+    width:W,height:H,thetaMin:0,thetaMax:180,phiMin:0,phiMax:180,foldedPhi:true,
+    arrays:[
+      {name:'rgb_r',data:rr,role:'relative linear RGB, red channel'},
+      {name:'rgb_g',data:rg,role:'relative linear RGB, green channel'},
+      {name:'rgb_b',data:rb,role:'relative linear RGB, blue channel'},
+      {name:'scalar',data:sc,role:'unweighted exit count (histogram alpha)'},
+    ],
+    source, stats:{rays:res.rays,thetaBins:res.thetaBins,phiBins:res.phiBins,timeMs:res.timeMs,batchLog2,backend:'webgl2'},
+    processing:{smoothingPasses:1},
+    extra:{result:{kind:'geometric-histogram',backend:'webgl2',quantity:'intensity',foldedPhi:true}},
+  });
+  const filename=ddsctFname('ice_halo_scatter_geo',res,res.rays);
+  return {blob:out.blob,header:out.header,width:W,height:H,rays:res.rays,filename};
+}
+
+function ddsctPgomRgb(res,N){
+  if(Array.isArray(res.rgb)&&res.rgb.length===3&&res.rgb.every(a=>a&&a.length===N)){
+    return res.rgb.map(a=>{const f=new Float32Array(N); for(let i=0;i<N;i++){const v=Number(a[i]); f[i]=Number.isFinite(v)?Math.max(0,v):0;} return f;});
+  }
+  if(Array.isArray(res.bands)&&res.bands.length&&Array.isArray(res.spectral)&&res.spectral.length){
+    const rgb=[new Float32Array(N),new Float32Array(N),new Float32Array(N)];
+    let hasColor=false;
+    for(let b=0;b<res.bands.length;b++){
+      const band=res.bands[b], sp=res.spectral[b], wcol=sp&&Array.isArray(sp.rgb)?sp.rgb:null;
+      if(!band||band.length!==N||!wcol||wcol.length<3) continue;
+      if(wcol[0]||wcol[1]||wcol[2]) hasColor=true;
+      for(let i=0;i<N;i++){
+        const v=band[i];
+        for(let c=0;c<3;c++) rgb[c][i]+=(Number(v)||0)*(Number(wcol[c])||0);
+      }
+    }
+    if(hasColor){
+      for(const a of rgb) for(let i=0;i<N;i++) if(!Number.isFinite(a[i])||a[i]<0) a[i]=0;
+      return rgb;
+    }
+  }
+  return null;
+}
+function pgomCanonicalScatter(res){
+  if(!res) throw new Error('PGOM 尚无结果 · 先计算全天散射表');
+  if(res.cameraSampled) throw new Error('当前是相机局部采样，不是全天表 · 关闭「仅采样相机画面内」并重新计算');
+  if(res.quantity && res.quantity!=='intensity') throw new Error('当前是相位/辅助量，不是强度 · 需要「远场强度」结果');
+  const W=res.width|0,H=res.height|0,N=W*H;
+  if(!(W>=8&&H>=1&&Number.isFinite(N))||N<8) throw new Error('PGOM 结果尺寸无效');
+  const scalar=res.data&&res.data.length===N?res.data:null;
+  const rgbSrc=ddsctPgomRgb(res,N);
+  if(!scalar&&!rgbSrc) throw new Error('PGOM 结果缺少强度数组');
+  const tol=1e-4, th0=Number(res.thetaMin),th1=Number(res.thetaMax);
+  if(!Number.isFinite(th0)||!Number.isFinite(th1)||Math.abs(th0)>tol||Math.abs(th1-180)>tol)
+    throw new Error('当前结果不是 θ 0–180° 的完整表 · 将角度窗口设为全天并重新计算');
+  const iso=(res.kind==='orientationAverage1D'||H===1);
+  if(iso){
+    const Hout=W,Wout=W*2,NN=Wout*Hout;
+    const rr=new Float32Array(NN),rg=new Float32Array(NN),rb=new Float32Array(NN),ss=new Float32Array(NN);
+    for(let iy=0;iy<Hout;iy++){
+      const si=iy;
+      for(let j=0;j<Wout;j++){
+        const o=iy*Wout+j;
+        if(rgbSrc){ rr[o]=rgbSrc[0][si]; rg[o]=rgbSrc[1][si]; rb[o]=rgbSrc[2][si]; }
+        else { const v=Math.max(0,Number(scalar[si])||0); rr[o]=rg[o]=rb[o]=v; }
+        if(scalar) ss[o]=Math.max(0,Number(scalar[si])||0);
+      }
+    }
+    return {width:Wout,height:Hout,foldedPhi:false,thetaMin:0,thetaMax:180,phiMin:-180,phiMax:180,
+      rgb:[rr,rg,rb],scalar:scalar?ss:null,is1D:true};
+  }
+  const p0=Number(res.phiMin),p1=Number(res.phiMax);
+  if(!Number.isFinite(p0)||!Number.isFinite(p1)||Math.abs(p0+180)>tol||Math.abs(p1-180)>tol)
+    throw new Error('当前结果不是 φ −180–180° 的全天表 · 将角度窗口设为全天并重新计算');
+  const Wout=W,Hout=H,NN=W*H;
+  const rr=new Float32Array(NN),rg=new Float32Array(NN),rb=new Float32Array(NN),ss=scalar?new Float32Array(NN):null;
+  const span=p1-p0;
+  for(let iy=0;iy<Hout;iy++){
+    const row=iy*W;
+    for(let j=0;j<Wout;j++){
+      const phiD=-180+(j+0.5)/Wout*360;
+      const phiS=phiD+90; // PGOM phi=0 horizontal (core +y) → dust phi=0 zenith
+      const x=(phiS-p0)/span*W-0.5;
+      const x0=Math.floor(x), fx=x-x0, i0=((x0%W)+W)%W, i1=(i0+1)%W;
+      const o=iy*Wout+j, a=row+i0, b=row+i1;
+      if(rgbSrc){
+        for(let c=0;c<3;c++){
+          const v=(rgbSrc[c][a]*(1-fx)+rgbSrc[c][b]*fx);
+          if(c===0) rr[o]=Math.max(0,v); else if(c===1) rg[o]=Math.max(0,v); else rb[o]=Math.max(0,v);
+        }
+      }else{
+        const v=Math.max(0,(Number(scalar[a])||0)*(1-fx)+(Number(scalar[b])||0)*fx);
+        rr[o]=rg[o]=rb[o]=v;
+      }
+      if(scalar) ss[o]=Math.max(0,(Number(scalar[a])||0)*(1-fx)+(Number(scalar[b])||0)*fx);
+    }
+  }
+  return {width:Wout,height:Hout,foldedPhi:false,thetaMin:0,thetaMax:180,phiMin:-180,phiMax:180,
+    rgb:[rr,rg,rb],scalar:ss,is1D:false};
+}
+function buildPgomScatterTable(res){
+  const canon=pgomCanonicalScatter(res);
+  const arrays=[
+    {name:'rgb_r',data:canon.rgb[0],role:'relative linear RGB, red channel'},
+    {name:'rgb_g',data:canon.rgb[1],role:'relative linear RGB, green channel'},
+    {name:'rgb_b',data:canon.rgb[2],role:'relative linear RGB, blue channel'},
+  ];
+  if(canon.scalar) arrays.push({name:'scalar',data:canon.scalar,role:'PGOM spectral-weighted scalar intensity'});
+  const source=ddsctSource(res,'physical-optics');
+  source.orientationSource=res.kind==='fixed'?'fixed-single-crystal':'crystal-list';
+  source.maxBounces=res.stats&&Number.isFinite(Number(res.stats.maxBounces))?Number(res.stats.maxBounces):null;
+  source.quantity=res.quantity||'intensity';
+  const out=ddsctMakeBlob({
+    width:canon.width,height:canon.height,thetaMin:0,thetaMax:180,phiMin:-180,phiMax:180,foldedPhi:false,
+    arrays,source,
+    stats:{backend:res.backend||'cpu',kind:res.kind||null,orientationSamples:res.stats&&res.stats.orientationSamples,
+      wavelengthCount:res.stats&&res.stats.wavelengthCount,traceCount:res.stats&&res.stats.traceCount,
+      mirrorSymmetry:!!res.mirrorSymmetry,isotropic:!!canon.is1D,sourceWidth:res.width,sourceHeight:res.height,
+      spectrum:ddsctSpectrum(res)},
+    processing:{smoothingPasses:0},
+    extra:{result:{kind:'physical-optics-far-field',backend:res.backend||'cpu',quantity:'intensity',
+      orientationSource:res.kind==='fixed'?'fixed':'crystal-list',spectral:Array.isArray(res.bands)||Array.isArray(res.rgb)}},
+  });
+  return {blob:out.blob,header:out.header,width:canon.width,height:canon.height,
+    sourceWidth:Number(res.width),sourceHeight:Number(res.height),filename:ddsctFname('ice_halo_scatter_pgom',canon,null)};
+}
+async function exportGeoScatterTable(){
+  if(ui.geoTableBusy) return;
+  const btn=E('btnGeoTable'), st=E('geoTableState');
+  ui.geoTableBusy=true; if(btn) btn.disabled=true;
+  let tick=null;
+  try{
+    const cfg={thetaBins:Number(E('geoTableTheta').value),phiBins:Number(E('geoTablePhi').value),
+      rays:Number(E('geoTableRays').value),batchLog2:Number(E('geoTableBatch').value)};
+    if(!Number.isFinite(cfg.thetaBins)||!Number.isFinite(cfg.phiBins)||!Number.isFinite(cfg.rays)||!Number.isFinite(cfg.batchLog2))
+      throw new Error('请填写有效的 θ/φ 分辨率、光线数和批大小');
+    if(st) st.textContent='准备几何直方图…';
+    tick=setInterval(()=>{
+      const p=window.__geoBakeProgress;
+      if(p&&p.rays){ const pct=Math.min(100,Math.round(100*(p.done||0)/p.rays)); if(st) st.textContent='烘焙中 · '+pct+'% · '+(p.done||0).toLocaleString('en-US')+' / '+p.rays.toLocaleString('en-US')+' 条光线'; }
+    },200);
+    const out=await buildGeoScatterTable(cfg);
+    ddsctDownload(out.blob,out.filename);
+    const msg='已导出 DDSCT/1 · '+out.width+'×'+out.height+' · '+out.rays.toLocaleString('en-US')+' 条光线 · '+out.filename;
+    if(st) st.textContent=msg;
+    setStatus(msg,true);
+    return out;
+  }catch(err){
+    const msg='散射表导出失败：'+String(err&&err.message||err);
+    if(st) st.textContent=msg;
+    setStatus(msg,true);
+    return null;
+  }finally{
+    if(tick) clearInterval(tick);
+    ui.geoTableBusy=false; if(btn) btn.disabled=false;
+  }
+}
+function exportPgomScatterTable(){
+  try{
+    if(!ui.result) throw new Error('PGOM 尚无结果 · 先计算全天散射表');
+    if(ui.computing) throw new Error('PGOM 正在计算 · 请等待完成后再导出');
+    if(ui.stale) throw new Error('参数已更改 · 请先重新计算再导出');
+    const out=buildPgomScatterTable(ui.result);
+    ddsctDownload(out.blob,out.filename);
+    const msg='已导出 DDSCT/1 · '+out.width+'×'+out.height+' · '+out.filename;
+    E('pgTableState').textContent=msg;
+    setStatus(msg,true);
+    return out;
+  }catch(err){
+    const msg='散射表导出失败：'+String(err&&err.message||err);
+    E('pgTableState').textContent=msg;
+    setStatus(msg,true);
+    return null;
+  }
+}
+function preparePgomTableRun(){
+  // Entering PGOM starts a default camera-local run. Replace it with the
+  // full-sky settings below instead of making the user cancel it manually.
+  if(ui.computing) cancelRun(false);
+  E('pgOrient').value='crystals';
+  E('pgWaveAvg').checked=true;
+  E('pgAvgView').value='sky';
+  E('pgCameraOnly').checked=false;
+  syncLabels(); syncDisplayControls();
+  E('pgTableState').textContent='已切换为「沿用水晶列表 / 波长平均 / 全天散射表」。正在计算…';
+  startRun();
+}
+
 function savePng(){
   if(!ui.result){ E('stat').textContent='PGOM 尚无结果 · 先点击计算'; return; }
   const res=ui.result, avg=res.kind==='orientationAverage'||res.kind==='orientationAverage1D';
@@ -6832,6 +7178,9 @@ E('pgQuantity').addEventListener('change',()=>{
   }
 });
 E('btnFloat').addEventListener('click',exportFloat);
+if(E('btnGeoTable')) E('btnGeoTable').addEventListener('click',()=>{ exportGeoScatterTable(); });
+if(E('btnPgTableExport')) E('btnPgTableExport').addEventListener('click',()=>{ exportPgomScatterTable(); });
+if(E('btnPgTablePrep')) E('btnPgTablePrep').addEventListener('click',preparePgomTableRun);
 E('pgomOpen').addEventListener('click',()=>{ if(ui.active) exit(); else enter(); });
 E('modeGeo').addEventListener('click',()=>{ if(ui.active) exit(); });
 E('modePgom').addEventListener('click',()=>{ if(!ui.active) enter(); });
@@ -6888,6 +7237,9 @@ function onHostChanged(){
 ui.enter=enter; ui.exit=exit; ui.startRun=startRun; ui.cancelRun=cancelRun;
 ui.readParams=readParams; ui.syncBar=syncBar; ui.renderResult=renderResult;
 ui.onPrimary=onPrimary; ui.savePng=savePng; ui.exportFloat=exportFloat; ui.drawMessage=drawMessage;
+ui.buildGeoScatterTable=buildGeoScatterTable; ui.buildPgomScatterTable=buildPgomScatterTable;
+ui.exportGeoScatterTable=exportGeoScatterTable; ui.exportPgomScatterTable=exportPgomScatterTable;
+ui.preparePgomTableRun=preparePgomTableRun;
 ui.isBusy=()=>ui.computing;
 ui.onHostChanged=onHostChanged;
 ui.ready=true;
