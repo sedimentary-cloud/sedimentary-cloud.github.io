@@ -297,7 +297,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>远处尘量</span><output id="farDensityOut"></output></div>
             <input id="farDensity" type="range" min="0" max="50" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。「远处尘量」是相对密度，不是某个有界区间里的总数：从「远近分界」起一直积分到实际可见深度，不设绝对距离或高度上限，高度方向也按同一密度处理。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。近晶亮度以 100 万颗为基准（1.00× = 100 万颗时每颗增益 0.005，可调范围 0.01×–2.00×）；增减近晶数量会自动反向调整每颗的闪耀增益，保持总亮度一致。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。「远处尘量」是相对密度，不是某个有界区间里的总数：从「远近分界」起一直积分到实际可见深度，不设绝对距离或高度上限，高度方向也按同一密度处理。物体与大气现用同一条消光路径：τ_total=τ_Mie+τ_尘，物体颜色按 e^(−τ_total) 衰减，再叠加 Mie 霾散射与远尘散射表散射；天空底图是大气入辐射边界，不重复消光。Mie 背景霾的消光系数固定为 0.0010/m（从 5 m 起连续），远尘的消光与散射由本滑杆控制。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。近晶亮度以 100 万颗为基准（1.00× = 100 万颗时每颗增益 0.005，可调范围 0.01×–2.00×）；增减近晶数量会自动反向调整每颗的闪耀增益，保持总亮度一致。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -1546,11 +1546,11 @@ precision highp float;
 in vec3 vWorld,vNormal,vColor;
 in vec2 vUV;
 in float vMat,vAux;
-uniform vec3 uCamPos,uSunDir,uSunColor,uSkyAmb,uGroundAmb,uFogAway,uFogSun;
+uniform vec3 uCamPos,uSunDir,uSunColor,uSkyAmb,uGroundAmb;
 uniform vec3 uLamp0,uLamp1,uLamp2;
 uniform mat4 uLightVP;
 uniform sampler2D uShadowMap;
-uniform float uShadowTexel,uFogDensity,uTime;
+uniform float uShadowTexel,uTime;
 out vec4 outColor;
 ${GLSL_NOISE}
 ${GLSL_SHADOW}
@@ -1788,14 +1788,10 @@ void main(){
     float sp=pow(max(dot(N,H),0.0),36.0)*vis*ndl;
     col+=uSunColor*sp*specScale;
   }
-  vec3 rd=normalize(vWorld-uCamPos);
-  float dist=length(vWorld-uCamPos);
-  vec3 rdh=normalize(vec3(rd.x,0.0,rd.z));
-  vec3 sunH=normalize(vec3(uSunDir.x,0.0,uSunDir.z));
-  float sunSide=pow(max(dot(rdh,sunH),0.0),5.0);
-  vec3 fogCol=mix(uFogAway,uFogSun,sunSide*0.8);
-  float fog=1.0-exp(-max(dist-5.0,0.0)*uFogDensity);
-  outColor=vec4(mix(col,fogCol,fog),1.0);
+  // Atmosphere is composed once in the volume/composite pass: this pass
+  // outputs unattenuated object radiance so Mie haze and dust cannot be
+  // counted twice.
+  outColor=vec4(col,1.0);
 }`;
 
 
@@ -1815,8 +1811,8 @@ in vec2 vUv;
 uniform sampler2D uSceneDepth,uShadowMap,uLut;
 uniform mat4 uLightVP;
 uniform float uShadowTexel;
-uniform vec3 uCamPos,uCamF,uCamR,uCamU,uSunDir,uSunColor;
-uniform float uTanHalf,uAspect,uNear,uFar,uDustSigma,uTime,uNearBoundary;
+uniform vec3 uCamPos,uCamF,uCamR,uCamU,uSunDir,uSunColor,uFogAway,uFogSun;
+uniform float uTanHalf,uAspect,uNear,uFar,uDustSigma,uFogDensity,uTime,uNearBoundary;
 uniform int uVolSteps;
 out vec4 outColor;
 ${GLSL_NOISE}
@@ -1832,7 +1828,20 @@ void main(){
   // the whole visible depth, with no absolute height or ray-distance cutoff.
   float tEnd=viewZ/fwd;
   float tStart=max(0.30,uNearBoundary);
-  vec3 col=vec3(0.0);
+  float skyMask=step(0.99999,depth);
+
+  // Unified atmosphere, Mie-haze component. The old empirical fog is now
+  // extinction + in-scatter in one continuous optical path rather than a
+  // color mix baked into object lighting. Sky pixels are boundary radiance
+  // from SKY_FS and are not attenuated a second time.
+  vec3 rdh=normalize(vec3(rd.x,0.0,rd.z));
+  vec3 sunH=normalize(vec3(uSunDir.x,0.0,uSunDir.z));
+  float sunSide=pow(max(dot(rdh,sunH),0.0),5.0);
+  vec3 hazeCol=mix(uFogAway,uFogSun,sunSide*0.8);
+  float hazeT=exp(-max(tEnd-5.0,0.0)*uFogDensity);
+  float hazeOpacity=(1.0-skyMask)*(1.0-hazeT);
+  vec3 col=hazeCol*hazeOpacity;
+  float dustT=1.0;
   if(tEnd>tStart+0.05 && uDustSigma>0.00001){
     float theta=acos(clamp(dot(uSunDir,rd),-1.0,1.0));
     vec3 k=-uSunDir, up=vec3(0.0,1.0,0.0), o=-rd;
@@ -1845,7 +1854,7 @@ void main(){
     // still reaches distant snow/mountains without an absolute range limit.
     float logSpan=log(tEnd/tStart);
     float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
-    float tau=0.0;
+    float tauScatter=0.0, tauExtinct=0.0;
     for(int i=0;i<32;i++){
       if(i>=uVolSteps) break;
       float u0=float(i)/float(uVolSteps), u1=float(i+1)/float(uVolSteps);
@@ -1856,11 +1865,17 @@ void main(){
       float n=0.72+0.28*noise3(p*vec3(0.27,0.33,0.27)-wind);
       float n2=0.83+0.17*noise3(p*vec3(0.75,0.80,0.70)+wind*1.9);
       float vis=shadowVol(p+uSunDir*0.045,0.0011);
-      tau+=n*n2*vis*ds;
+      tauScatter+=n*n2*vis*ds;
+      tauExtinct+=n*n2*ds;
     }
-    col=uSunColor*phase*(tau*uDustSigma);
+    col+=uSunColor*phase*(tauScatter*uDustSigma);
+    dustT=exp(-tauExtinct*uDustSigma);
   }
-  outColor=vec4(col,1.0);
+  // For sky, transmittance is 1 and alpha is 0 so the sky boundary is kept and
+  // the dust contribution stays additive. For objects, alpha = 1-T lets the
+  // same atmosphere extinguish the geometry before adding its scattered light.
+  float trans=mix(hazeT*dustT,1.0,skyMask);
+  outColor=vec4(col,1.0-trans);
 }`;
 
 const COMPOSITE_FS = `#version 300 es
@@ -1868,7 +1883,7 @@ precision highp float;
 in vec2 vUv;
 uniform sampler2D uVol;
 out vec4 outColor;
-void main(){ outColor=vec4(texture(uVol,vUv).rgb,1.0); }`;
+void main(){ outColor=texture(uVol,vUv); }`;
 
 const PARTICLE_VS = `#version 300 es
 precision highp float;
@@ -2286,6 +2301,7 @@ function uploadActiveLut(){
 
 // ── Camera, sun & atmosphere quantities ──────────────────────────────────────
 const CAM_NEAR = 0.08, CAM_FAR = 1150;
+const MIE_SIGMA = 0.0010; // 1/m extinction of the background aerosol haze
 const LENS_FOCAL_M = 0.04, CAMERA_UP = [0, 1, 0];
 const FOV_MIN = 15, FOV_MAX = 120;
 function cameraEye(){
@@ -2436,11 +2452,10 @@ function renderFrame(time){
   um4(P.scene,'uViewProj',mat4Mul(cam.proj,cam.view));
   u3f(P.scene,'uCamPos',cam.eye); u3f(P.scene,'uSunDir',sun); u3f(P.scene,'uSunColor',atm.sunCol);
   u3f(P.scene,'uSkyAmb',atm.skyAmb); u3f(P.scene,'uGroundAmb',atm.groundAmb);
-  u3f(P.scene,'uFogAway',atm.fogAway); u3f(P.scene,'uFogSun',atm.fogSun);
   um4(P.scene,'uLightVP',lightVP);
   bindTex(0,RT.shadowTex); u1i(P.scene,'uShadowMap',0);
   u1f(P.scene,'uShadowTexel',1/RT.shadowSize);
-  u1f(P.scene,'uFogDensity',0.0010); u1f(P.scene,'uTime',time);
+  u1f(P.scene,'uTime',time);
   u3f(P.scene,'uLamp0',LAMPS[0]); u3f(P.scene,'uLamp1',LAMPS[1]); u3f(P.scene,'uLamp2',LAMPS[2]);
   gl.bindVertexArray(sceneVao);
   gl.drawArrays(gl.TRIANGLES,0,MESH_VERTEX_COUNT);
@@ -2452,35 +2467,37 @@ function renderFrame(time){
   gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT,gl.NEAREST);
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.postFBO);
 
-  // 3) averaged far dust (half-res volume, scalar optical depth × 2D table) ----
-  const farOn = S.view !== 'near' && S.farDensity > 0.001;
-  if(farOn){
-    gl.bindFramebuffer(gl.FRAMEBUFFER, RT.volFBO);
-    gl.viewport(0,0,RT.vw,RT.vh);
-    gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
-    gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
-    use(P.volume);
-    u3f(P.volume,'uCamPos',cam.eye); u3f(P.volume,'uCamF',cam.f); u3f(P.volume,'uCamR',cam.r); u3f(P.volume,'uCamU',cam.u);
-    u1f(P.volume,'uTanHalf',cam.tanHalf); u1f(P.volume,'uAspect',cam.aspect);
-    u1f(P.volume,'uNear',CAM_NEAR); u1f(P.volume,'uFar',CAM_FAR);
-    u3f(P.volume,'uSunDir',sun); u3f(P.volume,'uSunColor',atm.sunCol);
-    um4(P.volume,'uLightVP',lightVP); u1f(P.volume,'uShadowTexel',1/RT.shadowSize);
-    u1f(P.volume,'uDustSigma',0.0003 * S.farDensity / 100); u1f(P.volume,'uNearBoundary',S.nearFar);
-    u1i(P.volume,'uVolSteps',QUALITY.volSteps); u1f(P.volume,'uTime',time);
-    bindTex(0,RT.shadowTex); u1i(P.volume,'uShadowMap',0);
-    bindTex(1,RT.sceneDepth); u1i(P.volume,'uSceneDepth',1);
-    bindTex(2,lutTex); u1i(P.volume,'uLut',2);
-    drawFullscreen();
-    // additive composite over the opaque scene
-    gl.bindFramebuffer(gl.FRAMEBUFFER, RT.postFBO);
-    gl.viewport(0,0,w,h);
-    gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
-    use(P.composite);
-    bindTex(0,RT.volColor); u1i(P.composite,'uVol',0);
-    drawFullscreen();
-    gl.disable(gl.BLEND);
-  }
+  // 3) unified atmosphere: Mie haze + far dust share one continuous optical
+  //    path. The volume target stores in-scatter in RGB and opacity (1-T) in A;
+  //    the composite pass then computes scene*T + in-scatter in one operation.
+  const dustOn = S.view !== 'near' && S.farDensity > 0.001;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, RT.volFBO);
+  gl.viewport(0,0,RT.vw,RT.vh);
+  gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
+  gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
+  use(P.volume);
+  u3f(P.volume,'uCamPos',cam.eye); u3f(P.volume,'uCamF',cam.f); u3f(P.volume,'uCamR',cam.r); u3f(P.volume,'uCamU',cam.u);
+  u1f(P.volume,'uTanHalf',cam.tanHalf); u1f(P.volume,'uAspect',cam.aspect);
+  u1f(P.volume,'uNear',CAM_NEAR); u1f(P.volume,'uFar',CAM_FAR);
+  u3f(P.volume,'uSunDir',sun); u3f(P.volume,'uSunColor',atm.sunCol);
+  u3f(P.volume,'uFogAway',atm.fogAway); u3f(P.volume,'uFogSun',atm.fogSun);
+  um4(P.volume,'uLightVP',lightVP); u1f(P.volume,'uShadowTexel',1/RT.shadowSize);
+  u1f(P.volume,'uDustSigma',dustOn ? 0.0003 * S.farDensity / 100 : 0);
+  u1f(P.volume,'uFogDensity',MIE_SIGMA); u1f(P.volume,'uNearBoundary',S.nearFar);
+  u1i(P.volume,'uVolSteps',QUALITY.volSteps); u1f(P.volume,'uTime',time);
+  bindTex(0,RT.shadowTex); u1i(P.volume,'uShadowMap',0);
+  bindTex(1,RT.sceneDepth); u1i(P.volume,'uSceneDepth',1);
+  bindTex(2,lutTex); u1i(P.volume,'uLut',2);
+  drawFullscreen();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, RT.postFBO);
+  gl.viewport(0,0,w,h);
+  gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
+  gl.enable(gl.BLEND);
+  gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
+  use(P.composite);
+  bindTex(0,RT.volColor); u1i(P.composite,'uVol',0);
+  drawFullscreen();
+  gl.disable(gl.BLEND);
 
   // 4) near crystals: the GPU evaluates each sparse lobe, then draws a round
   //    in-focus dot or a camera-aperture hexagon for defocused light.
