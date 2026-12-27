@@ -214,11 +214,13 @@ select:hover,select:focus{border-color:var(--line2)}
             <input id="defect" type="range" min="0" max="1" step="0.01"></label>
           <label class="ctrl"><div class="ctrlTop"><span>近晶亮度</span><output id="nearBrightnessOut"></output></div>
             <input id="nearBrightness" type="range" min="-3" max="0.4771212547" step="0.001"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>闪光扫动随机性</span><output id="glintSweepRandomOut"></output></div>
+            <input id="glintSweepRandom" type="range" min="0" max="2" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>闪光色散</span><output id="chromaOut"></output></div>
             <input id="chroma" type="range" min="0" max="3" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>远近分界</span><output id="nearFarOut"></output></div>
             <input id="nearFar" type="range" min="6" max="60" step="1"></label>
-          <div class="note">表来自 GPU 几何光学 Monte Carlo 的出射方向统计（WebGL2 变换反馈 + GPU 角直方图，每张 5 亿条光线，含折射、内反射与 9 波段色散）；固定太阳高度，901 × 451 采样（约 0.2° × 0.4°），取向展宽也已收窄。每颗闪光的颜色取自它所在散射方向的色散色，而不是统一涂白；小于「远近分界」的冰晶逐颗显示，更远处由平均散射接管。页面运行时只查表，不追迹冰晶。</div>
+          <div class="note">表来自 GPU 几何光学 Monte Carlo 的出射方向统计（WebGL2 变换反馈 + GPU 角直方图，每张 5 亿条光线，含折射、内反射与 9 波段色散）；固定太阳高度，901 × 451 采样（约 0.2° × 0.4°），取向展宽也已收窄。每颗闪光的颜色取自它所在散射方向的色散色，而不是统一涂白；小于「远近分界」的冰晶逐颗显示，更远处由平均散射接管。页面运行时只查表，不追迹冰晶。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。</div>
         </div>
       </details>
 <details class="sec" open>
@@ -246,11 +248,13 @@ select:hover,select:focus{border-color:var(--line2)}
             <input id="windDir" type="range" min="-180" max="180" step="5"></label>
           <label class="ctrl"><div class="ctrlTop"><span>下落速度</span><output id="fallSpeedOut"></output></div>
             <input id="fallSpeed" type="range" min="0" max="2" step="0.05"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>漂移随机性</span><output id="driftRandomOut"></output></div>
+            <input id="driftRandom" type="range" min="0" max="2" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>近晶数量</span><output id="nearDensityOut"></output></div>
             <input id="nearDensity" type="range" min="0" max="100" step="0.01"></label>
           <label class="ctrl"><div class="ctrlTop"><span>远处尘量</span><output id="farDensityOut"></output></div>
             <input id="farDensity" type="range" min="0" max="150" step="1"></label>
-          <div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。近晶亮度以 100 万颗为基准（0.005× 即 100 万颗时每颗增益 0.005）；增减近晶数量会自动反向调整每颗的闪耀增益，保持总亮度一致。</div>
+          <div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。近晶亮度以 100 万颗为基准（0.005× 即 100 万颗时每颗增益 0.005）；增减近晶数量会自动反向调整每颗的闪耀增益，保持总亮度一致。</div>
         </div>
       </details>
 <details class="sec">
@@ -374,21 +378,21 @@ const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
     windSpeed:1.05, windDir:-28, fallSpeed:0.51, nearDensity:4, nearFar:35, farDensity:54,
-    lutPreset:'mixed', defect:0.18, nearBrightness:0.005, chroma:0.40,
+    lutPreset:'mixed', defect:0.18, nearBrightness:0.005, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0,
     focus:100, fstop:2.8, fov:52, exposure:0, bloom:10,
     camYaw:-2, camPitch:3.6,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
     windSpeed:0.85, windDir:-16, fallSpeed:0.45, nearDensity:4, nearFar:35, farDensity:76,
-    lutPreset:'plates', defect:0.28, nearBrightness:0.005, chroma:0.40,
+    lutPreset:'plates', defect:0.28, nearBrightness:0.005, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0,
     focus:100, fstop:4, fov:50, exposure:0.1, bloom:10,
     camYaw:5, camPitch:2.4,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
     windSpeed:1.25, windDir:-35, fallSpeed:0.54, nearDensity:6, nearFar:35, farDensity:32,
-    lutPreset:'columns', defect:0.35, nearBrightness:0.005, chroma:0.40,
+    lutPreset:'columns', defect:0.35, nearBrightness:0.005, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0,
     focus:100, fstop:1.4, fov:45, exposure:0.15, bloom:10,
     camYaw:-3.5, camPitch:3.7,
   },
@@ -450,7 +454,7 @@ if(S.scene && SCENE_PRESETS[S.scene]){
   }
 }
 if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
-for(const k of ['sunAz','windSpeed','windDir','fallSpeed','nearDensity','nearFar','farDensity','defect','nearBrightness','chroma','focus','fstop','fov','exposure','bloom','camYaw','camPitch']){
+for(const k of ['sunAz','windSpeed','windDir','fallSpeed','nearDensity','nearFar','farDensity','defect','nearBrightness','chroma','glintSweepRandom','driftRandom','focus','fstop','fov','exposure','bloom','camYaw','camPitch']){
   if(QS.get(k) !== null && Number.isFinite(Number(QS.get(k)))) S[k] = Number(QS.get(k));
 }
 function sampleLut(data, theta, phi, out, outOff){
@@ -515,6 +519,8 @@ const RANGE_BINDINGS = [
   ['farDensity', 'farDensity', v => Math.round(v) + '%'],
   ['defect', 'defect', v => Math.round(v * 100) + '%'],
   ['nearBrightness', 'nearBrightness', fmtNearBrightness],
+  ['glintSweepRandom', 'glintSweepRandom', v => v.toFixed(2) + '×'],
+  ['driftRandom', 'driftRandom', v => v.toFixed(2) + '×'],
   ['chroma', 'chroma', v => Math.round(v * 100) + '%'],
   ['focus', 'focus', v => (v >= 10 ? v.toFixed(0) : v.toFixed(1)) + ' m'],
   ['fstop', 'fstop', v => 'f/' + v.toFixed(1)],
@@ -796,15 +802,17 @@ function ensureParticleCapacity(need){
   let cap = Math.max(4096, need);
   if(particleCap > 0) cap = Math.max(particleCap * 2, need);
   cap = Math.min(NP_MAX, cap);
-  const np = new Float32Array(cap * 5);
+  const np = new Float32Array(cap * 7);
   if(particleData) np.set(particleData);
   for(let i = particleCap; i < cap; i++){
-    const o = i * 5;
+    const o = i * 7;
     np[o] = (nearRng() * 2 - 1) * FIELD_NDC;
     np[o+1] = (nearRng() * 2 - 1) * FIELD_NDC;
     np[o+2] = nearRng();
     np[o+3] = (0.24 + 0.40 * (0.35 + 0.65 * nearRng())) / FALL_FACTOR_MEAN;
     np[o+4] = 0.55 + 0.95 * nearRng();
+    np[o+5] = nearRng() * 2 - 1;   // per-crystal wind-direction jitter (scaled by driftRandom)
+    np[o+6] = nearRng() * 2 - 1;   // per-crystal wind-speed jitter (scaled by driftRandom)
   }
   const nl = Array.from({ length:K_LOBES }, () => new Float32Array(cap * 8));
   for(let k = 0; k < K_LOBES; k++) if(lobeData[k]) nl[k].set(lobeData[k]);
@@ -1153,10 +1161,11 @@ layout(location=0) in vec4 aLocal;
 layout(location=1) in float aScale;
 layout(location=2) in vec4 aSweepA;
 layout(location=3) in vec4 aSweepB;
+layout(location=4) in vec2 aWindJit;
 uniform mat4 uView,uProj;
 uniform vec2 uViewport;
 uniform vec3 uCamPos,uCamR,uCamU,uCamF,uSunDir,uFrameK,uFrameE1,uFrameE2,uWindWorld;
-uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef,uFieldNdc;
+uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef,uFieldNdc,uSweepRandom,uDriftRandom;
 out vec2 vLocal;
 out vec3 vWorld;
 out float vFlux,vCoc;
@@ -1165,8 +1174,15 @@ void main(){
   float R=max(uNearBoundary,NEAR_MIN+1.0);
   float u=clamp(aLocal.z,0.0,1.0);
   float d=pow(NEAR_MIN*NEAR_MIN*NEAR_MIN + u*(R*R*R-NEAR_MIN*NEAR_MIN*NEAR_MIN),1.0/3.0);
+  // Per-crystal wind direction/speed jitter around the global wind, and the
+  // existing fall-speed spread compressed/expanded around its mean by driftRandom.
+  float windSpd=length(uWindWorld.xz);
+  float windAng=atan(uWindWorld.z,uWindWorld.x)+aWindJit.x*uDriftRandom*0.3141592654;
+  float windMag=windSpd*(1.0+aWindJit.y*uDriftRandom*0.25);
+  vec3 windP=vec3(cos(windAng)*windMag,0.0,sin(windAng)*windMag);
+  float fallFactor=1.0+(aLocal.w-1.0)*uDriftRandom;
   // Camera-tangent drift wraps in the wider NDC field, beyond the visible frame.
-  vec2 drift=vec2(dot(uWindWorld,uCamR),dot(uWindWorld,uCamU)-uFallSpeed*aLocal.w);
+  vec2 drift=vec2(dot(windP,uCamR),dot(windP,uCamU)-uFallSpeed*fallFactor);
   vec2 ndc=aLocal.xy + drift*uTime/(max(d*uTanHalf,0.20)*vec2(uAspect,1.0));
   ndc=mod(ndc+uFieldNdc,2.0*uFieldNdc)-uFieldNdc;
   vec3 ray=normalize(uCamF+uCamR*ndc.x*uTanHalf*uAspect+uCamU*ndc.y*uTanHalf);
@@ -1179,8 +1195,16 @@ void main(){
   float ct=clamp(dot(o,uFrameK),-1.0,1.0);
   float thv=acos(ct);
   float phv=atan(dot(o,uFrameE2),dot(o,uFrameE1));
-  float sig=aSweepB.x*(1.0+0.95*uDefect);
-  float off=aSweepA.x*(1.0+0.35*uDefect)+aSweepA.y*sin(aSweepA.z*uTime+aSweepA.w)+aSweepB.z*uDefect;
+  float sigBase=aSweepB.x;
+  float sig=sigBase*(1.0+0.95*uDefect);
+  // glintSweepRandom expands/compresses the stored random amplitude, centre
+  // offset and angular rate around their mean (1 = baked baseline, 0 = no sweep randomness).
+  float aBase=max(aSweepA.y,1e-9);
+  float rA=clamp((aBase/sigBase-1.25)/1.6,0.0,1.0);
+  float A=sigBase*(2.05+(rA-0.5)*1.6*uSweepRandom);
+  float center=A*(aSweepA.x/aBase)*uSweepRandom;
+  float rate=1.9+((aSweepA.z-1.9)/1.1)*uSweepRandom;
+  float off=center*(1.0+0.35*uDefect)+A*sin(rate*uTime+aSweepA.w)+aSweepB.z*uDefect;
   float resp=exp(-0.5*(off/sig)*(off/sig));
   float fade=(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.x)))*(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.y)))
             *smoothstep(0.0,0.35,d-NEAR_MIN)*smoothstep(0.0,0.16*R,R-d);
@@ -1347,8 +1371,9 @@ const lobeVbos = [], lobeVaos = [];
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, particleVbo);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,4,gl.FLOAT,false,20,0); gl.vertexAttribDivisor(0,1);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,1,gl.FLOAT,false,20,16); gl.vertexAttribDivisor(1,1);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,4,gl.FLOAT,false,28,0); gl.vertexAttribDivisor(0,1);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,1,gl.FLOAT,false,28,16); gl.vertexAttribDivisor(1,1);
+    gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4,2,gl.FLOAT,false,28,20); gl.vertexAttribDivisor(4,1);
     gl.bindBuffer(gl.ARRAY_BUFFER, lv);
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2,4,gl.FLOAT,false,32,0); gl.vertexAttribDivisor(2,1);
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3,4,gl.FLOAT,false,32,16); gl.vertexAttribDivisor(3,1);
@@ -1717,6 +1742,7 @@ function renderFrame(time){
     u1f(P.particle,'uTime',time); u1f(P.particle,'uFocus',S.focus); u1f(P.particle,'uFStop',S.fstop);
     u1f(P.particle,'uLensFocal',LENS_FOCAL_M); u1f(P.particle,'uDefect',S.defect);
     u1f(P.particle,'uGlintBase',BASE_GLINT); u1f(P.particle,'uGlintGain',glintGainPerCrystal()); u1f(P.particle,'uZRef',GLINT_ZREF);
+    u1f(P.particle,'uSweepRandom',S.glintSweepRandom); u1f(P.particle,'uDriftRandom',S.driftRandom);
     um4(P.particle,'uLightVP',lightVP); u1f(P.particle,'uShadowTexel',1/RT.shadowSize);
     u1f(P.particle,'uChroma',S.chroma); u1f(P.particle,'uApertureAngle',APERTURE_ANGLE); u1f(P.particle,'uNearPhaseGain',NEAR_PHASE_GAIN);
     bindTex(0,RT.shadowTex); u1i(P.particle,'uShadowMap',0);
