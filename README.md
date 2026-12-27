@@ -2,7 +2,20 @@
 
 几组在浏览器里运行的光学小实验：冰晶、水滴、彩虹与焦散。打开即可调整参数，直接观察画面变化，也可以保存图片。
 
-[进入实验首页](https://sedimentary-cloud.github.io/) · [在线体验 Ice Halo](https://sedimentary-cloud.github.io/ice_halo.html)
+[进入实验首页](https://sedimentary-cloud.github.io/) · [在线体验 Diamond Dust](https://sedimentary-cloud.github.io/diamond_dust.html) · [在线体验 Ice Halo](https://sedimentary-cloud.github.io/ice_halo.html)
+
+## 钻石尘 · Diamond Dust
+
+低角度的冬日阳光照进雪地院落，冰晶随风慢慢落下，在合适的角度突然闪一下。木屋、云杉和围栏投下长长的影子，也在空气里的尘雾中留下明暗。
+
+- 三套场景预设：金尘逆光、蓝调雪院、近景散景。
+- 可调太阳高度、方位、色温，以及风向、风速、下落速度和近远尘量。
+- 近处冰晶是一颗颗会闪的光点；远处冰晶的散射汇成尘雾和淡淡的冰晕。
+- 对焦距离、光圈、视场、曝光、泛光与星芒可调。失焦的闪光会变成六边形光斑，合焦时是带细星芒的亮点。
+- 三套散射预设：混合钻石尘、水平片晶、随机冰柱。调大晶面误差，闪光会偏离理想位置。
+- 画布支持拖动转向、滚轮变焦、双击复位，也可以保存不含界面的 PNG。
+
+![雪院里的钻石尘](assets/diamond-dust.png)
 
 ## Ice Halo · 冰晶晕
 
