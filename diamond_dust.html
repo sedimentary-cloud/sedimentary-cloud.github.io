@@ -229,7 +229,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>光圈</span><output id="fstopOut"></output></div>
             <input id="fstop" type="range" min="1.4" max="16" step="0.1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>视场</span><output id="fovOut"></output></div>
-            <input id="fov" type="range" min="35" max="75" step="1"></label>
+            <input id="fov" type="range" min="15" max="120" step="1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>曝光</span><output id="exposureOut"></output></div>
             <input id="exposure" type="range" min="-2" max="2" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>泛光</span><output id="bloomOut"></output></div>
@@ -374,21 +374,21 @@ const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
     windSpeed:1.05, windDir:-28, fallSpeed:1, nearDensity:4, nearFar:35, farDensity:54,
-    lutPreset:'mixed', defect:0.18, nearBrightness:0.005, chroma:2.00,
+    lutPreset:'mixed', defect:0.18, nearBrightness:0.005, chroma:0.40,
     focus:100, fstop:2.8, fov:52, exposure:0, bloom:10,
     camYaw:-2, camPitch:3.6,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
     windSpeed:0.85, windDir:-16, fallSpeed:0.88, nearDensity:4, nearFar:35, farDensity:76,
-    lutPreset:'plates', defect:0.28, nearBrightness:0.005, chroma:2.00,
+    lutPreset:'plates', defect:0.28, nearBrightness:0.005, chroma:0.40,
     focus:100, fstop:4, fov:50, exposure:0.1, bloom:10,
     camYaw:5, camPitch:2.4,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
     windSpeed:1.25, windDir:-35, fallSpeed:1.06, nearDensity:6, nearFar:35, farDensity:32,
-    lutPreset:'columns', defect:0.35, nearBrightness:0.005, chroma:2.00,
+    lutPreset:'columns', defect:0.35, nearBrightness:0.005, chroma:0.40,
     focus:100, fstop:1.4, fov:45, exposure:0.15, bloom:10,
     camYaw:-3.5, camPitch:3.7,
   },
@@ -1506,6 +1506,7 @@ function uploadActiveLut(){
 const CAM_EYE = [0, 1.72, 11.2];
 const CAM_NEAR = 0.08, CAM_FAR = 260;
 const LENS_FOCAL_M = 0.04, CAMERA_UP = [0, 1, 0];
+const FOV_MIN = 15, FOV_MAX = 120;
 function sunDirection(){
   const a=S.sunAlt*DEG, z=S.sunAz*DEG;
   return [Math.sin(z)*Math.cos(a), Math.sin(a), -Math.cos(z)*Math.cos(a)];
@@ -1529,9 +1530,17 @@ function kelvinLinear(T){
 function cameraMatrices(){
   const yaw=S.camYaw*DEG, pitch=S.camPitch*DEG;
   const f=[Math.sin(yaw)*Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw)*Math.cos(pitch)];
-  const r=norm3(cross3(f, CAMERA_UP));
-  const u=cross3(r,f);
-  const view=mat4LookAt(CAM_EYE, add3(CAM_EYE,f), CAMERA_UP);
+  // Build the basis from yaw as a continuous Euler frame instead of cross(f, worldUp):
+  // that avoids a zero right vector at pitch ±90° while arbitrary pitch is now allowed.
+  const r=[Math.cos(yaw), 0, Math.sin(yaw)];
+  const u=cross3(r, f);
+  const z=[-f[0], -f[1], -f[2]];
+  const view=new Float32Array([
+    r[0], u[0], z[0], 0,
+    r[1], u[1], z[1], 0,
+    r[2], u[2], z[2], 0,
+    -dot3(r,CAM_EYE), -dot3(u,CAM_EYE), -dot3(z,CAM_EYE), 1,
+  ]);
   const aspect=RT.w/Math.max(RT.h,1);
   const proj=mat4Perspective(S.fov*DEG, aspect, CAM_NEAR, CAM_FAR);
   return {f,r,u,view,proj,aspect,tanHalf:Math.tan(S.fov*DEG/2)};
@@ -1844,8 +1853,8 @@ canvas.addEventListener('pointerdown',e=>{
 canvas.addEventListener('pointermove',e=>{
   if(!dragOn || e.pointerId!==dragId) return;
   const dx=e.clientX-dragX, dy=e.clientY-dragY; dragX=e.clientX; dragY=e.clientY;
-  S.camYaw=clamp(S.camYaw + dx*0.115, -70, 70);
-  S.camPitch=clamp(S.camPitch - dy*0.10, -24, 46);
+  S.camYaw += dx*0.115;
+  S.camPitch -= dy*0.10;
 });
 function endDrag(e){
   if(!dragOn || (e && e.pointerId!==dragId)) return;
@@ -1856,7 +1865,7 @@ canvas.addEventListener('pointercancel',endDrag);
 canvas.addEventListener('lostpointercapture',endDrag);
 canvas.addEventListener('wheel',e=>{
   e.preventDefault();
-  S.fov=clamp(S.fov + (e.deltaY>0?1.5:-1.5),35,75);
+  S.fov=clamp(S.fov + (e.deltaY>0?1.5:-1.5),FOV_MIN,FOV_MAX);
   syncRange('fov');
 },{passive:false});
 canvas.addEventListener('dblclick',()=>{
