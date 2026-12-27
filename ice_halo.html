@@ -285,7 +285,7 @@ body.pgomMode .pgShare{display:block}
       <details class="sec" id="secCry">
         <summary>冰晶 <span class="hint" id="hintCry">1 个</span></summary>
         <div class="secBody">
-          <div class="pgShare">共享输入：PGOM 列表平均只读取取向分布、权重和高径比 L/D。几何晶形、锥面、楔角和面距离在物理模式隐藏。</div>
+          <div class="pgShare">共享输入：PGOM 列表平均会读取每颗冰晶的取向分布、权重、高径比 L/D、形状与 D；逐面手动面距离仍只在几何模式使用。</div>
           <div id="crystalList"></div>
           <div class="hint" id="cryWeightHint">权重决定光线分配比例：占比 = 权重 / 权重之和（例如 1:1 = 各 50%）</div>
           <canvas id="crystalPrev" aria-label="选中冰晶的三维预览"></canvas>
@@ -294,18 +294,12 @@ body.pgomMode .pgShare{display:block}
       </details>
 
       <details class="sec" id="secTrace">
-        <summary>追踪 <span class="hint" id="hintTrace">内反射 6 次 · 4 支</span></summary>
+        <summary>追踪 <span class="hint" id="hintTrace">内反射 6 次 · 最多 8 支</span></summary>
         <div class="secBody">
           <div class="card">
             <div class="cardT">光线追迹</div>
             <div class="row"><label for="sHits">最大内部反射次数</label><span class="val" id="vHits">6</span></div>
             <input type="range" id="sHits" min="1" max="12" step="1" value="6">
-            <div class="row"><label for="exitK">出射支数</label>
-              <select id="exitK">
-                <option value="4">4 支（完整）</option>
-                <option value="2">2 支（快 ~25%）</option>
-              </select>
-            </div>
             <div class="row"><label for="wminSel">权重截断阈值</label>
               <select id="wminSel">
                 <option value="0">关闭</option>
@@ -432,8 +426,9 @@ body.pgomMode .pgShare{display:block}
                     <option value="1">锥面（pyramid）</option>
                   </select>
                 </div>
-                <div class="row"><label for="pgAspect">高径比 L / D</label><span class="val" id="pgVAspect">1.00</span></div>
-                <input type="range" id="pgAspect" min="0.2" max="3" step="0.05" value="1" aria-label="冰晶高径比">
+                <div class="row"><label for="pgAspect">高径比 L / D（对数）</label><span class="val" id="pgVAspect">1.0000</span></div>
+                <input type="range" id="pgAspect" min="0" max="1" step="0.000001" value="0.5663233348" aria-label="冰晶高径比（对数滑条）" title="范围为 0.02–20，对数刻度，显示到 4 位小数">
+                <div class="pgSliderNote"><span>0.02</span><span>对数刻度</span><span>20</span></div>
                 <div id="pgPyramidBlock" hidden>
                   <div class="row"><label for="pgUpper">上锥高比例</label><span class="val" id="pgVUpper">0.30</span></div>
                   <input type="range" id="pgUpper" min="0" max="1" step="0.01" value="0.3" aria-label="上锥高比例">
@@ -584,7 +579,8 @@ body.pgomMode .pgShare{display:block}
 let cfg = null;
 let W = 0, H = 0, y0 = 0, y1 = 0, sh = 0, acc = null, rays = 0, running = false;
 let planes = null, areas = null, fc = 8, A = 0.433, h2 = 1.2, zTop = 0.6, zBot = -0.6, aTop = 0.433, aBot = 0.433, S = 4.9;
-let hits = 6, K = 4, wmin = 1e-4;
+const MAX_EXITS = 14;
+let hits = 6, K = 8, wmin = 1e-4;
 let sunX = 0, sunY = 0, sunZ = 1, sunRad = 0, zenMode = 0, zenMean = 0, zenStd = 0, zenLut = null, zenTheta = null;
 let camR0 = 1, camR1 = 0, camR2 = 0, camU0 = 0, camU1 = 0, camU2 = 1, camF0 = 0, camF1 = 0, camF2 = 0;
 let lens = 0, fov = 2.0, ground = 1, cosMax = 0.5, oneMinusCosMax = 0.5, tanMax = 1.7;
@@ -593,7 +589,7 @@ let autoExp = true, expBias = 0;
 let st = 1, ev = 16, lastPost = 0, lastEv = 0, startT = 0;
 const TAU = 6.283185307179586;
 const proj = new Float32Array(20);
-const exD = new Float32Array(12), exW = new Float32Array(4);
+const exD = new Float32Array(MAX_EXITS * 3), exW = new Float32Array(MAX_EXITS);
 
 function hash32(x) {
   x = x >>> 0;
@@ -644,7 +640,7 @@ function setup(c) {
   }));
   cryCum=[]; let cw=0; for(const q of crystals){ cw+=q.weight; cryCum.push(cw); }
   cryTotal=cw||1; curCryIdx=-1; useCrystal(0);
-  hits = c.hits; K = c.k; wmin = c.wmin;
+  hits = c.hits; K = hits + 2; wmin = c.wmin;
   sunX = c.sun[0]; sunY = c.sun[1]; sunZ = c.sun[2]; sunRad = c.sunRad;
   camR0 = c.camR[0]; camR1 = c.camR[1]; camR2 = c.camR[2];
   camU0 = c.camU[0]; camU1 = c.camU[1]; camU2 = c.camU[2];
@@ -835,7 +831,7 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN) {
   }
   w *= (1 - R0);
   let slot = 1;
-  for (let b = 0; b < hits && slot < K; b++) {
+  for (let b = 0; b <= hits && slot < K; b++) {
     if (w < wmin) break;
     let best = 1e30, bi = -1;
     for (let i = 0; i < fc; i++) {
@@ -2601,7 +2597,12 @@ function drawSpecPreview(){
 
 
 // ================= §3 着色器 =================
-function traceVS(k){ return `#version 300 es
+function traceVS(k){
+  const eFields=Array.from({length:k},(_,i)=>`vec4 e${i};`).join(' ');
+  const eInit=Array.from({length:k},(_,i)=>`  es.e${i} = vec4(0.0);`).join('\n');
+  const eSlot=Array.from({length:k},(_,i)=>`${i===0?'':'else '}if(slot == ${i}) es.e${i} = e;`).join(' ');
+  const eOut=Array.from({length:k},(_,i)=>`  v${i} = (es.n > ${i}) ? es.e${i} : vec4(0.0);`).join('\n');
+  return `#version 300 es
 #define KEXITS ${k}
 precision highp float;
 precision highp int;
@@ -2631,10 +2632,7 @@ uniform int uMaxHits;
 uniform float uWMin;
 uniform sampler2D uBandTex;
 uniform int uNB;
-out vec4 v0; out vec4 v1;
-#if KEXITS > 2
-out vec4 v2; out vec4 v3;
-#endif
+${Array.from({length:k},(_,i)=>`out vec4 v${i};`).join('\n')}
 
 uint hash32(uint x){ x ^= x>>16; x *= 0x7feb352du; x ^= x>>15; x *= 0x846ca68bu; x ^= x>>16; return x; }
 uint pcgNext(inout uint s){
@@ -2657,11 +2655,12 @@ vec3 sampleTrap(vec3 A0, vec3 A1, vec3 B0, vec3 B1, float r1, float r2){
   vec3 E0 = mix(A0,B0,s), E1 = mix(A1,B1,s);
   return mix(E0,E1,r2);
 }
-struct ExitSet { vec4 a; vec4 b; vec4 c; vec4 d; int n; };
+struct ExitSet { ${eFields} int n; };
 
 ExitSet traceCrystal(vec3 din, float nrefr, inout uint st){
   ExitSet es;
-  es.a = vec4(0.0); es.b = vec4(0.0); es.c = vec4(0.0); es.d = vec4(0.0); es.n = 0;
+${eInit}
+  es.n = 0;
 
   float zen, az, roll;
   if(uRollMode == 1){
@@ -2792,13 +2791,13 @@ ExitSet traceCrystal(vec3 din, float nrefr, inout uint st){
   float sq0 = sqrt(max(D0,0.0));
   float R0 = fresnel(D0, rr0);
   vec3 refl0 = dc - 2.0*cos0*nf;
-  es.a = vec4(normalize(R*refl0), w*R0);
+  es.e0 = vec4(normalize(R*refl0), w*R0);
   es.n = 1;
   vec3 dir = normalize(rr0*dc - (rr0-sq0)*cos0*nf);
   w *= (1.0-R0);
   int slot = 1;
-  for(int b=0;b<12;b++){
-    if(b >= uMaxHits || slot >= KEXITS) break;
+  for(int b=0;b<13;b++){
+    if(b > uMaxHits || slot >= KEXITS) break;
     if(w < uWMin) break;
     float best = 1e30; int bi = -1;
     for(int i=0;i<uFaceCount;i++){
@@ -2819,7 +2818,7 @@ ExitSet traceCrystal(vec3 din, float nrefr, inout uint st){
     float R1 = fresnel(D1, rr1);
     vec3 dout = normalize(rr1*dir - (rr1-sb)*cb*nb);
     vec4 e = vec4(normalize(R*dout), w*(1.0-R1));
-    if(slot == 1) es.b = e; else if(slot == 2) es.c = e; else es.d = e;
+    ${eSlot}
     slot++;
     dir = normalize(dir - 2.0*cb*nb);
     w *= R1;
@@ -2847,12 +2846,7 @@ void main(){
 
   // 单次散射：每根光线只追迹一颗冰晶
   ExitSet es = traceCrystal(sun, nrefr, st);
-  v0 = (es.n > 0) ? es.a : vec4(0.0);
-  v1 = (es.n > 1) ? es.b : vec4(0.0);
-#if KEXITS > 2
-  v2 = (es.n > 2) ? es.c : vec4(0.0);
-  v3 = (es.n > 3) ? es.d : vec4(0.0);
-#endif
+${eOut}
 }`; }
 
 const TRACE_FS = `#version 300 es
@@ -2961,13 +2955,14 @@ function makeProgram(vsSrc, fsSrc, tfVaryings, name){
   return p;
 }
 
-const K = 4;                       // 缓冲区按 4 出射分配
+const MAX_EXITS = 14;              // hits 上限 12：外反射 + 0..12 次内反射出射
 const GL_OK = !!(gl && extCBF);
-let traceProg2 = null, traceProg4 = null, splatProg = null, toneProg = null;
-let TU2 = null, TU4 = null, SU = null, OU = null;
+let splatProg = null, toneProg = null;
+let SU = null, OU = null;
 let bandTex = null, accumTex = null, fbo = null, tfBuf = null, traceVAO = null, splatVAO = null, tf = null;
 const MAX_BATCH = 1<<21;
-let tfCap = 0;
+let tfCap = 0, tfK = 0;
+const tracePrograms = new Map();
 
 function locs(p, names){
   const o = {};
@@ -2977,13 +2972,24 @@ function locs(p, names){
 const TU_NAMES = ['uSeed','uSunDir','uSunRad','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uA','uH2','uZTop','uZBot','uATop','uABot',
   'uPlane','uFaceArea','uS','uFaceCount','uPyr','uMaxHits','uWMin','uZenLut','uZenTheta','uBandTex','uNB'];
 
+function getTraceProgram(k){
+  let item=tracePrograms.get(k);
+  if(item) return item;
+  if(k*4>gl.getParameter(gl.MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS)){
+    fail('显卡的 Transform Feedback 输出分量不足，无法支持 '+k+' 个出射支。');
+    return null;
+  }
+  const names=Array.from({length:k},(_,i)=>'v'+i);
+  const prog=makeProgram(traceVS(k),TRACE_FS,names,'trace'+k);
+  if(!prog) return null;
+  item={prog,U:locs(prog,TU_NAMES)};
+  tracePrograms.set(k,item);
+  return item;
+}
+
 if(GL_OK){
-  traceProg2 = makeProgram(traceVS(2), TRACE_FS, ['v0','v1'], 'trace2');
-  traceProg4 = makeProgram(traceVS(4), TRACE_FS, ['v0','v1','v2','v3'], 'trace4');
   splatProg = makeProgram(SPLAT_VS, SPLAT_FS, null, 'splat');
   toneProg  = makeProgram(TONE_VS, TONE_FS, null, 'tone');
-  TU2 = locs(traceProg2, TU_NAMES);
-  TU4 = locs(traceProg4, TU_NAMES);
   SU = locs(splatProg, ['uCam','uFov','uCosMax','uOneMinusCosMax','uTanMax','uLens','uK','uNB','uGround','uBandTex']);
   OU = locs(toneProg, ['uAccum','uScale','uExposure']);
 
@@ -2999,9 +3005,7 @@ if(GL_OK){
   initAccum();
 
   tfBuf = gl.createBuffer();
-  tfCap = 1<<18;
-  gl.bindBuffer(gl.ARRAY_BUFFER, tfBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, tfCap*K*4*4, gl.DYNAMIC_COPY);
+  tfCap = 0; tfK = 0;
 
   traceVAO = gl.createVertexArray();
   const vao = gl.createVertexArray();
@@ -3031,7 +3035,7 @@ const state = {
   alt: 20, dia: 0.5, zenMode: 0, zen: 0, std: 8, h: 1.2, hits: 6,
   crystals: [ Object.assign({id:1, name:'随机', weight:1, preset:'random'}, ORIENT_PRESETS.random) ],
   selCrystal: 0,
-  type: 0, h1: 0.3, h3: 0.3, wedge: 28, k: 4, wmin: 1e-4,
+  type: 0, h1: 0.3, h3: 0.3, wedge: 28, wmin: 1e-4,
   lens: 0, fov: 120, camAlt: 20, camAz: 0, exp: 0, batchLog2: 18, temp: 6500,
   running: false, samples: 0, seed: (Math.random()*1e9)|0, scaleTotal: 0, autoExp: true, autoEV: 18, ground: true,   // 初始值≈标定值，启动时不必从 16 爬上来
 };
@@ -3815,7 +3819,21 @@ function renderCrystalEditor(){
   ts.id='cryType'; tl.htmlFor='cryType'; ts.setAttribute('aria-label','冰晶类型');
   ts.addEventListener('change', ()=>{ c.type=parseInt(ts.value); shapeChanged(); });
   tr.append(tl,ts); cShape.append(tr);
-  crySlider(cShape,'高径比 L/D','height',0.1,4,0.05,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(2));
+  {
+    const amin=0.02, amax=20;
+    const initAspect=Math.max(amin,Math.min(amax,Number(c.height)>0?Number(c.height):1));
+    const aspectSpan=Math.log10(amax/amin);
+    const aspectProxy={v:Math.log10(initAspect/amin)/aspectSpan};
+    const hInp=crySlider(cShape,'高径比 L/D（对数）','v',0,1,0.000001,aspectProxy,()=>{
+      const t=Math.max(0,Math.min(1,aspectProxy.v));
+      c.height=+(amin*Math.pow(amax/amin,t)).toFixed(4);
+      c.faceD=null; buildCrystal();
+    }, v=> (amin*Math.pow(amax/amin,Math.max(0,Math.min(1,v)))).toFixed(4));
+    hInp.id='cryHeight';
+    hInp.title='高径比范围 0.02–20；对数刻度，显示到 4 位小数';
+    hInp.setAttribute('aria-valuetext',initAspect.toFixed(4));
+    hInp.addEventListener('input',()=>hInp.setAttribute('aria-valuetext',(+c.height).toFixed(4)));
+  }
   {
     const dInp=crySlider(cShape,'外接圆直径 D（PGOM）','D',4,200,1,c,()=>{},v=>v.toFixed(0)+' µm');
     dInp.id='cryD';
@@ -3972,20 +3990,23 @@ function clearAccum(){
 }
 
 // ================= §5 渲染 =================
-function ensureTF(n){
-  if(!GL_OK || n <= tfCap) return;
+function ensureTF(n,kx){
+  if(!GL_OK || (n <= tfCap && kx === tfK)) return;
   let cap = Math.max(1<<18, tfCap);
   while(cap < n) cap <<= 1;
   gl.bindBuffer(gl.ARRAY_BUFFER, tfBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, cap*K*4*4, gl.DYNAMIC_COPY);
+  gl.bufferData(gl.ARRAY_BUFFER, cap*kx*4*4, gl.DYNAMIC_COPY);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
   tfCap = cap;
+  tfK = kx;
 }
 
 function renderPass(n, seed, kx){
-  ensureTF(n);
-  const prog = (kx === 2) ? traceProg2 : traceProg4;
-  const U = (kx === 2) ? TU2 : TU4;
+  ensureTF(n,kx);
+  const item = getTraceProgram(kx);
+  if(!item) return;
+  const prog = item.prog;
+  const U = item.U;
   const sun = sunDir();
   const sunProp = [-sun[0], -sun[1], -sun[2]];
   gl.useProgram(prog);
@@ -4064,7 +4085,7 @@ function renderBatch(n, skipTone){
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE);
   gl.disable(gl.DEPTH_TEST);
-  const kx = (state.k === 2) ? 2 : 4;
+  const kx = state.hits + 2;
   renderPass(n, (state.seed + state.samples) >>> 0, kx);
   if(skipTone){ state.samples += n; return; }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -4179,7 +4200,7 @@ function updateSectionHints(){
   const sel = curCrystal();
   setHint('secSource', `太阳 ${state.alt.toFixed(1)}° · ${state.temp.toFixed(0)} K`);
   setHint('secCry', `${state.crystals.length} 个${sel && sel.name ? ' · '+sel.name : ''}`);
-  setHint('secTrace', `内反射 ${state.hits} 次 · ${state.k} 支`);
+  setHint('secTrace', `内反射 ${state.hits} 次 · 最多 ${state.hits+2} 支`);
   setHint('secCamera', `视场 ${state.fov.toFixed(0)}° · ${W}²`);
   setHint('secRender', `${state.autoExp ? '自动曝光' : '锁定曝光'} · ${fmtBatch(state.batchLog2)} / 帧`);
 }
@@ -4218,7 +4239,6 @@ bindRange('sCamAlt','camAlt', v=>v.toFixed(1)+'°');
 bindRange('sCamAz','camAz', v=>v.toFixed(1)+'°');
 bindRange('sExp','exp', v=>v.toFixed(1)+' EV');
 bindRange('sBatch','batchLog2', fmtBatch);
-$('exitK').addEventListener('change', e=>{ state.k = parseInt(e.target.value); updateSectionHints(); });
 $('wminSel').addEventListener('change', e=>{ state.wmin = parseFloat(e.target.value); });
 $('lens').addEventListener('change', e=>{ state.lens = parseInt(e.target.value); });
 $('btnRun').addEventListener('click', ()=>{
@@ -4395,7 +4415,7 @@ function cpuCfgFor(y0, y1, seed){
   return {
     W: cpuCanvas.width, H: cpuCanvas.height, y0, y1,
     crystals,
-    hits: state.hits, k: state.k, wmin: state.wmin,
+    hits: state.hits, wmin: state.wmin,
     sun: [-sun[0], -sun[1], -sun[2]], sunRad: state.dia*0.5*DEG,
     camR: [cam[0], cam[3], cam[6]], camU: [cam[1], cam[4], cam[7]], camF: [cam[2], cam[5], cam[8]],
     lens: state.lens, fov: state.fov*DEG, ground: state.ground ? 1 : 0,
@@ -4611,10 +4631,10 @@ if(qs.get('auto') === '1'){
 }
 
 // URL 参数覆盖（便于分享/复现）
-for(const [k,f] of [['alt','alt'],['dia','dia'],['zen','zen'],['std','std'],['h','h'],['fov','fov'],['lens','lens'],['zm','zenMode'],['hits','hits'],['exp','exp'],['batch','batchLog2'],['type','type'],['h1','h1'],['h3','h3'],['wedge','wedge'],['camAz','camAz'],['camAlt','camAlt'],['k','k'],['wmin','wmin']]){
+for(const [k,f] of [['alt','alt'],['dia','dia'],['zen','zen'],['std','std'],['h','h'],['fov','fov'],['lens','lens'],['zm','zenMode'],['hits','hits'],['exp','exp'],['batch','batchLog2'],['type','type'],['h1','h1'],['h3','h3'],['wedge','wedge'],['camAz','camAz'],['camAlt','camAlt'],['wmin','wmin']]){
   if(qs.get(k) !== null && qs.get(k) !== ''){
     state[f] = parseFloat(qs.get(k));
-    const sid = {alt:'sAlt',dia:'sDia',zen:'sZen',std:'sStd',h:'sH',fov:'sFov',lens:'lens',zenMode:'zenMode',hits:'sHits',exp:'sExp',batchLog2:'sBatch',type:'cryType',h1:'sH1',h3:'sH3',wedge:'sWedge',prob:'sProb',layers:'sLayers',camAz:'sCamAz',camAlt:'sCamAlt',k:'exitK',wmin:'wminSel'}[f];
+    const sid = {alt:'sAlt',dia:'sDia',zen:'sZen',std:'sStd',h:'sH',fov:'sFov',lens:'lens',zenMode:'zenMode',hits:'sHits',exp:'sExp',batchLog2:'sBatch',type:'cryType',h1:'sH1',h3:'sH3',wedge:'sWedge',prob:'sProb',layers:'sLayers',camAz:'sCamAz',camAlt:'sCamAlt',wmin:'wminSel'}[f];
     if(sid){ const el=$(sid); if(el){ if(el.tagName==='SELECT') el.value=String(state[f]); else el.value=state[f]; } }
     const vid = {alt:'vAlt',dia:'vDia',zen:'vZen',std:'vStd',h:'vH',fov:'vFov',hits:'vHits',exp:'vExp',batchLog2:'vBatch',h1:'vH1',h3:'vH3',wedge:'vWedge',prob:'vProb',layers:'vLayers',camAz:'vCamAz',camAlt:'vCamAlt'}[f];
     if(vid && $(vid)){ $(vid).textContent = f==='batchLog2' ? ((1<<state.batchLog2)/1000).toFixed(0)+'k' : String(state[f]); }
@@ -5130,6 +5150,11 @@ function syncDisplayControls(){
   for(const id of ['pgThetaMin','pgThetaMax','pgPhiMin','pgPhiMax']) E(id).disabled=sky;
 }
 const ORIENT_MIN=4, ORIENT_MAX=65536;
+const ASPECT_MIN=0.02, ASPECT_MAX=20;
+function aspectFromSlider(raw){
+  const t=Math.max(0,Math.min(1,+raw));
+  return ASPECT_MIN*Math.pow(ASPECT_MAX/ASPECT_MIN,t);
+}
 function orientFromSlider(raw){
   return Math.max(ORIENT_MIN,Math.min(ORIENT_MAX,Math.round(Math.pow(2,+raw))));
 }
@@ -5208,7 +5233,9 @@ function syncModeControls(){
 
 function syncLabels(){
   E('pgVD').textContent = (+E('pgD').value).toFixed(0)+' µm';
-  E('pgVAspect').textContent = (+E('pgAspect').value).toFixed(2);
+  const aspect=aspectFromSlider(E('pgAspect').value);
+  E('pgVAspect').textContent = aspect.toFixed(4);
+  E('pgAspect').setAttribute('aria-valuetext',aspect.toFixed(4));
   E('pgVUpper').textContent = (+E('pgUpper').value).toFixed(2);
   E('pgVLower').textContent = (+E('pgLower').value).toFixed(2);
   E('pgVWedge').textContent = (+E('pgWedge').value).toFixed(1)+'°';
@@ -5237,7 +5264,7 @@ function readParams(){
   const listD=listCrystals.length?Math.max(...listCrystals.map(c=>Number(c.D)>0?Number(c.D):24)):24;
   const p = {
     D:list?listD:(+E('pgD').value),
-    aspect:+E('pgAspect').value,
+    aspect:+(aspectFromSlider(E('pgAspect').value)).toFixed(4),
     type:list?0:(E('pgType').value==='1'?1:0),
     upper:+E('pgUpper').value,
     lower:+E('pgLower').value,
