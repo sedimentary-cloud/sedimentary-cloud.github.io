@@ -210,7 +210,7 @@ select:hover,select:focus{border-color:var(--line2)}
         <div class="secBody">
           <label class="ctrl"><div class="ctrlTop"><span>太阳方位</span><output id="sunAzOut"></output></div>
             <input id="sunAz" type="range" min="-45" max="45" step="1"></label>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">太阳高度与色温不单独调节：色温由场景固定（金尘 4300 K、蓝调 3650 K、散景 4750 K），高度跟随所选散射表的固定烘焙值（混合 12.5°、水平片晶 8°、随机冰柱 14°）。只保留太阳方位可调。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">太阳高度与色温不单独调节：色温由场景固定（金尘 4300 K、蓝调 3650 K、散景 4750 K），高度跟随所选散射表的固定烘焙值（混合 12.5°、水平片晶 8°、随机冰柱 14°）。只保留太阳方位可调。蓝天底色按 Kasten–Young 空气质量与 Rayleigh 光学厚度随太阳高度校正：太阳越低，蓝光衰减越多，天空越灰白偏暖；12.5° 是配色基准（金尘保持不变），高度也会随导入散射表变化。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -2489,7 +2489,15 @@ function atmosphere(sd){
   const sunCol=mul3(sunLin,2.85);
   const skyAmb=mul3([0.145,0.220,0.385],0.95);
   const groundAmb=[0.046,0.056,0.078];
-  const zenith=[0.0065,0.020,0.062], horizon=[0.064,0.105,0.208];
+  // Clear-sky Rayleigh correction. Kasten–Young air mass along the solar beam
+  // multiplies sea-level Rayleigh optical depths at R/G/B; the effective
+  // correction is kept modest because the painted blue already includes an
+  // artistic multiple-scattering lift. Reference 12.5° preserves the gold sky.
+  const altDeg=clamp(Math.asin(clamp(sd[1],-1,1))*RAD,0.5,90);
+  const airMass=a=>1/(Math.sin(clamp(a,0.5,90)*DEG)+0.50572*Math.pow(clamp(a,0.5,90)+6.07995,-1.6364));
+  const dAM=airMass(altDeg)-airMass(12.5);
+  const rTint=Math.exp(-0.039*dAM*0.65), gTint=Math.exp(-0.097*dAM*0.65), bTint=Math.exp(-0.238*dAM*0.65);
+  const zenith=[0.0065*rTint,0.020*gTint,0.062*bTint], horizon=[0.064*rTint,0.105*gTint,0.208*bTint];
   const horizonWarm=add3(mul3(horizon,0.56),mul3(sunLin,0.125));
   const fogAway=add3(mul3(horizon,0.86),[0.006,0.010,0.020]);
   const fogSun=add3(mul3(horizon,0.50),mul3(sunLin,0.25));
