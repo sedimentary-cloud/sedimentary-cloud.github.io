@@ -59,7 +59,7 @@ aside{height:100vh;height:100dvh;min-height:0;display:flex;flex-direction:column
     radial-gradient(360px 280px at 100% 0%,rgba(58,104,148,.18) 0%,transparent 70%),
     linear-gradient(180deg,#0b1521 0%,#09121d 100%);
   border-left:1px solid var(--line);box-shadow:-18px 0 50px rgba(0,0,0,.18)}
-.sideHead{flex:none;padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+.sideHead{flex:none;padding:10px 16px 8px;border-bottom:1px solid var(--line)}
 .brandRow{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .brandKicker{font:9.5px/1.2 var(--mono);letter-spacing:.17em;color:var(--ice);opacity:.85}
 h1{font-size:21px;letter-spacing:.04em;line-height:1.25;margin:2px 0 0;font-weight:600}
@@ -79,7 +79,7 @@ h1{font-size:21px;letter-spacing:.04em;line-height:1.25;margin:2px 0 0;font-weig
 .sideScroll::-webkit-scrollbar{width:7px}
 .sideScroll::-webkit-scrollbar-thumb{background:#21364b;border-radius:4px}
 .sec{border-bottom:1px solid var(--line)}
-.sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:10px 0 7px;
+.sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:9px 0 6px;
   color:var(--ice);font:10px/1.2 var(--mono);letter-spacing:.15em;text-transform:uppercase;user-select:none}
 .sec>summary::-webkit-details-marker{display:none}
 .sec>summary::before{content:"+";width:11px;color:var(--dim);font-size:12px;letter-spacing:0}
@@ -90,9 +90,10 @@ h1{font-size:21px;letter-spacing:.04em;line-height:1.25;margin:2px 0 0;font-weig
 .ctrlTop{display:flex;align-items:baseline;justify-content:space-between;gap:4px;margin-bottom:1px}
 .ctrlTop span:first-child{font-size:11.5px;color:#b4c6d7;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ctrlTop output{font:10.5px/1.2 var(--mono);color:#e2effa;white-space:nowrap}
-.ctrlGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));column-gap:14px;row-gap:5px;margin-top:7px}
+.ctrlGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));column-gap:14px;row-gap:4px;margin-top:6px}
 .ctrlGrid>.ctrl{margin:0;min-width:0}
 .ctrlGrid>.span2{grid-column:1/-1}
+.ctrlGrid3{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:10px}
 input[type=range]{-webkit-appearance:none;appearance:none;display:block;width:100%;height:18px;margin:0;
   background:transparent;cursor:pointer;--fill:35%}
 input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:3px;
@@ -126,14 +127,14 @@ select:hover,select:focus{border-color:var(--line2)}
 .chip:hover{border-color:var(--line2);color:var(--text)}
 .chip.on{border-color:rgba(167,232,255,.48);background:rgba(57,99,128,.28);color:#e7f7ff}
 .prevWrap{margin:6px 0 0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#08101a}
-#lutPrev{display:block;width:100%;height:74px}
+#lutPrev{display:block;width:100%;height:64px}
 .prevCap{display:flex;justify-content:space-between;gap:8px;padding:4px 8px;border-top:1px solid var(--line);
   font:9.5px/1.35 var(--mono);color:var(--dim)}
 .prevCap b{color:#b4cee1;font-weight:500}
 .inlineNote{display:flex;gap:8px;align-items:flex-start;margin:10px 0 0;padding:9px 10px;border:1px solid var(--line);
   border-radius:9px;background:rgba(9,18,29,.5);color:var(--dim);font-size:10.5px;line-height:1.55}
 .inlineNote .mark{flex:none;color:var(--warm);font:13px/1.2 var(--mono);margin-top:-1px}
-.sideFoot{flex:none;display:grid;grid-template-columns:1fr 1.35fr;gap:7px;padding:9px 16px calc(11px + env(safe-area-inset-bottom,0px));
+.sideFoot{flex:none;display:grid;grid-template-columns:1fr 1.35fr;gap:7px;padding:7px 16px calc(9px + env(safe-area-inset-bottom,0px));
   border-top:1px solid var(--line);background:rgba(8,15,25,.72)}
 .sideFoot button{border:1px solid var(--line);border-radius:8px;padding:8px 8px;font-size:11.5px;color:#c6d8e8;
   background:rgba(14,26,41,.76);transition:.15s ease}
@@ -244,6 +245,14 @@ select:hover,select:focus{border-color:var(--line2)}
 <details class="sec" open>
         <summary>相机与光斑 <span class="tiny">薄透镜景深</span></summary>
         <div class="secBody">
+          <div class="ctrlGrid ctrlGrid3">
+          <label class="ctrl"><div class="ctrlTop"><span>相机 X</span><output id="camXOut"></output></div>
+            <input id="camX" type="range" min="-4.5" max="4.5" step="0.01"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>相机 Y</span><output id="camYOut"></output></div>
+            <input id="camY" type="range" min="0.8" max="5.2" step="0.01"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>相机 Z</span><output id="camZOut"></output></div>
+            <input id="camZ" type="range" min="-12" max="14" step="0.01"></label>
+          </div>
           <div class="ctrlGrid">
           <label class="ctrl"><div class="ctrlTop"><span>对焦距离</span><output id="focusOut"></output></div>
             <input id="focus" type="range" min="0.5" max="200" step="0.5"></label>
@@ -256,7 +265,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl span2"><div class="ctrlTop"><span>泛光</span><output id="bloomOut"></output></div>
             <input id="bloom" type="range" min="0" max="100" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的六边形；近的更亮、更大，远的更暗、更小。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">相机位置限制在木屋之间的雪院走廊：X −4.5–4.5 m，Y 0.8–5.2 m，Z −12–14 m；双击画面同时复位朝向和位置。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的六边形；近的更亮、更大，远的更暗、更小。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -395,6 +404,9 @@ function mat4LookAt(eye, target, up){
   ]);
 }
 
+// Camera translation is limited to the open snow yard between the cabins.
+const CAM_LIMITS = { camX:[-4.5,4.5], camY:[0.8,5.2], camZ:[-12,14] };
+
 // ── Presets & mutable state ──────────────────────────────────────────────────
 const SCENE_PRESETS = {
   gold: {
@@ -402,21 +414,21 @@ const SCENE_PRESETS = {
     windSpeed:0.20, windDir:-28, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:150,
     lutPreset:'mixed', defect:0.18, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:1.5, pulseStrength:30, pulseDuration:150,
     focus:100, fstop:2.8, fov:52, exposure:0, bloom:10,
-    camYaw:-2, camPitch:3.6,
+    camX:0, camY:1.72, camZ:11.2, camYaw:-2, camPitch:3.6,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
     windSpeed:0.20, windDir:-16, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:150,
     lutPreset:'plates', defect:0.28, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:1.5, pulseStrength:30, pulseDuration:150,
     focus:100, fstop:4, fov:50, exposure:0.1, bloom:10,
-    camYaw:5, camPitch:2.4,
+    camX:0, camY:1.72, camZ:11.2, camYaw:5, camPitch:2.4,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
     windSpeed:0.20, windDir:-35, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:150,
     lutPreset:'columns', defect:0.35, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:1.5, pulseStrength:30, pulseDuration:150,
     focus:100, fstop:1.4, fov:45, exposure:0.15, bloom:10,
-    camYaw:-3.5, camPitch:3.7,
+    camX:0, camY:1.72, camZ:11.2, camYaw:-3.5, camPitch:3.7,
   },
 };
 const S = Object.assign({ scene:'gold', view:'both', quality:'auto', paused:false }, SCENE_PRESETS.gold);
@@ -476,9 +488,10 @@ if(S.scene && SCENE_PRESETS[S.scene]){
   }
 }
 if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
-for(const k of ['sunAz','windSpeed','windDir','fallSpeed','nearDensity','nearFar','farDensity','defect','nearBrightness','chroma','glintSweepRandom','driftRandom','pulseFrequency','pulseStrength','pulseDuration','focus','fstop','fov','exposure','bloom','camYaw','camPitch']){
+for(const k of ['sunAz','windSpeed','windDir','fallSpeed','nearDensity','nearFar','farDensity','defect','nearBrightness','chroma','glintSweepRandom','driftRandom','pulseFrequency','pulseStrength','pulseDuration','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch']){
   if(QS.get(k) !== null && Number.isFinite(Number(QS.get(k)))) S[k] = Number(QS.get(k));
 }
+for(const k in CAM_LIMITS) S[k] = clamp(S[k], CAM_LIMITS[k][0], CAM_LIMITS[k][1]);
 function sampleLut(data, theta, phi, out, outOff){
   const x = clamp(phi / PI * PH - 0.5, 0, PH - 1);
   const y = clamp(theta / PI * TH - 0.5, 0, TH - 1);
@@ -547,6 +560,9 @@ const RANGE_BINDINGS = [
   ['pulseFrequency', 'pulseFrequency', v => v.toFixed(2) + ' /s'],
   ['pulseStrength', 'pulseStrength', v => v.toFixed(1) + '×'],
   ['pulseDuration', 'pulseDuration', v => Math.round(v) + ' ms'],
+  ['camX', 'camX', v => v.toFixed(2) + ' m'],
+  ['camY', 'camY', v => v.toFixed(2) + ' m'],
+  ['camZ', 'camZ', v => v.toFixed(2) + ' m'],
   ['chroma', 'chroma', v => Math.round(v * 100) + '%'],
   ['focus', 'focus', v => (v >= 10 ? v.toFixed(0) : v.toFixed(1)) + ' m'],
   ['fstop', 'fstop', v => 'f/' + v.toFixed(1)],
@@ -2058,10 +2074,16 @@ function uploadActiveLut(){
 }
 
 // ── Camera, sun & atmosphere quantities ──────────────────────────────────────
-const CAM_EYE = [0, 1.72, 11.2];
 const CAM_NEAR = 0.08, CAM_FAR = 260;
 const LENS_FOCAL_M = 0.04, CAMERA_UP = [0, 1, 0];
 const FOV_MIN = 15, FOV_MAX = 120;
+function cameraEye(){
+  return [
+    clamp(S.camX, CAM_LIMITS.camX[0], CAM_LIMITS.camX[1]),
+    clamp(S.camY, CAM_LIMITS.camY[0], CAM_LIMITS.camY[1]),
+    clamp(S.camZ, CAM_LIMITS.camZ[0], CAM_LIMITS.camZ[1]),
+  ];
+}
 function sunDirection(){
   const a=S.sunAlt*DEG, z=S.sunAz*DEG;
   return [Math.sin(z)*Math.cos(a), Math.sin(a), -Math.cos(z)*Math.cos(a)];
@@ -2084,6 +2106,7 @@ function kelvinLinear(T){
 }
 function cameraMatrices(){
   const yaw=S.camYaw*DEG, pitch=S.camPitch*DEG;
+  const eye=cameraEye();
   const f=[Math.sin(yaw)*Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw)*Math.cos(pitch)];
   // Build the basis from yaw as a continuous Euler frame instead of cross(f, worldUp):
   // that avoids a zero right vector at pitch ±90° while arbitrary pitch is now allowed.
@@ -2094,11 +2117,11 @@ function cameraMatrices(){
     r[0], u[0], z[0], 0,
     r[1], u[1], z[1], 0,
     r[2], u[2], z[2], 0,
-    -dot3(r,CAM_EYE), -dot3(u,CAM_EYE), -dot3(z,CAM_EYE), 1,
+    -dot3(r,eye), -dot3(u,eye), -dot3(z,eye), 1,
   ]);
   const aspect=RT.w/Math.max(RT.h,1);
   const proj=mat4Perspective(S.fov*DEG, aspect, CAM_NEAR, CAM_FAR);
-  return {f,r,u,view,proj,aspect,tanHalf:Math.tan(S.fov*DEG/2)};
+  return {f,r,u,eye,view,proj,aspect,tanHalf:Math.tan(S.fov*DEG/2)};
 }
 function computeLightVP(){
   const sd=sunDirection(), center=[0,2.0,-4.5];
@@ -2200,7 +2223,7 @@ function renderFrame(time){
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
   use(P.scene);
   um4(P.scene,'uViewProj',mat4Mul(cam.proj,cam.view));
-  u3f(P.scene,'uCamPos',CAM_EYE); u3f(P.scene,'uSunDir',sun); u3f(P.scene,'uSunColor',atm.sunCol);
+  u3f(P.scene,'uCamPos',cam.eye); u3f(P.scene,'uSunDir',sun); u3f(P.scene,'uSunColor',atm.sunCol);
   u3f(P.scene,'uSkyAmb',atm.skyAmb); u3f(P.scene,'uGroundAmb',atm.groundAmb);
   u3f(P.scene,'uFogAway',atm.fogAway); u3f(P.scene,'uFogSun',atm.fogSun);
   um4(P.scene,'uLightVP',lightVP);
@@ -2226,7 +2249,7 @@ function renderFrame(time){
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
     gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
     use(P.volume);
-    u3f(P.volume,'uCamPos',CAM_EYE); u3f(P.volume,'uCamF',cam.f); u3f(P.volume,'uCamR',cam.r); u3f(P.volume,'uCamU',cam.u);
+    u3f(P.volume,'uCamPos',cam.eye); u3f(P.volume,'uCamF',cam.f); u3f(P.volume,'uCamR',cam.r); u3f(P.volume,'uCamU',cam.u);
     u1f(P.volume,'uTanHalf',cam.tanHalf); u1f(P.volume,'uAspect',cam.aspect);
     u1f(P.volume,'uNear',CAM_NEAR); u1f(P.volume,'uFar',CAM_FAR);
     u3f(P.volume,'uSunDir',sun); u3f(P.volume,'uSunColor',atm.sunCol);
@@ -2259,7 +2282,7 @@ function renderFrame(time){
     use(P.particle);
     um4(P.particle,'uView',cam.view); um4(P.particle,'uProj',cam.proj);
     u2f(P.particle,'uViewport',w,h);
-    u3f(P.particle,'uCamPos',CAM_EYE); u3f(P.particle,'uCamR',cam.r); u3f(P.particle,'uCamU',cam.u); u3f(P.particle,'uCamF',cam.f);
+    u3f(P.particle,'uCamPos',cam.eye); u3f(P.particle,'uCamR',cam.r); u3f(P.particle,'uCamU',cam.u); u3f(P.particle,'uCamF',cam.f);
     u1f(P.particle,'uTanHalf',cam.tanHalf); u1f(P.particle,'uAspect',cam.aspect);
     u1f(P.particle,'uNearBoundary',S.nearFar); u1f(P.particle,'uFallSpeed',S.fallSpeed); u1f(P.particle,'uFieldNdc',FIELD_NDC);
     const wrad=S.windDir*DEG, ww=[Math.cos(wrad)*S.windSpeed, 0, Math.sin(wrad)*S.windSpeed];
@@ -2338,7 +2361,10 @@ function syncControls(){
   $('btnPause').textContent=S.paused?'继续':'暂停';
 }
 function onParamChange(key){
-  if(key==='sunAlt'){
+  if(key in CAM_LIMITS){
+    S[key]=clamp(S[key],CAM_LIMITS[key][0],CAM_LIMITS[key][1]);
+    syncRange(key);
+  } else if(key==='sunAlt'){
     uploadActiveLut();
   } else if(key==='lutPreset'){
     lutIdx=Math.max(0,LUTMETA.presets.findIndex(p=>p.id===S.lutPreset));
@@ -2401,8 +2427,8 @@ $('btnShot').addEventListener('click',()=>{
   },'image/png');
 });
 
-// Look around from a fixed eye at snow height. No walking; the scene stays
-// composed while the camera turns through the dust.
+// Look around from a movable eye. The XYZ sliders keep the camera inside the
+// open snow corridor; dragging still turns the view without a pitch clamp.
 let dragOn=false, dragId=-1, dragX=0, dragY=0;
 canvas.addEventListener('pointerdown',e=>{
   if(e.pointerType==='mouse' && e.button!==0) return;
@@ -2431,6 +2457,8 @@ canvas.addEventListener('wheel',e=>{
 canvas.addEventListener('dblclick',()=>{
   const p=SCENE_PRESETS[S.scene] || SCENE_PRESETS.gold;
   S.camYaw=p.camYaw; S.camPitch=p.camPitch;
+  S.camX=p.camX; S.camY=p.camY; S.camZ=p.camZ;
+  syncRange('camX'); syncRange('camY'); syncRange('camZ');
 });
 window.addEventListener('resize',()=>{ lastFrameTime=0; });
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) lastFrameTime=0; });
@@ -2456,7 +2484,7 @@ function frame(now){
       const de=$('diag'); de.style.display='block';
       de.textContent=JSON.stringify({t:+simTime.toFixed(2),frame:stats.frame,fps:Math.round(stats.fps),active:activeParticles,
         w:RT.w,h:RT.h,vol:[RT.vw,RT.vh,QUALITY.volSteps],shadow:RT.shadowSize,lut:LUTMETA.presets[lutIdx].id,
-        alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,brightnessRaw:S.nearBrightness*NEAR_BRIGHT_UNIT,gain:glintGainPerCrystal(),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,pulseFrequency:S.pulseFrequency,pulseStrength:S.pulseStrength,pulseDuration:S.pulseDuration,glError:gl.getError()});
+        alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,brightnessRaw:S.nearBrightness*NEAR_BRIGHT_UNIT,gain:glintGainPerCrystal(),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,pulseFrequency:S.pulseFrequency,pulseStrength:S.pulseStrength,pulseDuration:S.pulseDuration,camX:S.camX,camY:S.camY,camZ:S.camZ,glError:gl.getError()});
     }
   }
   if(!loadingHidden){
