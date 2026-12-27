@@ -94,6 +94,7 @@ h1{font-size:21px;letter-spacing:.04em;line-height:1.25;margin:2px 0 0;font-weig
 .ctrlGrid>.ctrl{margin:0;min-width:0}
 .ctrlGrid>.span2{grid-column:1/-1}
 .ctrlGrid3{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:10px}
+.camGrid{row-gap:1px}
 input[type=range]{-webkit-appearance:none;appearance:none;display:block;width:100%;height:18px;margin:0;
   background:transparent;cursor:pointer;--fill:35%}
 input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:3px;
@@ -110,6 +111,7 @@ select{appearance:none;-webkit-appearance:none;width:100%;color:#dfeefc;backgrou
   rgba(9,18,29,.78);
   border:1px solid var(--line);border-radius:7px;padding:6px 28px 6px 9px;font-size:11.5px;cursor:pointer;outline:none}
 select:hover,select:focus{border-color:var(--line2)}
+.projCtrl select{height:18px;padding:0 24px 0 7px;font-size:10.5px;line-height:16px;border-radius:5px}
 .selectCtrl{margin-top:7px}
 .selectCtrl>span{display:block;font-size:11px;color:#b4c6d7;margin-bottom:2px}
 .lutPick{display:flex;gap:5px;align-items:center}
@@ -265,7 +267,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>相机 Z</span><output id="camZOut"></output></div>
             <input id="camZ" type="range" min="-12" max="14" step="0.01"></label>
           </div>
-          <div class="ctrlGrid">
+          <div class="ctrlGrid camGrid">
           <label class="ctrl"><div class="ctrlTop"><span>对焦距离</span><output id="focusOut"></output></div>
             <input id="focus" type="range" min="0.5" max="200" step="0.5"></label>
           <label class="ctrl"><div class="ctrlTop"><span>光圈</span><output id="fstopOut"></output></div>
@@ -274,10 +276,16 @@ select:hover,select:focus{border-color:var(--line2)}
             <input id="fov" type="range" min="15" max="120" step="1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>曝光</span><output id="exposureOut"></output></div>
             <input id="exposure" type="range" min="-2" max="2" step="0.05"></label>
-          <label class="ctrl span2"><div class="ctrlTop"><span>泛光</span><output id="bloomOut"></output></div>
+          <label class="ctrl"><div class="ctrlTop"><span>泛光</span><output id="bloomOut"></output></div>
             <input id="bloom" type="range" min="0" max="100" step="1"></label>
+          <label class="ctrl projCtrl"><div class="ctrlTop"><span>镜头投影</span></div>
+            <select id="projection" aria-label="相机投影">
+              <option value="0">线性透视</option>
+              <option value="1">等距鱼眼</option>
+              <option value="2">等面积鱼眼</option>
+            </select></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">相机位置限制在木屋之间的雪院走廊：X −4.5–4.5 m，Y 0.8–30 m，Z −12–14 m；双击画面同时复位朝向和位置。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的六边形；近的更亮、更大，远的更暗、更小。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">相机位置限制在木屋之间的雪院走廊：X −4.5–4.5 m，Y 0.8–30 m，Z −12–14 m；双击画面同时复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的六边形；近的更亮、更大、远的更暗、更小。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -425,24 +433,24 @@ const CAM_LIMITS = { camX:[-4.5,4.5], camY:[0.8,30], camZ:[-12,14] };
 const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
-    windSpeed:0.20, windDir:-28, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:10, mieHaze:100,
-    lutPreset:'mixed', defect:0.18, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:1.5, pulseStrength:30, pulseDuration:150,
-    focus:100, fstop:2.8, fov:52, exposure:0, bloom:10,
-    camX:0, camY:1.72, camZ:11.2, camYaw:-2, camPitch:3.6,
+    windSpeed:1.20, windDir:-28, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
+    lutPreset:'mixed', defect:0.18, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80,
+    focus:100, fstop:3.0, fov:52, exposure:0, bloom:10,
+    camX:0, camY:1.72, camZ:11.2, camYaw:-2, camPitch:3.6, projection:0,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
-    windSpeed:0.20, windDir:-16, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:10, mieHaze:100,
-    lutPreset:'plates', defect:0.28, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:1.5, pulseStrength:30, pulseDuration:150,
-    focus:100, fstop:4, fov:50, exposure:0.1, bloom:10,
-    camX:0, camY:1.72, camZ:11.2, camYaw:5, camPitch:2.4,
+    windSpeed:1.20, windDir:-16, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
+    lutPreset:'plates', defect:0.28, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80,
+    focus:100, fstop:3.0, fov:50, exposure:0.1, bloom:10,
+    camX:0, camY:1.72, camZ:11.2, camYaw:5, camPitch:2.4, projection:0,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
-    windSpeed:0.20, windDir:-35, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:10, mieHaze:100,
-    lutPreset:'columns', defect:0.35, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:1.5, pulseStrength:30, pulseDuration:150,
-    focus:100, fstop:1.4, fov:45, exposure:0.15, bloom:10,
-    camX:0, camY:1.72, camZ:11.2, camYaw:-3.5, camPitch:3.7,
+    windSpeed:1.20, windDir:-35, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
+    lutPreset:'columns', defect:0.35, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80,
+    focus:100, fstop:3.0, fov:45, exposure:0.15, bloom:10,
+    camX:0, camY:1.72, camZ:11.2, camYaw:-3.5, camPitch:3.7, projection:0,
   },
 };
 const S = Object.assign({ scene:'gold', view:'both', quality:'auto', paused:false }, SCENE_PRESETS.gold);
@@ -502,11 +510,12 @@ if(S.scene && SCENE_PRESETS[S.scene]){
   }
 }
 if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
-for(const k of ['sunAz','windSpeed','windDir','fallSpeed','nearDensity','nearFar','farDensity','mieHaze','defect','nearBrightness','chroma','glintSweepRandom','driftRandom','pulseFrequency','pulseStrength','pulseDuration','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch']){
+for(const k of ['sunAz','windSpeed','windDir','fallSpeed','nearDensity','nearFar','farDensity','mieHaze','defect','nearBrightness','chroma','glintSweepRandom','driftRandom','pulseFrequency','pulseStrength','pulseDuration','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection']){
   if(QS.get(k) !== null && Number.isFinite(Number(QS.get(k)))) S[k] = Number(QS.get(k));
 }
 for(const k in CAM_LIMITS) S[k] = clamp(S[k], CAM_LIMITS[k][0], CAM_LIMITS[k][1]);
 S.mieHaze = clamp(S.mieHaze, 0, 200);
+S.projection = clamp(Math.round(S.projection), 0, 2);
 function sampleLut(data, theta, phi, out, outOff){
   const x = clamp(phi / PI * PH - 0.5, 0, PH - 1);
   const y = clamp(theta / PI * TH - 0.5, 0, TH - 1);
@@ -1462,6 +1471,23 @@ float noise3(vec3 p){ vec3 i=floor(p); vec3 f=fract(p); f=f*f*(3.0-2.0*f); float
     n+=w*hash13(i+vec3(float(x),float(y),float(z)));
   } return n; }
 `;
+const GLSL_CAMERA = `
+// Projection modes in diamond_dust: 0 = rectilinear perspective,
+// 1 = equidistant fisheye, 2 = equal-area fisheye. The fisheye field is
+// normalised to the image diagonal so all rays stay in the forward hemisphere.
+vec3 cameraRayDir(vec2 ndc, vec3 cf, vec3 cr, vec3 cu, float aspect, float tanHalf, float halfFov, float projMode){
+  if(projMode<0.5) return normalize(cf + cr*ndc.x*tanHalf*aspect + cu*ndc.y*tanHalf);
+  vec2 q=vec2(ndc.x*aspect,ndc.y);
+  float rr=length(q), rn=rr/sqrt(1.0+aspect*aspect);
+  float theta=projMode<1.5 ? rn*halfFov : 2.0*asin(clamp(rn*sin(halfFov*0.5),0.0,1.0));
+  vec2 dir=rr>1e-6?q/rr:vec2(0.0);
+  return normalize(cf*cos(theta)+(cr*dir.x+cu*dir.y)*sin(theta));
+}
+float cameraTanScale(float aspect, float tanHalf, float halfFov, float projMode){
+  if(projMode<0.5) return tanHalf;
+  return (projMode<1.5 ? halfFov : 2.0*sin(halfFov*0.5))/sqrt(1.0+aspect*aspect);
+}
+`;
 const GLSL_SHADOW = `
 float shadowPCF(vec3 world, float bias, float radius){
   vec4 lp=uLightVP*vec4(world,1.0);
@@ -1498,12 +1524,13 @@ const SKY_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
 uniform vec3 uCamR,uCamU,uCamF,uSunDir,uSunColor,uSunDiscColor,uZenith,uHorizon,uHorizonWarm,uFogAway,uFogSun;
-uniform float uTanHalf,uAspect,uTime,uSunDisc,uHazeAmount;
+uniform float uTanHalf,uAspect,uHalfFov,uProjMode,uTime,uSunDisc,uHazeAmount;
 out vec4 outColor;
 ${GLSL_NOISE}
+${GLSL_CAMERA}
 void main(){
   vec2 ndc=vUv*2.0-1.0;
-  vec3 rd=normalize(uCamF + uCamR*ndc.x*uTanHalf*uAspect + uCamU*ndc.y*uTanHalf);
+  vec3 rd=cameraRayDir(ndc,uCamF,uCamR,uCamU,uAspect,uTanHalf,uHalfFov,uProjMode);
   float h=clamp(rd.y,0.0,1.0);
   float grad=pow(h,0.40);
   vec3 col=mix(uHorizon,uZenith,grad);
@@ -1548,12 +1575,27 @@ layout(location=3) in vec2 aUv;
 layout(location=4) in float aMat;
 layout(location=5) in float aAux;
 uniform mat4 uViewProj;
+uniform vec3 uCamPos,uCamR,uCamU,uCamF;
+uniform float uAspect,uHalfFov,uProjMode,uNear,uFar;
 out vec3 vWorld,vNormal,vColor;
 out vec2 vUV;
 out float vMat,vAux;
 void main(){
   vWorld=aPos; vNormal=aNormal; vColor=aColor; vUV=aUv; vMat=aMat; vAux=aAux;
-  gl_Position=uViewProj*vec4(aPos,1.0);
+  if(uProjMode<0.5){
+    gl_Position=uViewProj*vec4(aPos,1.0);
+  }else{
+    vec3 d=aPos-uCamPos;
+    float x=dot(d,uCamR), y=dot(d,uCamU), z=dot(d,uCamF);
+    float rr=length(vec2(x,y)), len=length(d);
+    float theta=acos(clamp(z/max(len,1e-6),-1.0,1.0));
+    float rn=rr>1e-7?(uProjMode<1.5?theta/uHalfFov:sin(theta*0.5)/sin(uHalfFov*0.5)):0.0;
+    float diag=sqrt(1.0+uAspect*uAspect);
+    vec2 q=rr>1e-7?vec2(x,y)/rr*rn*diag:vec2(0.0);
+    vec2 ndc=vec2(q.x/uAspect,q.y);
+    float zndc=(uFar+uNear)/(uFar-uNear)-(2.0*uFar*uNear)/((uFar-uNear)*z);
+    gl_Position=vec4(ndc*z,zndc*z,z);
+  }
 }`;
 const SCENE_FS = `#version 300 es
 precision highp float;
@@ -1826,14 +1868,15 @@ uniform sampler2D uSceneDepth,uShadowMap,uLut;
 uniform mat4 uLightVP;
 uniform float uShadowTexel;
 uniform vec3 uCamPos,uCamF,uCamR,uCamU,uSunDir,uSunColor,uFogAway,uFogSun;
-uniform float uTanHalf,uAspect,uNear,uFar,uDustSigma,uFogDensity,uTime,uNearBoundary;
+uniform float uTanHalf,uAspect,uHalfFov,uProjMode,uNear,uFar,uDustSigma,uFogDensity,uTime,uNearBoundary;
 uniform int uVolSteps;
 out vec4 outColor;
 ${GLSL_NOISE}
+${GLSL_CAMERA}
 ${GLSL_SHADOW}
 void main(){
   vec2 ndc=vUv*2.0-1.0;
-  vec3 rd=normalize(uCamF+uCamR*ndc.x*uTanHalf*uAspect+uCamU*ndc.y*uTanHalf);
+  vec3 rd=cameraRayDir(ndc,uCamF,uCamR,uCamU,uAspect,uTanHalf,uHalfFov,uProjMode);
   float depth=texture(uSceneDepth,vUv).r;
   float viewZ=2.0*uNear*uFar/(uFar+uNear-(depth*2.0-1.0)*(uFar-uNear));
   float fwd=max(dot(rd,uCamF),1e-4);
@@ -1912,8 +1955,9 @@ layout(location=4) in vec2 aWindJit;
 uniform mat4 uView,uProj;
 uniform vec2 uViewport;
 uniform vec3 uCamPos,uCamR,uCamU,uCamF,uSunDir,uFrameK,uFrameE1,uFrameE2,uWindWorld;
-uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef,uFieldNdc,uSweepRandom,uDriftRandom;
+uniform float uTanHalf,uAspect,uHalfFov,uProjMode,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef,uFieldNdc,uSweepRandom,uDriftRandom;
 uniform float uPulseFrequency,uPulseStrength,uPulseDuration;
+${GLSL_CAMERA}
 out vec2 vLocal;
 out vec3 vWorld;
 out float vFlux,vCoc;
@@ -1931,9 +1975,10 @@ void main(){
   float fallFactor=1.0+(aLocal.w-1.0)*uDriftRandom;
   // Camera-tangent drift wraps in the wider NDC field, beyond the visible frame.
   vec2 drift=vec2(dot(windP,uCamR),dot(windP,uCamU)-uFallSpeed*fallFactor);
-  vec2 ndc=aLocal.xy + drift*uTime/(max(d*uTanHalf,0.20)*vec2(uAspect,1.0));
+  float tanScale=cameraTanScale(uAspect,uTanHalf,uHalfFov,uProjMode);
+  vec2 ndc=aLocal.xy + drift*uTime/(max(d*tanScale,0.20)*vec2(uAspect,1.0));
   ndc=mod(ndc+uFieldNdc,2.0*uFieldNdc)-uFieldNdc;
-  vec3 ray=normalize(uCamF+uCamR*ndc.x*uTanHalf*uAspect+uCamU*ndc.y*uTanHalf);
+  vec3 ray=cameraRayDir(ndc,uCamF,uCamR,uCamU,uAspect,uTanHalf,uHalfFov,uProjMode);
   vec3 p=uCamPos+ray*d;
   vec4 vp=uView*vec4(p,1.0);
   float depth=-vp.z;
@@ -1993,7 +2038,8 @@ void main(){
   fLum*=pulseGain;
   if(fLum<0.0015 || fade<=0.002 || depth<0.25){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
   vec4 cp=uProj*vp;
-  float fPx=0.5*uViewport.y*uProj[1][1];
+  if(uProjMode>=0.5) cp.xy=ndc*cp.w;
+  float fPx=0.5*uViewport.y/max(tanScale,1e-5);
   float cocPx=(uLensFocal/max(uFStop,0.5))*fPx*abs(depth-uFocus)/(depth*max(uFocus-uLensFocal,0.03));
   cocPx=min(cocPx,84.0);
   float halfPx=min(0.5*cocPx+3.0,80.0);
@@ -2348,6 +2394,7 @@ function kelvinLinear(T){
 function cameraMatrices(){
   const yaw=S.camYaw*DEG, pitch=S.camPitch*DEG;
   const eye=cameraEye();
+  const projection=clamp(Math.round(S.projection)||0,0,2);
   const f=[Math.sin(yaw)*Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw)*Math.cos(pitch)];
   // Build the basis from yaw as a continuous Euler frame instead of cross(f, worldUp):
   // that avoids a zero right vector at pitch ±90° while arbitrary pitch is now allowed.
@@ -2362,7 +2409,7 @@ function cameraMatrices(){
   ]);
   const aspect=RT.w/Math.max(RT.h,1);
   const proj=mat4Perspective(S.fov*DEG, aspect, CAM_NEAR, CAM_FAR);
-  return {f,r,u,eye,view,proj,aspect,tanHalf:Math.tan(S.fov*DEG/2)};
+  return {f,r,u,eye,view,proj,aspect,projection,halfFov:S.fov*DEG/2,tanHalf:Math.tan(S.fov*DEG/2)};
 }
 function computeLightVP(){
   const sd=sunDirection(), center=[0,2.0,-4.5];
@@ -2453,6 +2500,7 @@ function renderFrame(time){
   use(P.sky);
   u3f(P.sky,'uCamR',cam.r); u3f(P.sky,'uCamU',cam.u); u3f(P.sky,'uCamF',cam.f);
   u1f(P.sky,'uTanHalf',cam.tanHalf); u1f(P.sky,'uAspect',cam.aspect);
+  u1f(P.sky,'uHalfFov',cam.halfFov); u1f(P.sky,'uProjMode',cam.projection);
   u3f(P.sky,'uSunDir',sun); u3f(P.sky,'uSunColor',atm.sunCol);
   const sl=dot3(atm.sunCol,[0.2126,0.7152,0.0722]), dc=[1.0,0.96,0.88];
   const discCol=mul3(dc, sl/Math.max(dot3(dc,[0.2126,0.7152,0.0722]),1e-5));
@@ -2467,6 +2515,9 @@ function renderFrame(time){
   use(P.scene);
   um4(P.scene,'uViewProj',mat4Mul(cam.proj,cam.view));
   u3f(P.scene,'uCamPos',cam.eye); u3f(P.scene,'uSunDir',sun); u3f(P.scene,'uSunColor',atm.sunCol);
+  u3f(P.scene,'uCamR',cam.r); u3f(P.scene,'uCamU',cam.u); u3f(P.scene,'uCamF',cam.f);
+  u1f(P.scene,'uAspect',cam.aspect); u1f(P.scene,'uHalfFov',cam.halfFov); u1f(P.scene,'uProjMode',cam.projection);
+  u1f(P.scene,'uNear',CAM_NEAR); u1f(P.scene,'uFar',CAM_FAR);
   u3f(P.scene,'uSkyAmb',atm.skyAmb); u3f(P.scene,'uGroundAmb',atm.groundAmb);
   um4(P.scene,'uLightVP',lightVP);
   bindTex(0,RT.shadowTex); u1i(P.scene,'uShadowMap',0);
@@ -2494,6 +2545,7 @@ function renderFrame(time){
   use(P.volume);
   u3f(P.volume,'uCamPos',cam.eye); u3f(P.volume,'uCamF',cam.f); u3f(P.volume,'uCamR',cam.r); u3f(P.volume,'uCamU',cam.u);
   u1f(P.volume,'uTanHalf',cam.tanHalf); u1f(P.volume,'uAspect',cam.aspect);
+  u1f(P.volume,'uHalfFov',cam.halfFov); u1f(P.volume,'uProjMode',cam.projection);
   u1f(P.volume,'uNear',CAM_NEAR); u1f(P.volume,'uFar',CAM_FAR);
   u3f(P.volume,'uSunDir',sun); u3f(P.volume,'uSunColor',atm.sunCol);
   u3f(P.volume,'uFogAway',atm.fogAway); u3f(P.volume,'uFogSun',atm.fogSun);
@@ -2529,6 +2581,7 @@ function renderFrame(time){
     u2f(P.particle,'uViewport',w,h);
     u3f(P.particle,'uCamPos',cam.eye); u3f(P.particle,'uCamR',cam.r); u3f(P.particle,'uCamU',cam.u); u3f(P.particle,'uCamF',cam.f);
     u1f(P.particle,'uTanHalf',cam.tanHalf); u1f(P.particle,'uAspect',cam.aspect);
+    u1f(P.particle,'uHalfFov',cam.halfFov); u1f(P.particle,'uProjMode',cam.projection);
     u1f(P.particle,'uNearBoundary',S.nearFar); u1f(P.particle,'uFallSpeed',S.fallSpeed); u1f(P.particle,'uFieldNdc',FIELD_NDC);
     const wrad=S.windDir*DEG, ww=[Math.cos(wrad)*S.windSpeed, 0, Math.sin(wrad)*S.windSpeed];
     u3f(P.particle,'uWindWorld',ww);
@@ -2670,6 +2723,7 @@ function syncControls(){
   syncAllRanges();
   lutSelect.value=S.lutPreset;
   lutSelect.title = lutSelect.selectedOptions[0] ? lutSelect.selectedOptions[0].textContent : '';
+  $('projection').value = String(S.projection);
   $('quality').value=S.quality;
   document.querySelectorAll('#viewChips .chip').forEach(b=>b.classList.toggle('on', b.dataset.view===S.view));
   document.querySelectorAll('#presetRow .presetBtn').forEach(b=>b.classList.toggle('on', b.dataset.scene===S.scene));
@@ -2720,6 +2774,11 @@ $('quality').addEventListener('change',e=>{
   if(!controlsLive) return;
   S.quality=e.target.value;
   onParamChange('quality');
+  syncControls();
+});
+$('projection').addEventListener('change',e=>{
+  if(!controlsLive) return;
+  S.projection = clamp(Math.round(Number(e.target.value))||0, 0, 2);
   syncControls();
 });
 document.querySelectorAll('#viewChips .chip').forEach(b=>{
