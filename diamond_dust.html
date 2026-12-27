@@ -299,7 +299,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>Mie 霾浓度</span><output id="mieHazeOut"></output></div>
             <input id="mieHaze" type="range" min="0" max="200" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。「远处尘量」是相对密度，不是某个有界区间里的总数：从「远近分界」起一直积分到实际可见深度，不设绝对距离或高度上限，高度方向也按同一密度处理。物体与大气现用同一条消光路径：τ_total=τ_Mie+τ_尘，物体颜色按 e^(−τ_total) 衰减，再叠加 Mie 霾散射与远尘散射表散射；天空底图是大气入辐射边界，不重复消光。Mie 背景霾的基准消光系数为 0.0010/m（从 5 m 起连续），「Mie 霾浓度」100% 对应此基准，0% 关闭、最高 200%。远尘的消光与散射由「远处尘量」单独控制。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。近晶亮度以 100 万颗为基准（1.00× = 100 万颗时每颗增益 0.005，可调范围 0.01×–2.00×）；增减近晶数量会自动反向调整每颗的闪耀增益，保持总亮度一致。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。「远处尘量」是相对密度，不是某个有界区间里的总数：从「远近分界」起一直积分到实际可见深度，不设绝对距离或高度上限，高度方向也按同一密度处理。物体与大气现用同一条消光路径：τ_total=τ_Mie+τ_尘，物体颜色按 e^(−τ_total) 衰减，再叠加 Mie 霾散射与远尘散射表散射；天空底图是大气入辐射边界，不重复消光。「Mie 霾浓度」也改变背景天空：0% 更清透偏深蓝，100% 为当前渐变，200% 更偏灰白。Mie 背景霾的基准消光系数为 0.0010/m（从 5 m 起连续），「Mie 霾浓度」100% 对应此基准，0% 关闭、最高 200%。远尘的消光与散射由「远处尘量」单独控制。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。近晶亮度以 100 万颗为基准（1.00× = 100 万颗时每颗增益 0.005，可调范围 0.01×–2.00×）；增减近晶数量会自动反向调整每颗的闪耀增益，保持总亮度一致。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -1497,8 +1497,8 @@ void main(){
 const SKY_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
-uniform vec3 uCamR,uCamU,uCamF,uSunDir,uSunColor,uSunDiscColor,uZenith,uHorizon,uHorizonWarm;
-uniform float uTanHalf,uAspect,uTime,uSunDisc;
+uniform vec3 uCamR,uCamU,uCamF,uSunDir,uSunColor,uSunDiscColor,uZenith,uHorizon,uHorizonWarm,uFogAway,uFogSun;
+uniform float uTanHalf,uAspect,uTime,uSunDisc,uHazeAmount;
 out vec4 outColor;
 ${GLSL_NOISE}
 void main(){
@@ -1513,6 +1513,16 @@ void main(){
   vec3 rdh=normalize(vec3(rd.x,0.001,rd.z));
   float az=max(dot(rdh,sunH),0.0);
   float low=1.0-smoothstep(0.0,0.62,h);
+  // Mie haze also changes the sky-box background: with more aerosol the low
+  // sky gains a brighter, less saturated sunward haze; with less haze it drops
+  // toward a clearer, darker blue. 100% is the old sky gradient exactly.
+  float mh=clamp(uHazeAmount,0.0,2.0);
+  vec3 hazeSky=mix(uFogAway,uFogSun,0.70*az);
+  float hazeLum=dot(hazeSky,vec3(0.2126,0.7152,0.0722));
+  hazeSky=mix(hazeSky,vec3(hazeLum),0.35)*1.18+uSunColor*0.012*az;
+  col=mix(col,hazeSky,(0.06+0.34*low)*max(mh-1.0,0.0));
+  vec3 clearSky=mix(uHorizon*0.76,uZenith,grad);
+  col=mix(col,clearSky,(0.06+0.30*low)*max(1.0-mh,0.0));
   vec3 warm=uSunColor*(pow(sd,5.0)*0.038 + pow(sd,38.0)*0.24 + pow(sd,420.0)*0.80);
   col += warm*(0.35+0.65*low);
   col = mix(col, uHorizonWarm, low*pow(az,5.0)*0.34);
@@ -2448,6 +2458,8 @@ function renderFrame(time){
   const discCol=mul3(dc, sl/Math.max(dot3(dc,[0.2126,0.7152,0.0722]),1e-5));
   u3f(P.sky,'uSunDiscColor',discCol);
   u3f(P.sky,'uZenith',atm.zenith); u3f(P.sky,'uHorizon',atm.horizon); u3f(P.sky,'uHorizonWarm',atm.horizonWarm);
+  u3f(P.sky,'uFogAway',atm.fogAway); u3f(P.sky,'uFogSun',atm.fogSun);
+  u1f(P.sky,'uHazeAmount',clamp(S.mieHaze,0,200) / 100);
   u1f(P.sky,'uTime',time); u1f(P.sky,'uSunDisc',3.5);
   drawFullscreen();
   // lit geometry
