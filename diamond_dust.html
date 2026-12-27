@@ -1544,7 +1544,10 @@ void main(){
   // sky gains a brighter, less saturated sunward haze; with less haze it drops
   // toward a clearer, darker blue. 100% is the old sky gradient exactly.
   float mh=clamp(uHazeAmount,0.0,2.0);
-  vec3 hazeSky=mix(uFogAway,uFogSun,0.70*az);
+  // Use the 3D dot product here. The horizontal az direction has a
+  // singularity at the zenith; weighting it at high sky produces a visible
+  // gray wedge when mieHaze is turned up. sd stays continuous everywhere.
+  vec3 hazeSky=mix(uFogAway,uFogSun,0.70*sd);
   float hazeLum=dot(hazeSky,vec3(0.2126,0.7152,0.0722));
   hazeSky=mix(hazeSky,vec3(hazeLum),0.35)*1.18+uSunColor*0.012*az;
   col=mix(col,hazeSky,(0.06+0.34*low)*max(mh-1.0,0.0));
