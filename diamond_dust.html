@@ -295,7 +295,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>近晶数量</span><output id="nearDensityOut"></output></div>
             <input id="nearDensity" type="range" min="0" max="100" step="0.01"></label>
           <label class="ctrl"><div class="ctrlTop"><span>远处尘量</span><output id="farDensityOut"></output></div>
-            <input id="farDensity" type="range" min="0" max="150" step="1"></label>
+            <input id="farDensity" type="range" min="0" max="50" step="1"></label>
           </div>
           <details class="noteFold"><summary>参数说明</summary><div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。「远处尘量」是相对密度，不是某个有界区间里的总数：从「远近分界」起一直积分到实际可见深度，不设绝对距离或高度上限，高度方向也按同一密度处理。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。近晶亮度以 100 万颗为基准（1.00× = 100 万颗时每颗增益 0.005，可调范围 0.01×–2.00×）；增减近晶数量会自动反向调整每颗的闪耀增益，保持总亮度一致。</div></details>
         </div>
@@ -423,21 +423,21 @@ const CAM_LIMITS = { camX:[-4.5,4.5], camY:[0.8,30], camZ:[-12,14] };
 const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
-    windSpeed:0.20, windDir:-28, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:150,
+    windSpeed:0.20, windDir:-28, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:10,
     lutPreset:'mixed', defect:0.18, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:1.5, pulseStrength:30, pulseDuration:150,
     focus:100, fstop:2.8, fov:52, exposure:0, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-2, camPitch:3.6,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
-    windSpeed:0.20, windDir:-16, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:150,
+    windSpeed:0.20, windDir:-16, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:10,
     lutPreset:'plates', defect:0.28, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:1.5, pulseStrength:30, pulseDuration:150,
     focus:100, fstop:4, fov:50, exposure:0.1, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:5, camPitch:2.4,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
-    windSpeed:0.20, windDir:-35, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:150,
+    windSpeed:0.20, windDir:-35, fallSpeed:0.20, nearDensity:40, nearFar:25, farDensity:10,
     lutPreset:'columns', defect:0.35, nearBrightness:0.07, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0, pulseFrequency:1.5, pulseStrength:30, pulseDuration:150,
     focus:100, fstop:1.4, fov:45, exposure:0.15, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-3.5, camPitch:3.7,
