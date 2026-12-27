@@ -285,7 +285,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>远处尘量</span><output id="farDensityOut"></output></div>
             <input id="farDensity" type="range" min="0" max="150" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。近晶亮度以 100 万颗为基准（1.00× = 100 万颗时每颗增益 0.005，可调范围 0.01×–2.00×）；增减近晶数量会自动反向调整每颗的闪耀增益，保持总亮度一致。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。「远处尘量」是相对密度，不是某个有界区间里的总数：从「远近分界」起一直积分到实际可见深度，不设绝对距离或高度上限，高度方向也按同一密度处理。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。近晶亮度以 100 万颗为基准（1.00× = 100 万颗时每颗增益 0.005，可调范围 0.01×–2.00×）；增减近晶数量会自动反向调整每颗的闪耀增益，保持总亮度一致。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -769,9 +769,10 @@ function axisValues(segments){
   return a;
 }
 function addTerrainMesh(){
-  // Leave enough coarse snowfield behind the camera for the full 360° mountain ring.
-  const xs=axisValues([[-255,-28,10],[-28,28,0.7],[28,255,10]]);
-  const zs=axisValues([[-270,-46,12],[-46,-32,2],[-32,20,0.7],[20,265,5]]);
+  // Roughly double the old snowfield radius; the mountain belt starts at its
+  // irregular outer edge and the coarse snow reaches safely under every foot.
+  const xs=axisValues([[-600,-28,24],[-28,28,0.7],[28,600,24]]);
+  const zs=axisValues([[-610,-46,24],[-46,-32,2],[-32,20,0.7],[20,600,22]]);
   const nx=xs.length, nz=zs.length, hs=new Float32Array(nx*nz), ns=new Float32Array(nx*nz*3);
   for(let j=0;j<nz;j++) for(let i=0;i<nx;i++){
     const x=xs[i], z=zs[j], h=snowHeightAt(x,z), e=0.45, o=(i*nz+j);
@@ -1048,81 +1049,75 @@ function addFence(x0,x1,z,seed=1){
   addBeam([posts[1][0],0.16,z-0.055],[posts[0][0],0.61,z-0.055],0.026,0.023,6,COL.wood2,MAT.LOG,0.5,null,null,true,rng()*TAU);
 }
 function lerp2(a,b,t){ return a+(b-a)*t; }
-const MOUNTAIN_SUN_GAP = -13*DEG;
 function mixC(a,b,t){ return [lerp(a[0],b[0],t), lerp(a[1],b[1],t), lerp(a[2],b[2],t)]; }
-function mountainProfile(a,L){
-  const ca=Math.cos(a), sa=Math.sin(a), s1=L.seed*0.137, s2=L.seed*0.071;
-  const n1=fbmJS(ca*1.28+s1, sa*1.28+s2, 4);
-  const n2=fbmJS(ca*2.86-s2*0.4+7.3, sa*2.86+s1*0.6+1.7, 3);
-  const n3=fbmJS(ca*6.4+s2*0.2+2.1, sa*6.4-s1*0.3+5.3, 2);
-  const r1=1-Math.abs(2*n1-1), r2=1-Math.abs(2*n2-1);
-  let v=0.18+0.46*r1+0.24*r2+0.12*n3;
-  const da=Math.atan2(Math.sin(a-MOUNTAIN_SUN_GAP),Math.cos(a-MOUNTAIN_SUN_GAP));
-  v*=1-L.notch*Math.exp(-(da*da)/(0.36*0.36));
-  return clamp(v,0.08,1.0);
+function mountainRidgeJS(x,z,seed){
+  // Ridged multifractal: sharp crests, smooth valleys, weighted octaves and a
+  // low-frequency domain warp. This produces an irregular skyline instead of
+  // concentric arcs. Formula follows the common ridged-multifractal approach
+  // (sharp ridged octaves + slope/ridge weighting) rather than a sum of rings.
+  const wx=fbmJS(x*.0033+seed*.17, z*.0033+seed*.23, 3)-0.5;
+  const wz=fbmJS(x*.0033+seed*.31+31.7, z*.0033+seed*.11+9.3, 3)-0.5;
+  const qx=x+wx*140, qz=z+wz*140;
+  let sum=0, norm=0, amp=0.55, prev=1, freq=0.0072;
+  for(let i=0;i<6;i++){
+    let n=vnoiseJS(qx*freq+seed*.013+i*31.7, qz*freq-seed*.017+i*17.3);
+    n=1-Math.abs(2*n-1); n*=n;
+    const w=clamp(n*prev*1.9,0,1);
+    sum+=n*amp*w; norm+=amp; prev=w; freq*=2.07; amp*=0.5;
+  }
+  return sum/norm;
 }
-function addMountainRing(){
-  // Four wrapped, three-dimensional ranges. Each range rises from a buried foot
-  // radius to an uneven crest, then falls down a short back slope so it remains
-  // solid when the camera rises high above the yard. Angular noise is sampled on
-  // a circle, so the crestline closes exactly at 360°.
-  const layers=[
-    {seed:299, foot:73, crest:80, amp:1.05, baseY:-0.14, nA:192, notch:0.22, baseC:[.050,.078,.135], topC:[.115,.165,.265]},
-    {seed:301, foot:107, crest:116, amp:1.95, baseY:-0.18, nA:208, notch:0.28, baseC:[.080,.118,.190], topC:[.190,.250,.360]},
-    {seed:302, foot:146, crest:158, amp:2.90, baseY:-0.22, nA:224, notch:0.33, baseC:[.110,.155,.235], topC:[.290,.355,.475]},
-    {seed:303, foot:200, crest:215, amp:4.40, baseY:-0.28, nA:240, notch:0.38, baseC:[.150,.200,.300], topC:[.380,.445,.565]},
-  ];
-  const ss=[0,0.17,0.36,0.57,0.78,1.0,1.30], nS=ss.length;
-  for(let li=0;li<layers.length;li++){
-    const L=layers[li], nA=L.nA, grid=new Array(nA);
-    for(let i=0;i<nA;i++){
-      const a=i/nA*TAU, ca=Math.cos(a), sa=Math.sin(a);
-      const footR=L.foot*(0.94+0.10*fbmJS(ca*2.15+L.seed*.13, sa*2.15+L.seed*.27, 2));
-      const crestR=L.crest*(0.95+0.085*fbmJS(ca*1.73+L.seed*.19, sa*1.73+L.seed*.23, 2));
-      const crestY=L.baseY+L.amp*mountainProfile(a,L);
-      const row=[];
-      for(let j=0;j<nS;j++){
-        const s=ss[j];
-        let r,y;
-        if(s<=1){
-          r=lerp(footR,crestR,s);
-          let x=r*sa, z=-r*ca;
-          const ex=1.08+0.18*fbmJS(ca*1.1+L.seed*.05, sa*1.1+L.seed*.09, 2);
-          const b1=fbmJS(x*.075+L.seed*.31, z*.075+L.seed*.13, 3)-0.5;
-          const b2=fbmJS(x*.24-L.seed*.17, z*.24+L.seed*.29, 2)-0.5;
-          y=lerp(L.baseY,crestY,Math.pow(s,ex))+L.amp*Math.sin(PI*s)*(b1*.34+b2*.13);
-          r+=Math.sin(PI*s)*(fbmJS(x*.15+L.seed*.41, z*.15+L.seed*.53, 2)-0.5)*Math.min(2.2,(crestR-footR)*0.30);
-        } else {
-          const t=(s-1)/0.30;
-          r=crestR+(crestR-footR)*0.16*t;
-          y=lerp(crestY,L.baseY+0.04,t*t);
-        }
-        const x=r*sa, z=-r*ca;
-        const hf=clamp((y-L.baseY)/Math.max(1e-4,crestY-L.baseY),0,1);
-        row.push({p:[x,y,z], c:mixC(L.baseC,L.topC,Math.pow(smooth(0.04,0.94,hf),0.82))});
+function addMountainBelt(){
+  // One broad alpine belt beyond the enlarged snowfield, not a stack of
+  // concentric layers. Both its near foot and its skyline radius vary strongly
+  // with azimuth; a domain-warped ridged multifractal supplies peaks, spurs,
+  // saddles and a second rank of distant summits inside the same mesh.
+  const nA=384, nMain=26, nS=nMain+1, seed=20903;
+  const grid=new Array(nA);
+  for(let i=0;i<nA;i++){
+    const a=i/nA*TAU, ca=Math.cos(a), sa=Math.sin(a);
+    const inN=fbmJS(ca*1.70+11.7, sa*1.70+5.3, 3);
+    const outN=fbmJS(ca*1.13+2.1, sa*1.13+7.7, 3);
+    const innerR=480+(smooth(0.32,0.68,inN)-0.5)*180;
+    const outerR=innerR+290+(smooth(0.34,0.66,outN)-0.5)*220;
+    const row=[];
+    for(let j=0;j<nS;j++){
+      const s=Math.min(1,j/nMain), back=j===nMain;
+      let r=back?outerR+68:lerp(innerR,outerR,s);
+      if(j>0&&!back) r+=Math.sin(PI*s)*(fbmJS(ca*2.3+17.2,sa*2.3+31.4,2)-0.5)*48;
+      const x=r*sa, z=-r*ca;
+      let y=-0.4;
+      if(!back){
+        const rid=mountainRidgeJS(x,z,seed);
+        const foot=fbmJS(x*.013+4.3,z*.013+8.8,3);
+        const fine=(fbmJS(x*.034+1.9,z*.034+7.2,3)-0.5)*15;
+        const massif=0.45+1.0*smooth(0.33,0.67,fbmJS(x*.0022+9.7,z*.0022+3.3,3));
+        const mask=smooth(0.0,0.44,s)*(1.0-0.19*smooth(0.82,1.0,s));
+        y=-0.4+mask*(8+64*Math.pow(rid,1.12)*massif+fine+16*(foot-0.5));
       }
-      grid[i]=row;
+      const hf=clamp((y+0.4)/98,0,1);
+      row.push({p:[x,y,z],c:mixC([.050,.075,.125],[.205,.265,.38],Math.pow(smooth(0.04,0.94,hf),0.82))});
     }
-    for(let i=0;i<nA;i++){
-      for(let j=0;j<nS;j++){
-        const ip=(i+1)%nA, im=(i+nA-1)%nA, jp=Math.min(nS-1,j+1), jm=Math.max(0,j-1);
-        const ta=sub3(grid[ip][j].p,grid[im][j].p), ts=sub3(grid[i][jp].p,grid[i][jm].p);
-        let n=norm3(cross3(ta,ts));
-        if(n[1]<0){ n=mul3(n,-1); }
-        grid[i][j].n=n;
-      }
+    grid[i]=row;
+  }
+  for(let i=0;i<nA;i++){
+    for(let j=0;j<nS;j++){
+      const ip=(i+1)%nA, im=(i+nA-1)%nA, jp=Math.min(nS-1,j+1), jm=Math.max(0,j-1);
+      const ta=sub3(grid[ip][j].p,grid[im][j].p), ts=sub3(grid[i][jp].p,grid[i][jm].p);
+      let n=norm3(cross3(ta,ts)); if(n[1]<0) n=mul3(n,-1);
+      grid[i][j].n=n;
     }
-    for(let i=0;i<nA;i++){
-      const i1=(i+1)%nA, u0=i/nA, u1=(i+1)/nA;
-      for(let j=0;j<nS-1;j++){
-        const A=grid[i][j], B=grid[i1][j], C=grid[i1][j+1], D=grid[i][j+1];
-        V(A.p,A.n,A.c,[u0,ss[j]],MAT.MOUNTAIN,li/3);
-        V(B.p,B.n,B.c,[u1,ss[j]],MAT.MOUNTAIN,li/3);
-        V(C.p,C.n,C.c,[u1,ss[j+1]],MAT.MOUNTAIN,li/3);
-        V(A.p,A.n,A.c,[u0,ss[j]],MAT.MOUNTAIN,li/3);
-        V(C.p,C.n,C.c,[u1,ss[j+1]],MAT.MOUNTAIN,li/3);
-        V(D.p,D.n,D.c,[u0,ss[j+1]],MAT.MOUNTAIN,li/3);
-      }
+  }
+  for(let i=0;i<nA;i++){
+    const i1=(i+1)%nA, u0=i/nA, u1=(i+1)/nA;
+    for(let j=0;j<nS-1;j++){
+      const A=grid[i][j], B=grid[i1][j], C=grid[i1][j+1], D=grid[i][j+1];
+      V(A.p,A.n,A.c,[u0,j/nMain],MAT.MOUNTAIN,0.5);
+      V(B.p,B.n,B.c,[u1,j/nMain],MAT.MOUNTAIN,0.5);
+      V(C.p,C.n,C.c,[u1,(j+1)/nMain],MAT.MOUNTAIN,0.5);
+      V(A.p,A.n,A.c,[u0,j/nMain],MAT.MOUNTAIN,0.5);
+      V(C.p,C.n,C.c,[u1,(j+1)/nMain],MAT.MOUNTAIN,0.5);
+      V(D.p,D.n,D.c,[u0,(j+1)/nMain],MAT.MOUNTAIN,0.5);
     }
   }
 }
@@ -1163,8 +1158,8 @@ function buildSceneMesh(){
   for(const l of LAMPS) addLantern(l,[0,0,1],1);
   // split-rail fences
   for(const f of FENCES) addFence(f[0],f[1],f[2],f[3]);
-  // wrapped three-dimensional mountain ranges, with fog taking over in the distance
-  addMountainRing();
+  // one continuous ridged alpine belt around the expanded snowfield
+  addMountainBelt();
   return new Float32Array(geo);
 }
 
@@ -1397,18 +1392,12 @@ layout(location=3) in vec2 aUv;
 layout(location=4) in float aMat;
 layout(location=5) in float aAux;
 uniform mat4 uViewProj;
-uniform vec3 uCamPos;
 out vec3 vWorld,vNormal,vColor;
 out vec2 vUV;
 out float vMat,vAux;
 void main(){
-  vec3 pos=aPos;
-  // From high above, very low concentric ranges read as artificial rings across
-  // the snowfield. Let them sink beneath the snow once the camera climbs above
-  // roof height; at eye level the full 360° ring is always visible.
-  if(aMat>5.5 && aMat<6.5) pos.y=mix(pos.y,-0.8,smoothstep(6.0,14.0,uCamPos.y));
-  vWorld=pos; vNormal=aNormal; vColor=aColor; vUV=aUv; vMat=aMat; vAux=aAux;
-  gl_Position=uViewProj*vec4(pos,1.0);
+  vWorld=aPos; vNormal=aNormal; vColor=aColor; vUV=aUv; vMat=aMat; vAux=aAux;
+  gl_Position=uViewProj*vec4(aPos,1.0);
 }`;
 const SCENE_FS = `#version 300 es
 precision highp float;
@@ -1540,15 +1529,19 @@ void main(){
     // Layered winter mountains: dark forest near the base, old snow above.
     float strata=fbm2(vWorld.xz*vec2(0.028,0.07)+vec2(5.2,1.1));
     float detail=fbm2(vWorld.xz*0.17+vec2(1.2,8.0));
-    // The ranges are deliberately low on the horizon; their snowline is
-    // relative to that low relief rather than the old tall-peak heights.
-    float alt=clamp((vWorld.y+0.35)/4.4,0.0,1.0)*0.72+0.28*strata+0.06*detail;
-    float snow=smoothstep(0.48,0.71,alt);
+    // Alpine snowline: exposed rock/forest lower down, old snow on the higher
+    // ridges and creases, with a slope mask so steep faces stay dark.
+    float alt=clamp((vWorld.y+2.0)/94.0,0.0,1.0)*0.74+0.26*strata+0.07*detail;
+    float snow=smoothstep(0.51,0.74,alt);
     snow*=mix(0.58,1.0,smoothstep(0.16,0.58,N.y));
+    float scour=smoothstep(0.46,0.72,fbm2(vec2(vWorld.x*0.055+vWorld.z*0.035,vWorld.y*0.25+3.1)));
+    snow*=1.0-0.30*scour;
     float ribs=smoothstep(0.54,0.78,fbm2(vec2(vWorld.x*0.085+vWorld.z*0.02,vWorld.y*0.42+1.7)));
     vec3 rock=mix(vColor,vec3(0.055,0.085,0.14),0.28+0.12*ribs);
     vec3 snowCol=vec3(0.46,0.55,0.69);
-    albedo=mix(rock,snowCol,snow*0.76*(0.82+0.18*detail));
+    albedo=mix(rock,snowCol,snow*0.80*(0.82+0.18*detail));
+    float forest=smoothstep(48.0,18.0,vWorld.y)*(0.70+0.30*strata);
+    albedo=mix(albedo,vec3(0.045,0.070,0.082),forest*0.58);
     albedo*=0.88+0.16*detail;
   } else if(vMat<7.5){
     // Irregular coursed masonry, with dark mortar joints and snow in the ledges.
@@ -1692,7 +1685,10 @@ void main(){
   float depth=texture(uSceneDepth,vUv).r;
   float viewZ=2.0*uNear*uFar/(uFar+uNear-(depth*2.0-1.0)*(uFar-uNear));
   float fwd=max(dot(rd,uCamF),1e-4);
-  float tEnd=min(viewZ/fwd,70.0);
+  // Far dust is a density field, not a bounded slab. The near/far boundary is
+  // only the hand-off from explicit near crystals; integration continues through
+  // the whole visible depth, with no absolute height or ray-distance cutoff.
+  float tEnd=viewZ/fwd;
   float tStart=max(0.30,uNearBoundary);
   vec3 col=vec3(0.0);
   if(tEnd>tStart+0.05 && uDustSigma>0.00001){
@@ -1703,21 +1699,22 @@ void main(){
     float phi=abs(atan(dot(o,e2),dot(o,e1)));
     vec3 rawPhase=texture(uLut,vec2(phi/PI,theta/PI)).rgb;
     vec3 phase=log(1.0+rawPhase*2.2)*0.72;
-    float ds=(tEnd-tStart)/float(uVolSteps);
+    // Geometric sample spacing covers the short near-far transition densely and
+    // still reaches distant snow/mountains without an absolute range limit.
+    float logSpan=log(tEnd/tStart);
     float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
     float tau=0.0;
     for(int i=0;i<32;i++){
       if(i>=uVolSteps) break;
-      vec3 p=uCamPos+rd*(tStart+(float(i)+jitter)*ds);
-      if(p.y<0.0) continue;
-      float h=max(p.y,0.0);
-      float prof=exp(-h/6.6)*smoothstep(0.0,0.55,h);
-      if(prof<0.004) continue;
+      float u0=float(i)/float(uVolSteps), u1=float(i+1)/float(uVolSteps);
+      float ta=tStart*exp(logSpan*u0), tb=tStart*exp(logSpan*u1);
+      float t=ta+(tb-ta)*jitter, ds=tb-ta;
+      vec3 p=uCamPos+rd*t;
       vec3 wind=vec3(uTime*0.35,0.0,uTime*0.16);
       float n=0.72+0.28*noise3(p*vec3(0.27,0.33,0.27)-wind);
       float n2=0.83+0.17*noise3(p*vec3(0.75,0.80,0.70)+wind*1.9);
       float vis=shadowVol(p+uSunDir*0.045,0.0011);
-      tau+=prof*n*n2*vis*ds;
+      tau+=n*n2*vis*ds;
     }
     col=uSunColor*phase*(tau*uDustSigma);
   }
@@ -2142,7 +2139,7 @@ function uploadActiveLut(){
 }
 
 // ── Camera, sun & atmosphere quantities ──────────────────────────────────────
-const CAM_NEAR = 0.08, CAM_FAR = 300;
+const CAM_NEAR = 0.08, CAM_FAR = 1150;
 const LENS_FOCAL_M = 0.04, CAMERA_UP = [0, 1, 0];
 const FOV_MIN = 15, FOV_MAX = 120;
 function cameraEye(){
@@ -2297,7 +2294,7 @@ function renderFrame(time){
   um4(P.scene,'uLightVP',lightVP);
   bindTex(0,RT.shadowTex); u1i(P.scene,'uShadowMap',0);
   u1f(P.scene,'uShadowTexel',1/RT.shadowSize);
-  u1f(P.scene,'uFogDensity',0.0027); u1f(P.scene,'uTime',time);
+  u1f(P.scene,'uFogDensity',0.0010); u1f(P.scene,'uTime',time);
   u3f(P.scene,'uLamp0',LAMPS[0]); u3f(P.scene,'uLamp1',LAMPS[1]); u3f(P.scene,'uLamp2',LAMPS[2]);
   gl.bindVertexArray(sceneVao);
   gl.drawArrays(gl.TRIANGLES,0,MESH_VERTEX_COUNT);
@@ -2322,7 +2319,7 @@ function renderFrame(time){
     u1f(P.volume,'uNear',CAM_NEAR); u1f(P.volume,'uFar',CAM_FAR);
     u3f(P.volume,'uSunDir',sun); u3f(P.volume,'uSunColor',atm.sunCol);
     um4(P.volume,'uLightVP',lightVP); u1f(P.volume,'uShadowTexel',1/RT.shadowSize);
-    u1f(P.volume,'uDustSigma',0.016 * S.farDensity / 100); u1f(P.volume,'uNearBoundary',S.nearFar);
+    u1f(P.volume,'uDustSigma',0.0003 * S.farDensity / 100); u1f(P.volume,'uNearBoundary',S.nearFar);
     u1i(P.volume,'uVolSteps',QUALITY.volSteps); u1f(P.volume,'uTime',time);
     bindTex(0,RT.shadowTex); u1i(P.volume,'uShadowMap',0);
     bindTex(1,RT.sceneDepth); u1i(P.volume,'uSceneDepth',1);
