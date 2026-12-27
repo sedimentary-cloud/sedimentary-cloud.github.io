@@ -2271,13 +2271,22 @@ function destroyTargets(){
   if(RT.postRb) gl.deleteRenderbuffer(RT.postRb);
   RT.sceneColor=RT.sceneDepth=RT.postColor=RT.volColor=RT.bloomA=RT.bloomB=null;
 }
+function lensSupersample(){
+  if(S.projection <= 0.5) return 1;
+  // The lens resample reads only the central part of the rectilinear frame.
+  // Render that frame above display resolution so the fisheye output is not
+  // limited by minified sampling; wider fields need more oversampling.
+  // Quantised so dragging FOV does not reallocate render targets every frame.
+  return Math.round(clamp(1.5 + (S.fov - 60) / 120, 1.5, 2.0) * 4) / 4;
+}
 function rebuildTargets(force=false){
   const dpr = Math.min(window.devicePixelRatio || 1, QUALITY.dprCap);
-  const w = Math.max(1, Math.round(stage.clientWidth * dpr)), h = Math.max(1, Math.round(stage.clientHeight * dpr));
-  if(!force && w === RT.w && h === RT.h) return;
+  const dw = Math.max(1, Math.round(stage.clientWidth * dpr)), dh = Math.max(1, Math.round(stage.clientHeight * dpr));
+  const w = Math.max(1, Math.round(dw * lensSupersample())), h = Math.max(1, Math.round(dh * lensSupersample()));
+  if(!force && w === RT.w && h === RT.h && dw === RT.dw && dh === RT.dh) return;
   destroyTargets();
-  RT.w = w; RT.h = h;
-  canvas.width = w; canvas.height = h;
+  RT.w = w; RT.h = h; RT.dw = dw; RT.dh = dh;
+  canvas.width = dw; canvas.height = dh;
   RT.sceneColor = makeColorTex(w,h);
   RT.sceneDepth = makeDepthTex(w,h);
   RT.sceneFBO = makeFBO([RT.sceneColor], RT.sceneDepth, null, w, h);
@@ -2606,7 +2615,7 @@ function renderFrame(time){
 
   // 6) exposure, ACES tone curve, gamma and a tiny dither ----------------------
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.viewport(0,0,w,h);
+  gl.viewport(0,0,RT.dw,RT.dh);
   gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
   use(P.tone);
   bindTex(0,RT.postColor); u1i(P.tone,'uScene',0);
@@ -2617,7 +2626,7 @@ function renderFrame(time){
   u1f(P.tone,'uAspect',cam.aspect); u1f(P.tone,'uTanHalf',cam.tanHalf); u1f(P.tone,'uHalfFov',cam.halfFov);
   drawFullscreen();
   gl.depthMask(true);
-  stats.width=w; stats.height=h;
+  stats.width=RT.dw; stats.height=RT.dh;
 }
 
 // ── Controls, events and parameter changes ───────────────────────────────────
