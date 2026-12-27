@@ -211,9 +211,9 @@ select:hover,select:focus{border-color:var(--line2)}
           <div class="prevWrap"><canvas id="lutPrev" aria-label="当前 2D 散射表预览"></canvas>
             <div class="prevCap"><span>相对太阳的 2D 散射</span><b id="lutAltCap"></b></div></div>
           <label class="ctrl"><div class="ctrlTop"><span>晶面误差</span><output id="defectOut"></output></div>
-            <input id="defect" type="range" min="0" max="1" step="0.01"></label>
+            <input id="defect" type="range" min="0" max="10" step="0.01"></label>
           <label class="ctrl"><div class="ctrlTop"><span>近晶亮度</span><output id="nearBrightnessOut"></output></div>
-            <input id="nearBrightness" type="range" min="-3" max="0.4771212547" step="0.001"></label>
+            <input id="nearBrightness" type="range" min="-2" max="0.3010299957" step="0.001"></label>
           <label class="ctrl"><div class="ctrlTop"><span>闪光扫动随机性</span><output id="glintSweepRandomOut"></output></div>
             <input id="glintSweepRandom" type="range" min="0" max="2" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>闪光色散</span><output id="chromaOut"></output></div>
@@ -254,7 +254,7 @@ select:hover,select:focus{border-color:var(--line2)}
             <input id="nearDensity" type="range" min="0" max="100" step="0.01"></label>
           <label class="ctrl"><div class="ctrlTop"><span>远处尘量</span><output id="farDensityOut"></output></div>
             <input id="farDensity" type="range" min="0" max="150" step="1"></label>
-          <div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。近晶亮度以 100 万颗为基准（0.005× 即 100 万颗时每颗增益 0.005）；增减近晶数量会自动反向调整每颗的闪耀增益，保持总亮度一致。</div>
+          <div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。近晶亮度以 100 万颗为基准（1.00× = 100 万颗时每颗增益 0.005，可调范围 0.01×–2.00×）；增减近晶数量会自动反向调整每颗的闪耀增益，保持总亮度一致。</div>
         </div>
       </details>
 <details class="sec">
@@ -378,21 +378,21 @@ const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
     windSpeed:1.05, windDir:-28, fallSpeed:0.51, nearDensity:4, nearFar:35, farDensity:54,
-    lutPreset:'mixed', defect:0.18, nearBrightness:0.005, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0,
+    lutPreset:'mixed', defect:0.18, nearBrightness:1.0, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0,
     focus:100, fstop:2.8, fov:52, exposure:0, bloom:10,
     camYaw:-2, camPitch:3.6,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
     windSpeed:0.85, windDir:-16, fallSpeed:0.45, nearDensity:4, nearFar:35, farDensity:76,
-    lutPreset:'plates', defect:0.28, nearBrightness:0.005, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0,
+    lutPreset:'plates', defect:0.28, nearBrightness:1.0, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0,
     focus:100, fstop:4, fov:50, exposure:0.1, bloom:10,
     camYaw:5, camPitch:2.4,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
     windSpeed:1.25, windDir:-35, fallSpeed:0.54, nearDensity:6, nearFar:35, farDensity:32,
-    lutPreset:'columns', defect:0.35, nearBrightness:0.005, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0,
+    lutPreset:'columns', defect:0.35, nearBrightness:1.0, chroma:0.40, glintSweepRandom:1.0, driftRandom:1.0,
     focus:100, fstop:1.4, fov:45, exposure:0.15, bloom:10,
     camYaw:-3.5, camPitch:3.7,
   },
@@ -499,15 +499,16 @@ function sampleCdf(table, rng, out){
 }
 
 // ── UI wiring helpers ─────────────────────────────────────────────────────────
-const NEAR_BRIGHT_MIN = 0.001, NEAR_BRIGHT_MAX = 3.0;
+const NEAR_BRIGHT_UNIT = 0.005; // 1.00x = old 0.005 at 1,000,000 crystals
+const NEAR_BRIGHT_MIN = 0.01, NEAR_BRIGHT_MAX = 2.0;
 function fmtNearBrightness(v){
   v = clamp(v, NEAR_BRIGHT_MIN, NEAR_BRIGHT_MAX);
   return (v < 1 ? v.toFixed(3) : v.toFixed(2)) + '×';
 }
 // Per-crystal glint gain is derived from the total near brightness; NP_MAX = 1,000,000
-// is the calibration count (nearBrightness 0.005 -> per-crystal gain 0.005 at 1M crystals).
+// is the calibration count (nearBrightness 1.00 -> per-crystal gain 0.005 at 1M crystals).
 function glintGainPerCrystal(){
-  return S.nearBrightness * NP_MAX / Math.max(activeParticles, 1);
+  return S.nearBrightness * NEAR_BRIGHT_UNIT * NP_MAX / Math.max(activeParticles, 1);
 }
 const RANGE_BINDINGS = [
   ['sunAz', 'sunAz', v => (v > 0 ? '+' : '') + Math.round(v) + '°'],
@@ -1923,7 +1924,7 @@ function frame(now){
       const de=$('diag'); de.style.display='block';
       de.textContent=JSON.stringify({t:+simTime.toFixed(2),frame:stats.frame,fps:Math.round(stats.fps),active:activeParticles,
         w:RT.w,h:RT.h,vol:[RT.vw,RT.vh,QUALITY.volSteps],shadow:RT.shadowSize,lut:LUTMETA.presets[lutIdx].id,
-        alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,gain:glintGainPerCrystal(),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,glError:gl.getError()});
+        alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,brightnessRaw:S.nearBrightness*NEAR_BRIGHT_UNIT,gain:glintGainPerCrystal(),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,glError:gl.getError()});
     }
   }
   if(!loadingHidden){
