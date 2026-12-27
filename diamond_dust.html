@@ -297,13 +297,19 @@ select:hover,select:focus{border-color:var(--line2)}
         </div>
       </details>
 <details class="sec">
-        <summary>风与粒子 <span class="tiny">风场 / 下落 / 数量</span></summary>
+        <summary>风与粒子 <span class="tiny">时变风场 / 下落 / 数量</span></summary>
         <div class="secBody">
           <div class="ctrlGrid">
           <label class="ctrl"><div class="ctrlTop"><span>风速</span><output id="windSpeedOut"></output></div>
             <input id="windSpeed" type="range" min="0" max="2.5" step="0.05"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>风速起伏</span><output id="windGustOut"></output></div>
+            <input id="windGust" type="range" min="0" max="100" step="1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>风向</span><output id="windDirOut"></output></div>
             <input id="windDir" type="range" min="-180" max="180" step="5"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>风向摆动</span><output id="windVeerOut"></output></div>
+            <input id="windVeer" type="range" min="0" max="90" step="1"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>变化周期</span><output id="windPeriodOut"></output></div>
+            <input id="windPeriod" type="range" min="3" max="60" step="1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>下落速度</span><output id="fallSpeedOut"></output></div>
             <input id="fallSpeed" type="range" min="0" max="2" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>漂移随机性</span><output id="driftRandomOut"></output></div>
@@ -311,7 +317,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>近晶数量</span><output id="nearDensityOut"></output></div>
             <input id="nearDensity" type="range" min="0" max="100" step="0.01"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光。风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。近晶数量按当前可见场内的颗粒数计；增减近晶数量时，系统会自动反向调整每颗的闪耀增益，保持近场总亮度不变。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">风速、风向是基准值；风速起伏、风向摆动和变化周期控制一个全局统一的时变风场。风速起伏是相对基准的百分比，风向摆动是相对基准的度数，变化周期是阵风的大致周期（秒）；0% 或 0° 可关闭对应变化。所有近晶共享同一条平滑基准风，再由「漂移随机性」叠加每颗冰晶固定的方向/速度差异（不随时间变化）；远尘体积噪声也跟随这条时变基准风漂移。近晶场比可见视场略宽，画面边缘保留连续闪光。风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。近晶数量按当前可见场内的颗粒数计；增减近晶数量时，系统会自动反向调整每颗的闪耀增益，保持近场总亮度不变。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -437,21 +443,21 @@ const CAM_LIMITS = { camX:[-4.5,4.5], camY:[0.8,30], camZ:[-12,14] };
 const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
-    windSpeed:1.20, windDir:-28, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
+    windSpeed:1.20, windDir:-28, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
     lutPreset:'mixed', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80,
     focus:100, fstop:3.0, fov:52, exposure:0, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-2, camPitch:3.6, projection:0,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
-    windSpeed:1.20, windDir:-16, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
+    windSpeed:1.20, windDir:-16, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
     lutPreset:'plates', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80,
     focus:100, fstop:3.0, fov:50, exposure:0.1, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:5, camPitch:2.4, projection:0,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
-    windSpeed:1.20, windDir:-35, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
+    windSpeed:1.20, windDir:-35, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
     lutPreset:'columns', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80,
     focus:100, fstop:3.0, fov:45, exposure:0.15, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-3.5, camPitch:3.7, projection:0,
@@ -514,13 +520,16 @@ if(S.scene && SCENE_PRESETS[S.scene]){
   }
 }
 if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
-for(const k of ['sunAz','windSpeed','windDir','fallSpeed','nearDensity','nearFar','farDensity','mieHaze','defect','nearBrightness','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection']){
+for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearDensity','nearFar','farDensity','mieHaze','defect','nearBrightness','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection']){
   if(QS.get(k) !== null && Number.isFinite(Number(QS.get(k)))) S[k] = Number(QS.get(k));
 }
 for(const k in CAM_LIMITS) S[k] = clamp(S[k], CAM_LIMITS[k][0], CAM_LIMITS[k][1]);
 S.mieHaze = clamp(S.mieHaze, 0, 200);
 S.projection = clamp(Math.round(S.projection), 0, 2);
 S.motionBlur = clamp(S.motionBlur, 0, 360);
+S.windGust = clamp(S.windGust, 0, 100);
+S.windVeer = clamp(S.windVeer, 0, 90);
+S.windPeriod = clamp(S.windPeriod, 3, 60);
 function sampleLut(data, theta, phi, out, outOff){
   const x = clamp(phi / PI * PH - 0.5, 0, PH - 1);
   const y = clamp(theta / PI * TH - 0.5, 0, TH - 1);
@@ -708,6 +717,9 @@ const RANGE_BINDINGS = [
   ['sunAz', 'sunAz', v => (v > 0 ? '+' : '') + Math.round(v) + '°'],
   ['windSpeed', 'windSpeed', v => v.toFixed(2) + ' m/s'],
   ['windDir', 'windDir', v => Math.round(v) + '°'],
+  ['windGust', 'windGust', v => Math.round(v) + '%'],
+  ['windVeer', 'windVeer', v => Math.round(v) + '°'],
+  ['windPeriod', 'windPeriod', v => Math.round(v) + ' s'],
   ['fallSpeed', 'fallSpeed', v => v.toFixed(2) + ' m/s'],
   ['nearDensity', 'nearDensity', v => Math.round(v / 100 * NP_MAX).toLocaleString('en-US') + ' 颗'],
   ['nearFar', 'nearFar', v => Math.round(v) + ' m'],
@@ -1843,7 +1855,7 @@ in vec2 vUv;
 uniform sampler2D uSceneDepth,uShadowMap,uLut;
 uniform mat4 uLightVP;
 uniform float uShadowTexel;
-uniform vec3 uCamPos,uCamF,uCamR,uCamU,uSunDir,uSunColor,uFogAway,uFogSun;
+uniform vec3 uCamPos,uCamF,uCamR,uCamU,uSunDir,uSunColor,uFogAway,uFogSun,uWindAdvect;
 uniform float uTanHalf,uAspect,uNear,uFar,uDustSigma,uFogDensity,uTime,uNearBoundary;
 uniform int uVolSteps;
 out vec4 outColor;
@@ -1893,7 +1905,7 @@ void main(){
       float ta=tStart*exp(logSpan*u0), tb=tStart*exp(logSpan*u1);
       float t=ta+(tb-ta)*jitter, ds=tb-ta;
       vec3 p=uCamPos+rd*t;
-      vec3 wind=vec3(uTime*0.35,0.0,uTime*0.16);
+      vec3 wind=uWindAdvect;
       float n=0.72+0.28*noise3(p*vec3(0.27,0.33,0.27)-wind);
       float n2=0.83+0.17*noise3(p*vec3(0.75,0.80,0.70)+wind*1.9);
       float vis=shadowVol(p+uSunDir*0.045,0.0011);
@@ -1929,7 +1941,7 @@ layout(location=3) in vec4 aSweepB;
 layout(location=4) in vec2 aWindJit;
 uniform mat4 uView,uProj;
 uniform vec2 uViewport;
-uniform vec3 uCamPos,uCamR,uCamU,uCamF,uSunDir,uFrameK,uFrameE1,uFrameE2,uWindWorld;
+uniform vec3 uCamPos,uCamR,uCamU,uCamF,uSunDir,uFrameK,uFrameE1,uFrameE2,uWindWorld,uWindWorldDisp;
 uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime;
 uniform float uPulseFrequency,uPulseStrength,uPulseDuration;
 out vec2 vLocal;
@@ -1943,15 +1955,21 @@ void main(){
   float d=pow(NEAR_MIN*NEAR_MIN*NEAR_MIN + u*(R*R*R-NEAR_MIN*NEAR_MIN*NEAR_MIN),1.0/3.0);
   // Per-crystal wind direction/speed jitter around the global wind, and the
   // existing fall-speed spread compressed/expanded around its mean by driftRandom.
+  float jitAng=aWindJit.x*uDriftRandom*0.3141592654;
+  float jitMag=1.0+aWindJit.y*uDriftRandom*0.25;
   float windSpd=length(uWindWorld.xz);
-  float windAng=atan(uWindWorld.z,uWindWorld.x)+aWindJit.x*uDriftRandom*0.3141592654;
-  float windMag=windSpd*(1.0+aWindJit.y*uDriftRandom*0.25);
-  vec3 windP=vec3(cos(windAng)*windMag,0.0,sin(windAng)*windMag);
+  float windAng=(windSpd>1e-5?atan(uWindWorld.z,uWindWorld.x):0.0)+jitAng;
+  vec3 windP=vec3(cos(windAng)*windSpd*jitMag,0.0,sin(windAng)*windSpd*jitMag);
+  float dispSpd=length(uWindWorldDisp.xz);
+  float dispAng=(dispSpd>1e-5?atan(uWindWorldDisp.z,uWindWorldDisp.x):0.0)+jitAng;
+  vec3 windDispP=vec3(cos(dispAng)*dispSpd*jitMag,0.0,sin(dispAng)*dispSpd*jitMag);
   float fallFactor=1.0+(aLocal.w-1.0)*uDriftRandom;
   // Camera-tangent drift wraps in the wider NDC field, beyond the visible frame.
   vec2 drift=vec2(dot(windP,uCamR),dot(windP,uCamU)-uFallSpeed*fallFactor);
-  vec2 ndcVel=drift/(max(d*uTanHalf,0.20)*vec2(uAspect,1.0));
-  vec2 ndc=aLocal.xy + ndcVel*uTime;
+  vec2 driftDisp=vec2(dot(windDispP,uCamR),dot(windDispP,uCamU)-uFallSpeed*fallFactor*uTime);
+  vec2 invScale=1.0/(max(d*uTanHalf,0.20)*vec2(uAspect,1.0));
+  vec2 ndcVel=drift*invScale;
+  vec2 ndc=aLocal.xy + driftDisp*invScale;
   ndc=mod(ndc+uFieldNdc,2.0*uFieldNdc)-uFieldNdc;
   vec2 motionPx=ndcVel*uExposureTime*uViewport*0.5;
   vec3 ray=normalize(uCamF+uCamR*ndc.x*uTanHalf*uAspect+uCamU*ndc.y*uTanHalf);
@@ -2386,6 +2404,43 @@ function sunDirection(){
   const a=S.sunAlt*DEG, z=S.sunAz*DEG;
   return [Math.sin(z)*Math.cos(a), Math.sin(a), -Math.cos(z)*Math.cos(a)];
 }
+// Global (spatially uniform) gusting wind. The two incommensurate harmonics
+// make speed and direction wander without visible short-period repeats. The
+// integral below is kept incrementally so particles move by ∫W dt, not by
+// W(t)*t (which would make the whole field jump whenever the wind changes).
+const WIND_ADVECT_SCALE = 0.32; // near-crystal metres → far-dust noise phase
+let windDispX = 0, windDispZ = 0, windDispT = 0;
+function windAtTime(t){
+  const period=Math.max(S.windPeriod,3);
+  const w=TAU/period;
+  const speedOsc=0.62*Math.sin(w*t)+0.38*Math.sin(w*1.77*t);
+  const dirOsc=0.65*Math.sin(w*0.61*t)+0.35*Math.sin(w*1.37*t);
+  const speed=Math.max(0,S.windSpeed*(1+clamp(S.windGust,0,100)/100*speedOsc));
+  const dir=S.windDir*DEG+clamp(S.windVeer,0,90)*DEG*dirOsc;
+  return [Math.cos(dir)*speed,0,Math.sin(dir)*speed];
+}
+function resetWindDisplacement(t){
+  let x=0, z=0;
+  t=Math.max(0,Number(t)||0);
+  if(t>0){
+    const n=Math.max(1,Math.ceil(t/0.05)), h=t/n;
+    let prev=windAtTime(0);
+    for(let i=1;i<=n;i++){
+      const cur=windAtTime(i*h);
+      x+=(prev[0]+cur[0])*0.5*h;
+      z+=(prev[2]+cur[2])*0.5*h;
+      prev=cur;
+    }
+  }
+  windDispX=x; windDispZ=z; windDispT=t;
+}
+function advanceWindDisplacement(t0,t1){
+  if(!(t1>t0)){ if(t1<t0) resetWindDisplacement(t1); return; }
+  const a=windAtTime(t0), b=windAtTime(t1), dt=t1-t0;
+  windDispX+=(a[0]+b[0])*0.5*dt;
+  windDispZ+=(a[2]+b[2])*0.5*dt;
+  windDispT=t1;
+}
 function kelvinLinear(T){
   const t=clamp(T,1000,40000)/100;
   let r,g,b;
@@ -2482,6 +2537,8 @@ function renderFrame(time){
   const w=RT.w, h=RT.h;
   if(!w || !h) return;
   const sun = sunDirection();
+  const windNow = windAtTime(time);
+  const windAdvect = [windDispX*WIND_ADVECT_SCALE,0,windDispZ*WIND_ADVECT_SCALE];
   const cam = cameraMatrices();
   const atm = atmosphere(sun);
   const lightVP = computeLightVP();
@@ -2555,6 +2612,7 @@ function renderFrame(time){
   u1f(P.volume,'uNear',CAM_NEAR); u1f(P.volume,'uFar',CAM_FAR);
   u3f(P.volume,'uSunDir',sun); u3f(P.volume,'uSunColor',atm.sunCol);
   u3f(P.volume,'uFogAway',atm.fogAway); u3f(P.volume,'uFogSun',atm.fogSun);
+  u3f(P.volume,'uWindAdvect',windAdvect);
   um4(P.volume,'uLightVP',lightVP); u1f(P.volume,'uShadowTexel',1/RT.shadowSize);
   u1f(P.volume,'uDustSigma',dustOn ? 0.0003 * S.farDensity / 100 : 0);
   u1f(P.volume,'uFogDensity',MIE_SIGMA * clamp(S.mieHaze,0,200) / 100);
@@ -2589,8 +2647,8 @@ function renderFrame(time){
     u3f(P.particle,'uCamPos',cam.eye); u3f(P.particle,'uCamR',cam.r); u3f(P.particle,'uCamU',cam.u); u3f(P.particle,'uCamF',cam.f);
     u1f(P.particle,'uTanHalf',cam.tanHalf); u1f(P.particle,'uAspect',cam.aspect);
     u1f(P.particle,'uNearBoundary',S.nearFar); u1f(P.particle,'uFallSpeed',S.fallSpeed); u1f(P.particle,'uFieldNdc',FIELD_NDC);
-    const wrad=S.windDir*DEG, ww=[Math.cos(wrad)*S.windSpeed, 0, Math.sin(wrad)*S.windSpeed];
-    u3f(P.particle,'uWindWorld',ww);
+    u3f(P.particle,'uWindWorld',windNow);
+    u3f(P.particle,'uWindWorldDisp',[windDispX,0,windDispZ]);
     u3f(P.particle,'uSunDir',sun);
     const fk=[-sun[0],-sun[1],-sun[2]], up=[0,1,0], dk=dot3(up,fk);
     const fe1=norm3([up[0]-dk*fk[0],up[1]-dk*fk[1],up[2]-dk*fk[2]]);
@@ -2858,7 +2916,7 @@ function frame(now){
   if(!lastFrameTime) lastFrameTime=now;
   let dt=(now-lastFrameTime)/1000; lastFrameTime=now;
   if(!(dt>0) || dt>0.10) dt=0.016;
-  if(!S.paused) simTime+=dt;
+  if(!S.paused){ const prevT=simTime; simTime+=dt; advanceWindDisplacement(prevT,simTime); }
   lastMotionDt = S.paused ? 0 : dt;
   rebuildTargets(false);
   renderFrame(simTime);
@@ -2891,7 +2949,7 @@ window.__DD__ = {
   get state(){ return S; },
   get stats(){ return stats; },
   get time(){ return simTime; },
-  setTime(t){ simTime=Number(t)||0; },
+  setTime(t){ simTime=Number(t)||0; resetWindDisplacement(simTime); },
   setParam(key,val){
     const b=boundRanges.get(key);
     if(b){ S[b.key]=val; syncRange(key); onParamChange(key); }
@@ -2902,7 +2960,8 @@ window.__DD__ = {
   applyScenePreset,
   render(){ renderFrame(simTime); },
   rebuildLobes(){ refreshAllLobes(); },
-  sunDirection, cameraMatrices, atmosphere,
+  sunDirection, windAtTime, cameraMatrices, atmosphere,
+  get windDisplacement(){ return [windDispX, windDispZ]; },
   importDdsct(buffer, fileName){ return installImportedDdsct(buffer, fileName); },
   readDdsct(buffer){ return readDdsctBuffer(buffer); },
   get lutDims(){ return { thetaBins:TH, phiBins:PH, index:lutIdx, id:S.lutPreset }; },
