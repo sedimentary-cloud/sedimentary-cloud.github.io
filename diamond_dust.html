@@ -254,7 +254,7 @@ select:hover,select:focus{border-color:var(--line2)}
             <input id="nearDensity" type="range" min="0" max="100" step="0.1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>远处尘量</span><output id="farDensityOut"></output></div>
             <input id="farDensity" type="range" min="0" max="150" step="1"></label>
-          <div class="note">只生成视野内的近晶：近处逐颗显示，远处由同一张散射表积分成尘雾。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头。</div>
+          <div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头。</div>
         </div>
       </details>
 <details class="sec">
@@ -778,7 +778,10 @@ const MESH_VERTEX_COUNT = MESH.length / 13;
 // boundary. Each lobe sweeps a small angle in the camera tangent plane, so a
 // crystal flashes briefly as the lobe crosses the line of sight. The LUT is used
 // as the 2D angular brightness/colour map at the particle's current view angle.
-const NP_MAX = 60000, K_LOBES = 2;
+// The NDC field is wider than the visible frustum so edge glints never hit an
+// artificial density/fade boundary; visible density stays the same.
+const FIELD_NDC = 1.20;
+const NP_MAX = 86400, K_LOBES = 2;
 const NEAR_MIN_DIST = 0.75;
 const BASE_GLINT = 300.0, GLINT_ZREF = 10.0, APERTURE_ANGLE = 0.22, NEAR_PHASE_GAIN = 2.3;
 let lobeBuffersReady = false;
@@ -791,8 +794,8 @@ const lobeData = Array.from({ length:K_LOBES }, () => new Float32Array(NP_MAX * 
 let activeParticles = 0;
 for(let i = 0; i < NP_MAX; i++){
   const o = i * 5;
-  particleData[o] = nearRng() * 2 - 1;
-  particleData[o+1] = nearRng() * 2 - 1;
+  particleData[o] = (nearRng() * 2 - 1) * FIELD_NDC;
+  particleData[o+1] = (nearRng() * 2 - 1) * FIELD_NDC;
   particleData[o+2] = nearRng();
   particleData[o+3] = 0.24 + 0.40 * (0.35 + 0.65 * nearRng());
   particleData[o+4] = 0.55 + 0.95 * nearRng();
@@ -1152,7 +1155,7 @@ layout(location=3) in vec4 aSweepB;
 uniform mat4 uView,uProj;
 uniform vec2 uViewport;
 uniform vec3 uCamPos,uCamR,uCamU,uCamF,uSunDir,uFrameK,uFrameE1,uFrameE2,uWindWorld;
-uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef;
+uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef,uFieldNdc;
 out vec2 vLocal;
 out vec3 vWorld;
 out float vFlux,vCoc;
@@ -1161,11 +1164,10 @@ void main(){
   float R=max(uNearBoundary,NEAR_MIN+1.0);
   float u=clamp(aLocal.z,0.0,1.0);
   float d=pow(NEAR_MIN*NEAR_MIN*NEAR_MIN + u*(R*R*R-NEAR_MIN*NEAR_MIN*NEAR_MIN),1.0/3.0);
-  // Camera-tangent frame drift: only visible-FOV crystals exist. Wrap at the
-  // frame edge with a fade so wind and fall never require a fixed world box.
+  // Camera-tangent drift wraps in the wider NDC field, beyond the visible frame.
   vec2 drift=vec2(dot(uWindWorld,uCamR),dot(uWindWorld,uCamU)-uFallSpeed*aLocal.w);
   vec2 ndc=aLocal.xy + drift*uTime/(max(d*uTanHalf,0.20)*vec2(uAspect,1.0));
-  ndc=mod(ndc+1.0,2.0)-1.0;
+  ndc=mod(ndc+uFieldNdc,2.0*uFieldNdc)-uFieldNdc;
   vec3 ray=normalize(uCamF+uCamR*ndc.x*uTanHalf*uAspect+uCamU*ndc.y*uTanHalf);
   vec3 p=uCamPos+ray*d;
   vec4 vp=uView*vec4(p,1.0);
@@ -1176,7 +1178,7 @@ void main(){
   float sig=aSweepB.x*(1.0+0.95*uDefect);
   float off=aSweepA.x*(1.0+0.35*uDefect)+aSweepA.y*sin(aSweepA.z*uTime+aSweepA.w)+aSweepB.z*uDefect;
   float resp=exp(-0.5*(off/sig)*(off/sig));
-  float fade=(1.0-smoothstep(0.84,1.0,abs(ndc.x)))*(1.0-smoothstep(0.84,1.0,abs(ndc.y)))
+  float fade=(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.x)))*(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.y)))
             *smoothstep(0.0,0.35,d-NEAR_MIN)*smoothstep(0.0,0.16*R,R-d);
   float ap=2.8/max(uFStop,0.7);
   float fLum=uGlintBase*uGlintGain*aScale*aSweepB.y*resp*ap*ap*(uZRef*uZRef)/(d*d)*fade;
@@ -1689,7 +1691,7 @@ function renderFrame(time){
     u2f(P.particle,'uViewport',w,h);
     u3f(P.particle,'uCamPos',CAM_EYE); u3f(P.particle,'uCamR',cam.r); u3f(P.particle,'uCamU',cam.u); u3f(P.particle,'uCamF',cam.f);
     u1f(P.particle,'uTanHalf',cam.tanHalf); u1f(P.particle,'uAspect',cam.aspect);
-    u1f(P.particle,'uNearBoundary',S.nearFar); u1f(P.particle,'uFallSpeed',S.fallSpeed);
+    u1f(P.particle,'uNearBoundary',S.nearFar); u1f(P.particle,'uFallSpeed',S.fallSpeed); u1f(P.particle,'uFieldNdc',FIELD_NDC);
     const wrad=S.windDir*DEG, ww=[Math.cos(wrad)*S.windSpeed, 0, Math.sin(wrad)*S.windSpeed];
     u3f(P.particle,'uWindWorld',ww);
     u3f(P.particle,'uSunDir',sun);
