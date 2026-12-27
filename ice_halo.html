@@ -287,7 +287,7 @@ body.pgomMode .pgShare{display:block}
       <details class="sec" id="secCry">
         <summary>冰晶 <span class="hint" id="hintCry">1 个</span></summary>
         <div class="secBody">
-          <div class="pgShare">共享输入：PGOM 列表平均会读取每颗冰晶的取向分布、权重、高径比 L/D、形状与 D；逐面手动面距离仍只在几何模式使用。</div>
+          <div class="pgShare">共享输入：PGOM 列表平均读取规则冰晶的取向分布、权重、高径比 L/D、形状与 D；「不规则 · 灰体近似」仅在几何光学中使用，PGOM 直接忽略。</div>
           <div id="crystalList"></div>
           <div class="hint" id="cryWeightHint">权重决定光线分配比例：占比 = 权重 / 权重之和（例如 1:1 = 各 50%）</div>
           <canvas id="crystalPrev" aria-label="选中冰晶的三维预览"></canvas>
@@ -643,6 +643,7 @@ function rnd() { return (pcg() >>> 8) * 5.960464477539063e-8; }
 
 let crystals=[], cryCum=[], cryTotal=1, curCryIdx=-1;
 let rollMode=0, rollMean=0, rollStd=0;
+let curGray=false, curGrayG=0;
 function gaussW(){ let u=0,v=0; while(u<=0) u=rnd(); v=rnd(); return Math.sqrt(-2*Math.log(u))*Math.cos(TAU*v); }
 // 滚转：0=均匀 1=高斯 2=拉普拉斯（与天顶的拉普拉斯同一标定：b = 0.4636·σ）
 function sampleRollL(mu, sg){
@@ -663,6 +664,7 @@ function useCrystal(ci){
   planes=q.planes; areas=q.areas; fc=q.faceCount; A=q.A; h2=q.h2; zTop=q.zTop; zBot=q.zBot; aTop=q.aTop; aBot=q.aBot; S=q.S;
   zenMode=q.zenMode; zenMean=q.zenMean; zenStd=q.zenStd; zenLut=q.zenLut; zenTheta=q.zenTheta;
   rollMode=q.rollMode||0; rollMean=q.rollMean||0; rollStd=q.rollStd||0;
+  curGray=!!q.gray; curGrayG=Number.isFinite(q.grayG)?q.grayG:0;
 }
 
 function setup(c) {
@@ -673,7 +675,8 @@ function setup(c) {
     A:q.A, h2:q.h2, zTop:q.zTop, zBot:q.zBot, aTop:q.aTop, aBot:q.aBot, S:q.S,
     zenMode:q.zenMode, zenMean:q.zenMean, zenStd:q.zenStd,
     zenLut:new Float32Array(q.zenLut||[]), zenTheta:new Float32Array(q.zenTheta||[]),
-    rollMode:q.rollMode||0, rollMean:q.rollMean||0, rollStd:q.rollStd||0, weight:q.weight||1
+    rollMode:q.rollMode||0, rollMean:q.rollMean||0, rollStd:q.rollStd||0,
+    gray:q.gray===true, grayG:Number.isFinite(q.grayG)?q.grayG:0, weight:q.weight||1
   }));
   cryCum=[]; let cw=0; for(const q of crystals){ cw+=q.weight; cryCum.push(cw); }
   cryTotal=cw||1; curCryIdx=-1; useCrystal(0);
@@ -910,6 +913,37 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN) {
   return slot;
 }
 
+function traceGray(dirx, diry, dirz, g) {
+  g = Math.max(0, Math.min(0.95, Number.isFinite(g) ? g : 0));
+  const u = rnd();
+  let mu;
+  if (g < 1e-5) mu = 2 * u - 1;
+  else {
+    const t = (1 - g * g) / (1 - g + 2 * g * u);
+    mu = (1 + g * g - t * t) / (2 * g);
+  }
+  mu = Math.max(-1, Math.min(1, mu));
+  const sp = Math.sqrt(Math.max(0, 1 - mu * mu));
+  const ph = TAU * rnd();
+  const upx = Math.abs(dirz) >= 0.999 ? 1 : 0, upy = 0, upz = upx ? 0 : 1;
+  let e1x = upy * dirz - upz * diry;
+  let e1y = upz * dirx - upx * dirz;
+  let e1z = upx * diry - upy * dirx;
+  const e1l = Math.hypot(e1x, e1y, e1z) || 1;
+  e1x /= e1l; e1y /= e1l; e1z /= e1l;
+  const e2x = diry * e1z - dirz * e1y;
+  const e2y = dirz * e1x - dirx * e1z;
+  const e2z = dirx * e1y - diry * e1x;
+  const cp = Math.cos(ph), sphi = Math.sin(ph);
+  let dx = dirx * mu + (e1x * cp + e2x * sphi) * sp;
+  let dy = diry * mu + (e1y * cp + e2y * sphi) * sp;
+  let dz = dirz * mu + (e1z * cp + e2z * sphi) * sp;
+  const dl = Math.hypot(dx, dy, dz) || 1;
+  exD[0] = dx / dl; exD[1] = dy / dl; exD[2] = dz / dl;
+  exW[0] = 0.5;
+  return 1;
+}
+
 function renderChunk(count) {
   const cosSunRad = Math.cos(sunRad);
   let e1x = 0, e1y = 0, e1z = 0, e2x = 0, e2y = 0, e2z = 0;
@@ -939,9 +973,14 @@ function renderChunk(count) {
     while (ci < cryCum.length - 1 && uCry > cryCum[ci]) ci++;
     if (ci !== curCryIdx) useCrystal(ci);
     // 单次散射：一根光线只在冰晶内追迹一次
-    const n = traceCrystal(sx, sy, sz, nrefr, cnt);
-    if (n <= 0) continue;
-    for (let j = 0; j < n; j++) addPixel(exD[j * 3], exD[j * 3 + 1], exD[j * 3 + 2], exW[j], cr, cg, cb2);
+    if (curGray) {
+      traceGray(sx, sy, sz, curGrayG);
+      addPixel(exD[0], exD[1], exD[2], exW[0], cr, cg, cb2);
+    } else {
+      const n = traceCrystal(sx, sy, sz, nrefr, cnt);
+      if (n <= 0) continue;
+      for (let j = 0; j < n; j++) addPixel(exD[j * 3], exD[j * 3 + 1], exD[j * 3 + 2], exW[j], cr, cg, cb2);
+    }
   }
   rays += count;
 }
@@ -2886,6 +2925,53 @@ void main(){
 ${eOut}
 }`; }
 
+// Geometry-only gray irregular particle: achromatic, normalized Henyey–Greenstein
+// scattering around the incoming solar direction. uGrayG is the mean cosine.
+function grayVS(){ return `#version 300 es
+precision highp float;
+precision highp int;
+uniform uint uSeed;
+uniform vec3 uSunDir;
+uniform float uSunRad;
+uniform float uGrayG;
+out vec4 v0;
+uint hash32(uint x){ x ^= x>>16; x *= 0x7feb352du; x ^= x>>15; x *= 0x846ca68bu; x ^= x>>16; return x; }
+uint pcgNext(inout uint s){
+  s = s*747796405u + 2891336453u;
+  uint w = ((s >> ((s>>28u)+4u)) ^ s) * 277803737u;
+  return (w>>22u) ^ w;
+}
+float rnd(inout uint s){ return float(pcgNext(s)>>8) * (1.0/16777216.0); }
+void main(){
+  uint ray = uint(gl_VertexID);
+  uint st = hash32(uSeed + ray*0x9e3779b9u);
+  vec3 sun = uSunDir;
+  if(uSunRad > 1e-6){
+    float cz = 1.0 - rnd(st)*(1.0-cos(uSunRad));
+    float sp0 = sqrt(max(0.0,1.0-cz*cz));
+    float ph0 = 6.283185307179586*rnd(st);
+    vec3 up0 = abs(sun.z) < 0.999 ? vec3(0.0,0.0,1.0) : vec3(1.0,0.0,0.0);
+    vec3 e10 = normalize(cross(up0,sun));
+    vec3 e20 = cross(sun,e10);
+    sun = normalize(sun*cz + (e10*cos(ph0)+e20*sin(ph0))*sp0);
+  }
+  float g = clamp(uGrayG,0.0,0.95);
+  float u = rnd(st), mu;
+  if(g < 1e-5) mu = 2.0*u - 1.0;
+  else {
+    float t = (1.0-g*g)/(1.0-g+2.0*g*u);
+    mu = (1.0+g*g-t*t)/(2.0*g);
+  }
+  mu = clamp(mu,-1.0,1.0);
+  float sp = sqrt(max(0.0,1.0-mu*mu));
+  float ph = 6.283185307179586*rnd(st);
+  vec3 up = abs(sun.z) < 0.999 ? vec3(0.0,0.0,1.0) : vec3(1.0,0.0,0.0);
+  vec3 e1 = normalize(cross(up,sun));
+  vec3 e2 = cross(sun,e1);
+  vec3 dout = normalize(sun*mu + (e1*cos(ph)+e2*sin(ph))*sp);
+  v0 = vec4(dout,0.5);
+}`; }
+
 const TRACE_FS = `#version 300 es
 precision highp float;
 out vec4 o; void main(){ o = vec4(0.0); }`;
@@ -3033,8 +3119,8 @@ function makeProgram(vsSrc, fsSrc, tfVaryings, name){
 
 const MAX_EXITS = 14;              // hits 上限 12：外反射 + 0..12 次内反射出射
 const GL_OK = !!(gl && extCBF);
-let splatProg = null, toneProg = null, histProg = null;
-let SU = null, OU = null, HU = null;
+let splatProg = null, toneProg = null, histProg = null, grayProg = null;
+let SU = null, OU = null, HU = null, GU = null;
 let bandTex = null, accumTex = null, fbo = null, tfBuf = null, traceVAO = null, splatVAO = null, tf = null;
 const MAX_BATCH = 1<<21;
 let tfCap = 0, tfK = 0;
@@ -3067,9 +3153,11 @@ if(GL_OK){
   splatProg = makeProgram(SPLAT_VS, SPLAT_FS, null, 'splat');
   toneProg  = makeProgram(TONE_VS, TONE_FS, null, 'tone');
   histProg  = makeProgram(HIST_VS, SPLAT_FS, null, 'hist');
+  grayProg  = makeProgram(grayVS(), TRACE_FS, ['v0'], 'gray');
   SU = locs(splatProg, ['uCam','uFov','uCosMax','uOneMinusCosMax','uTanMax','uLens','uK','uNB','uGround','uBandTex']);
   OU = locs(toneProg, ['uAccum','uScale','uExposure']);
   HU = locs(histProg, ['uToSun','uK','uNB','uBandTex']);
+  GU = locs(grayProg, ['uSeed','uSunDir','uSunRad','uGrayG']);
 
   // ================= §3 着色器资源（纹理 / 缓冲 / TF） =================
   bandTex = gl.createTexture();
@@ -3109,6 +3197,12 @@ const ORIENT_PRESETS = {
   lowitz: { label:'Lowitz',       short:'Lowitz', type:0, height:0.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:0,  zenStd:40,  rollMode:1, rollMean:0, rollStd:1, faceD:null },
   random: { label:'随机取向',      short:'随机',   type:0, height:1.2, upper:0.3, lower:0.3, wedge:28, zenMode:0, zenMean:0,  zenStd:0,   rollMode:0, rollMean:0, rollStd:0, faceD:null },
 };
+const GRAY_G_MIN=0, GRAY_G_MAX=0.95, GRAY_G_DEFAULT=0;
+function isGrayCrystal(c){ return !!c && Number(c.type)===2; }
+function grayGOf(c){
+  const g=Number(c && c.grayG);
+  return Number.isFinite(g)?Math.max(GRAY_G_MIN,Math.min(GRAY_G_MAX,g)):GRAY_G_DEFAULT;
+}
 const state = {
   alt: 20, dia: 0.5, zenMode: 0, zen: 0, std: 8, h: 1.2, hits: 6,
   crystals: [ Object.assign({id:1, name:'随机', weight:1, preset:'random'}, ORIENT_PRESETS.random) ],
@@ -3632,8 +3726,30 @@ function previewOrientation(){
   const roll=((c.rollMode|0)!==0 ? (c.rollMean||0) : 0)*DEG;
   return {zen, roll};
 }
+function rebuildGrayPreview(){
+  prev.fit([0,0,0],0.82);
+  const cloud=[0.55,0.72,0.9,0.72];
+  let s=2166136261;
+  const rr=()=>{ s=(Math.imul(s,1664525)+1013904223)>>>0; return s/4294967296; };
+  for(let i=0;i<220;i++){
+    const z=rr()*2-1, ph=TAU*rr(), r=Math.sqrt(Math.max(0,1-z*z));
+    const rad=0.5*(0.68+0.32*rr());
+    prev.point([r*Math.cos(ph)*rad, r*Math.sin(ph)*rad, z*rad*0.88], cloud);
+  }
+  const rc=[0.52,0.68,0.84,0.22];
+  for(const [u,v] of [[[1,0,0],[0,1,0]],[[1,0,0],[0,0,1]],[[0,1,0],[0,0,1]]]){
+    let last=null;
+    for(let i=0;i<=64;i++){
+      const t=i/64*TAU, ct=Math.cos(t), st=Math.sin(t);
+      const p=[0.63*(u[0]*ct+v[0]*st), 0.63*(u[1]*ct+v[1]*st), 0.63*(u[2]*ct+v[2]*st)];
+      if(last) prev.line(last,p,rc);
+      last=p;
+    }
+  }
+}
 function rebuildPreviewGeometry(){
   prev.begin();
+  if(isGrayCrystal(curCrystal())){ rebuildGrayPreview(); return; }
   const d=crystalAt(state.selCrystal)||crystalAt(0);
   const {verts, faces}=polyFromPlanes(d.planes, d.faceCount);
   // 与 traceCrystal 完全同一套取向基（az 取 0）：
@@ -3706,6 +3822,9 @@ $('secCry').addEventListener('toggle', ()=>{
 
 // ================= §4 状态与几何 · 多冰晶 =================
 function buildShapeFor(c){
+  if(isGrayCrystal(c)) return {planes:new Float32Array(0), areas:new Float32Array(0), faceCount:0,
+    A:A, h2:Number(c.height)>0?Number(c.height):1, zTop:0, zBot:0, aTop:A, aBot:A, S:1,
+    isPyr:0, faceDApplied:false};
   const h2=c.height;
   // 锥高为 0 时退化成棱柱（面表与棱柱完全一致），避免退化的 12 个斜面参与求交
   let pyr=c.type===1;
@@ -3853,9 +3972,11 @@ function renderCrystalList(){
     const nm=document.createElement('div'); nm.className='nm2'; nm.textContent=c.name; nm.title=c.name;
     const pct=Math.round(100*Math.max(0,c.weight||0)/tot);
     const zenKind = c.zenMode===0 ? '随机' : (c.zenMode===1 ? '固定' : (c.zenMode===3 ? '拉普拉斯' : '高斯'));
-    const shapeKind=window.__pgomActive?'PGOM 列表输入':(c.type?'锥面':'棱柱');
+    const gray=isGrayCrystal(c);
+    const shapeKind=gray?(window.__pgomActive?'不规则（PGOM 忽略）':'不规则 · 灰体'):(window.__pgomActive?'PGOM 列表输入':(c.type?'锥面':'棱柱'));
     const tag=document.createElement('div'); tag.className='mono2'; tag.textContent=`${shapeKind} · ${pct}%`;
-    tag.title=`${shapeKind} · ${zenKind}取向 · ${window.__pgomActive?'PGOM 取样权重':'光线占比'} ${pct}%`;
+    tag.title=gray?`${shapeKind} · 灰体相位函数，仅几何光学 · ${pct}%`
+      :`${shapeKind} · ${zenKind}取向 · ${window.__pgomActive?'PGOM 取样权重':'光线占比'} ${pct}%`;
     row.append(w,nm,tag);
     row.addEventListener('click', ()=>{ state.selCrystal=i; buildCrystal(); renderCrystalList(); renderCrystalEditor(); updateSectionHints(); });
     box.appendChild(row);
@@ -3867,6 +3988,7 @@ function renderCrystalEditor(){
   renderCrystalList();
   const c=curCrystal(); if(!c) return;
   if(!(Number(c.D)>0)) c.D=24;
+  if(isGrayCrystal(c) && !Number.isFinite(Number(c.grayG))) c.grayG=GRAY_G_DEFAULT;
   const nameRow=document.createElement('div'); nameRow.className='row';
   const nl=document.createElement('label'); nl.textContent='名称';
   const ni=document.createElement('input'); ni.type='text'; ni.value=c.name||'';
@@ -3885,19 +4007,30 @@ function renderCrystalEditor(){
     c.name=uniqueCrystalName(p.short||ps.value, c);
     buildCrystal(); renderCrystalEditor();
   });
-  preRow.append(pl,ps); box.append(preRow);
+  preRow.append(pl,ps); if(c.type!==2) box.append(preRow);
 
   const shapeChanged = ()=>{ c.faceD=null; buildCrystal(); renderCrystalEditor(); };   // 改形状即放弃手动面距
-  const cShape=card(box,window.__pgomActive?'PGOM 形状与尺寸':'形状');
+  const cShape=card(box,isGrayCrystal(c)?'灰体近似':(window.__pgomActive?'PGOM 形状与尺寸':'形状'));
   const tr=document.createElement('div'); tr.className='row';
   const tl=document.createElement('label'); tl.textContent='类型';
   const ts=document.createElement('select');
-  ts.innerHTML='<option value="0">六角棱柱</option><option value="1">锥面（pyramid）</option>';
+  ts.innerHTML='<option value="0">六角棱柱</option><option value="1">锥面（pyramid）</option><option value="2">不规则 · 灰体近似</option>';
   ts.value=String(c.type);
   ts.id='cryType'; tl.htmlFor='cryType'; ts.setAttribute('aria-label','冰晶类型');
-  ts.addEventListener('change', ()=>{ c.type=parseInt(ts.value); shapeChanged(); });
+  ts.addEventListener('change', ()=>{
+    c.type=parseInt(ts.value);
+    if(c.type===2 && !Number.isFinite(Number(c.grayG))) c.grayG=GRAY_G_DEFAULT;
+    shapeChanged();
+  });
   tr.append(tl,ts); cShape.append(tr);
-  {
+  if(isGrayCrystal(c)){
+    const gInp=crySlider(cShape,'不对称度 g','grayG',GRAY_G_MIN,GRAY_G_MAX,0.01,c,()=>{},v=>v.toFixed(2));
+    gInp.id='cryGrayG';
+    const note=document.createElement('div'); note.className='hint';
+    note.textContent='Henyey–Greenstein 灰体相位：g=0 各向同性，越大越前向；9 个波段共用同一条相位函数。只在几何光学中使用，PGOM 直接忽略。';
+    cShape.append(note);
+  }
+  if(!isGrayCrystal(c)){
     const amin=0.02, amax=20;
     const initAspect=Math.max(amin,Math.min(amax,Number(c.height)>0?Number(c.height):1));
     const aspectSpan=Math.log10(amax/amin);
@@ -3912,7 +4045,7 @@ function renderCrystalEditor(){
     hInp.setAttribute('aria-valuetext',initAspect.toFixed(4));
     hInp.addEventListener('input',()=>hInp.setAttribute('aria-valuetext',(+c.height).toFixed(4)));
   }
-  {
+  if(!isGrayCrystal(c)){
     const dInp=crySlider(cShape,'外接圆直径 D（PGOM）','D',4,200,1,c,()=>{},v=>v.toFixed(0)+' µm');
     dInp.id='cryD';
     const dRow=dInp.previousElementSibling;
@@ -3933,6 +4066,7 @@ function renderCrystalEditor(){
     const wInp=crySlider(cShape,'锥面楔角','wedge',0.1,89.9,0.1,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(1)+'°');
     upInp.id='cryUpper'; loInp.id='cryLower'; wInp.id='cryWedge';
   }
+  if(!isGrayCrystal(c)){
   const cOri=card(box,'取向');
   const zr=document.createElement('div'); zr.className='row';
   const zl=document.createElement('label'); zl.textContent='天顶分布';
@@ -3958,8 +4092,9 @@ function renderCrystalEditor(){
     crySlider(cOri,'滚转均值','rollMean',0,360,1,c,()=>buildPreview(), v=>v.toFixed(0)+'°');
     cryLogSlider(cOri,'滚转 σ（对数）','rollStd',0.01,90,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
   }
+  }
   // 每个面到晶体中心的距离（Lumice 的 face distance）：改完从平面重新求面积与总表面积
-  {
+  if(!isGrayCrystal(c)){
     const cF=subCard(box,'面距离（到晶体中心）');
     cF.parentElement.classList.add('geoOnly');
     const d=crystalAt(state.selCrystal)||crystalAt(0);
@@ -4080,46 +4215,56 @@ function ensureTF(n,kx){
 }
 
 function renderPass(n, seed, kx, histMode){
+  const gray=isGrayCrystal(curCry);
+  if(gray) kx=1;
   ensureTF(n,kx);
-  const item = getTraceProgram(kx);
-  if(!item) return;
-  const prog = item.prog;
-  const U = item.U;
   const sun = sunDir();
   const sunProp = [-sun[0], -sun[1], -sun[2]];
-  gl.useProgram(prog);
-  gl.uniform1ui(U.uSeed, seed >>> 0);
-  gl.uniform3f(U.uSunDir, sunProp[0], sunProp[1], sunProp[2]);
-  gl.uniform1f(U.uSunRad, state.dia*0.5*DEG);
-  const _cr = curCry || curCrystal();
-  gl.uniform1i(U.uZenMode, _cr.zenMode);
-  gl.uniform1f(U.uZenMean, _cr.zenMean);
-  gl.uniform1f(U.uZenStd, _cr.zenStd);
-  gl.uniform1i(U.uRollMode, _cr.rollMode||0);
-  gl.uniform1f(U.uRollMean, _cr.rollMean||0);
-  gl.uniform1f(U.uRollStd, _cr.rollStd||0);
-  {
-    const zl = buildZenLut(_cr.zenMean, _cr.zenStd);
-    gl.uniform1fv(U.uZenLut, zl.cdf);
-    gl.uniform1fv(U.uZenTheta, zl.theta);
-  }
-  gl.uniform1f(U.uA, A);
-  gl.uniform1f(U.uH2, state.h);
-  gl.uniform1f(U.uZTop, zTop);
-  gl.uniform1f(U.uZBot, zBot);
-  gl.uniform1f(U.uATop, aTop);
-  gl.uniform1f(U.uABot, aBot);
-  gl.uniform4fv(U.uPlane, planes);
-  gl.uniform1fv(U.uFaceArea, faceAreas);
-  gl.uniform1f(U.uS, S);
-  gl.uniform1i(U.uFaceCount, faceCount);
-  gl.uniform1i(U.uPyr, isPyr);
-  gl.uniform1i(U.uMaxHits, state.hits);
-  gl.uniform1f(U.uWMin, state.wmin);
-  gl.uniform1i(U.uNB, NBANDS);
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, bandTex);
-  gl.uniform1i(U.uBandTex, 0);
+  if(gray){
+    if(!grayProg) return;
+    gl.useProgram(grayProg);
+    gl.uniform1ui(GU.uSeed, seed >>> 0);
+    gl.uniform3f(GU.uSunDir, sunProp[0], sunProp[1], sunProp[2]);
+    gl.uniform1f(GU.uSunRad, state.dia*0.5*DEG);
+    gl.uniform1f(GU.uGrayG, grayGOf(curCry));
+  } else {
+    const item = getTraceProgram(kx);
+    if(!item) return;
+    const U = item.U;
+    gl.useProgram(item.prog);
+    gl.uniform1ui(U.uSeed, seed >>> 0);
+    gl.uniform3f(U.uSunDir, sunProp[0], sunProp[1], sunProp[2]);
+    gl.uniform1f(U.uSunRad, state.dia*0.5*DEG);
+    const _cr = curCry || curCrystal();
+    gl.uniform1i(U.uZenMode, _cr.zenMode);
+    gl.uniform1f(U.uZenMean, _cr.zenMean);
+    gl.uniform1f(U.uZenStd, _cr.zenStd);
+    gl.uniform1i(U.uRollMode, _cr.rollMode||0);
+    gl.uniform1f(U.uRollMean, _cr.rollMean||0);
+    gl.uniform1f(U.uRollStd, _cr.rollStd||0);
+    {
+      const zl = buildZenLut(_cr.zenMean, _cr.zenStd);
+      gl.uniform1fv(U.uZenLut, zl.cdf);
+      gl.uniform1fv(U.uZenTheta, zl.theta);
+    }
+    gl.uniform1f(U.uA, A);
+    gl.uniform1f(U.uH2, state.h);
+    gl.uniform1f(U.uZTop, zTop);
+    gl.uniform1f(U.uZBot, zBot);
+    gl.uniform1f(U.uATop, aTop);
+    gl.uniform1f(U.uABot, aBot);
+    gl.uniform4fv(U.uPlane, planes);
+    gl.uniform1fv(U.uFaceArea, faceAreas);
+    gl.uniform1f(U.uS, S);
+    gl.uniform1i(U.uFaceCount, faceCount);
+    gl.uniform1i(U.uPyr, isPyr);
+    gl.uniform1i(U.uMaxHits, state.hits);
+    gl.uniform1f(U.uWMin, state.wmin);
+    gl.uniform1i(U.uNB, NBANDS);
+    gl.uniform1i(U.uBandTex, 0);
+  }
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
   gl.bindVertexArray(traceVAO);
   gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tf);
@@ -4266,7 +4411,7 @@ window.__geoBakeTable = async function(opts){
     gl.readPixels(0, 0, phiBins, thetaBins, gl.RGBA, gl.FLOAT, px);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, W, H);
-    const cpuCrystals = (typeof snapshotCrystals === 'function') ? snapshotCrystals() : null;
+    const cpuCrystals = (typeof snapshotCrystals === 'function') ? snapshotCrystals(true) : null;
     const result = { width:phiBins, height:thetaBins, data:px, rays:done, thetaBins, phiBins,
       timeMs: performance.now() - t0, sunAltDeg: state.alt, sourceTempK: state.temp,
       sunDiameterDeg: state.dia, crystals:cpuCrystals };
@@ -4590,7 +4735,7 @@ function cpuCfgFor(y0, y1, seed){
       zenMode:c.zenMode, zenMean:c.zenMean*DEG, zenStd:c.zenStd*DEG,
       zenLut:Array.from(zl.cdf), zenTheta:Array.from(zl.theta),
       rollMode:c.rollMode||0, rollMean:(c.rollMean||0)*DEG, rollStd:(c.rollStd||0)*DEG,
-      weight:c.weight??1 };
+      gray:isGrayCrystal(c), grayG:grayGOf(c), weight:c.weight??1 };
   });
   return {
     W: cpuCanvas.width, H: cpuCanvas.height, y0, y1,
@@ -5162,12 +5307,26 @@ const valueIds = ['pgVD','pgVAspect','pgVUpper','pgVLower','pgVWedge','pgVLambda
 const fieldIds = ['pgThetaMin','pgThetaMax','pgPhiMin','pgPhiMax','pgWidth','pgAvgWidth',
   'pgQuantity','pgPol','pgOrient','pgType','pgWaveAvg','pgSpecN','pgAvgView','pgCameraOnly'];
 
-function snapshotCrystals(){
+function ignoredIrregularCount(){
+  if(typeof state==='undefined' || !state || !Array.isArray(state.crystals)) return 0;
+  let n=0;
+  for(const c of state.crystals){
+    if(Number(c.type)===2 && Number(c.weight)>0) n++;
+  }
+  return n;
+}
+function snapshotCrystals(includeIrregular){
   if(typeof state==='undefined' || !state || !Array.isArray(state.crystals)) return [];
   const out=[];
   for(const c of state.crystals){
     const w=Math.max(0,Number(c.weight));
     if(!(w>0)) continue;
+    if(Number(c.type)===2){
+      if(!includeIrregular) continue;
+      out.push({name:c.name||('冰晶'+(out.length+1)), weight:w, type:2, irregular:true,
+        grayG:Number.isFinite(Number(c.grayG))?Number(c.grayG):0});
+      continue;
+    }
     out.push({
       name:c.name||('冰晶'+(out.length+1)), weight:w,
       aspect:Number(c.height)>0?Number(c.height):1,
@@ -5184,8 +5343,10 @@ function snapshotCrystals(){
 }
 function crystalSummary(){
   const cs=snapshotCrystals();
-  if(!cs.length) return '当前列表：没有正权重的冰晶';
-  return '当前列表：'+cs.map(c=>c.name+'×'+String(Number(c.weight.toFixed(2)))).join(' · ');
+  const skipped=ignoredIrregularCount();
+  if(!cs.length) return skipped?'当前列表：仅有不规则冰晶（PGOM 已忽略）':'当前列表：没有正权重的冰晶';
+  return '当前列表：'+cs.map(c=>c.name+'×'+String(Number(c.weight.toFixed(2)))).join(' · ')
+    +(skipped?' · 已忽略 '+skipped+' 个不规则冰晶':'');
 }
 function currentSpectrum(){
   const list = typeof state!=='undefined' && state && Array.isArray(state.crystals);
@@ -5565,7 +5726,8 @@ function validate(p){
     if(!(p.wedge>0&&p.wedge<90)) return bad('锥面楔角需要在 0–90° 之间');
   }
   if(p.orientationSource==='crystals'){
-    if(!Array.isArray(p.orientations)||!p.orientations.length) return bad('当前冰晶列表没有正权重的冰晶');
+    if(!Array.isArray(p.orientations)||!p.orientations.length)
+      return bad(ignoredIrregularCount()?'当前列表仅有不规则冰晶（仅在几何光学中使用，PGOM 已忽略）':'当前冰晶列表没有正权重的冰晶');
   }
   if(!(p.thetaMax>p.thetaMin)) return bad('需要 θmax > θmin');
   if(!(p.phiMax>p.phiMin)) return bad('需要 φmax > φmin');
