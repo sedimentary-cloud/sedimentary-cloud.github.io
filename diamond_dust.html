@@ -213,7 +213,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>晶面误差</span><output id="defectOut"></output></div>
             <input id="defect" type="range" min="0" max="1" step="0.01"></label>
           <label class="ctrl"><div class="ctrlTop"><span>闪耀强度</span><output id="glintGainOut"></output></div>
-            <input id="glintGain" type="range" min="0.2" max="3" step="0.05"></label>
+            <input id="glintGain" type="range" min="0.01" max="3" step="0.01"></label>
           <label class="ctrl"><div class="ctrlTop"><span>闪光色散</span><output id="chromaOut"></output></div>
             <input id="chroma" type="range" min="0" max="3" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>远近分界</span><output id="nearFarOut"></output></div>
@@ -1156,9 +1156,12 @@ void main(){
   vec3 p=uCamPos+ray*d;
   vec4 vp=uView*vec4(p,1.0);
   float depth=-vp.z;
-  float ct=clamp(dot(ray,uFrameK),-1.0,1.0);
+  // Sample the same folded (theta, phi) frame as the far-dust LUT: uFrameK=-sun,
+  // o=-ray is the exit propagation, e1=projected zenith, e2=cross(k,e1).
+  vec3 o=-ray;
+  float ct=clamp(dot(o,uFrameK),-1.0,1.0);
   float thv=acos(ct);
-  float phv=atan(dot(ray,uFrameE2),dot(ray,uFrameE1));
+  float phv=atan(dot(o,uFrameE2),dot(o,uFrameE1));
   float sig=aSweepB.x*(1.0+0.95*uDefect);
   float off=aSweepA.x*(1.0+0.35*uDefect)+aSweepA.y*sin(aSweepA.z*uTime+aSweepA.w)+aSweepB.z*uDefect;
   float resp=exp(-0.5*(off/sig)*(off/sig));
