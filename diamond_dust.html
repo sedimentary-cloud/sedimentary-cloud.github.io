@@ -212,8 +212,8 @@ select:hover,select:focus{border-color:var(--line2)}
             <div class="prevCap"><span>相对太阳的 2D 散射</span><b id="lutAltCap"></b></div></div>
           <label class="ctrl"><div class="ctrlTop"><span>晶面误差</span><output id="defectOut"></output></div>
             <input id="defect" type="range" min="0" max="1" step="0.01"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>闪耀强度</span><output id="glintGainOut"></output></div>
-            <input id="glintGain" type="range" min="0.01" max="3" step="0.01"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>近晶亮度</span><output id="nearBrightnessOut"></output></div>
+            <input id="nearBrightness" type="range" min="-3" max="0.4771212547" step="0.001"></label>
           <label class="ctrl"><div class="ctrlTop"><span>闪光色散</span><output id="chromaOut"></output></div>
             <input id="chroma" type="range" min="0" max="3" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>远近分界</span><output id="nearFarOut"></output></div>
@@ -250,7 +250,7 @@ select:hover,select:focus{border-color:var(--line2)}
             <input id="nearDensity" type="range" min="0" max="100" step="0.01"></label>
           <label class="ctrl"><div class="ctrlTop"><span>远处尘量</span><output id="farDensityOut"></output></div>
             <input id="farDensity" type="range" min="0" max="150" step="1"></label>
-          <div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头。</div>
+          <div class="note">近晶场比可见视场略宽，画面边缘保留连续闪光；近处逐颗显示，远处由同一张散射表积分成尘雾。同样立体角里越远冰晶越多；风向 0° 向右，90° 吹向镜头。近晶亮度以 100 万颗为基准（0.005× 即 100 万颗时每颗增益 0.005）；增减近晶数量会自动反向调整每颗的闪耀增益，保持总亮度一致。</div>
         </div>
       </details>
 <details class="sec">
@@ -374,21 +374,21 @@ const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
     windSpeed:1.05, windDir:-28, fallSpeed:1, nearDensity:4, nearFar:35, farDensity:54,
-    lutPreset:'mixed', defect:0.18, glintGain:1.0, chroma:2.00,
+    lutPreset:'mixed', defect:0.18, nearBrightness:0.005, chroma:2.00,
     focus:100, fstop:2.8, fov:52, exposure:0, bloom:10,
     camYaw:-2, camPitch:3.6,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
     windSpeed:0.85, windDir:-16, fallSpeed:0.88, nearDensity:4, nearFar:35, farDensity:76,
-    lutPreset:'plates', defect:0.28, glintGain:1.10, chroma:2.00,
+    lutPreset:'plates', defect:0.28, nearBrightness:0.005, chroma:2.00,
     focus:100, fstop:4, fov:50, exposure:0.1, bloom:10,
     camYaw:5, camPitch:2.4,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
     windSpeed:1.25, windDir:-35, fallSpeed:1.06, nearDensity:6, nearFar:35, farDensity:32,
-    lutPreset:'columns', defect:0.35, glintGain:1.25, chroma:2.00,
+    lutPreset:'columns', defect:0.35, nearBrightness:0.005, chroma:2.00,
     focus:100, fstop:1.4, fov:45, exposure:0.15, bloom:10,
     camYaw:-3.5, camPitch:3.7,
   },
@@ -450,7 +450,7 @@ if(S.scene && SCENE_PRESETS[S.scene]){
   }
 }
 if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
-for(const k of ['sunAz','windSpeed','windDir','fallSpeed','nearDensity','nearFar','farDensity','defect','glintGain','chroma','focus','fstop','fov','exposure','bloom','camYaw','camPitch']){
+for(const k of ['sunAz','windSpeed','windDir','fallSpeed','nearDensity','nearFar','farDensity','defect','nearBrightness','chroma','focus','fstop','fov','exposure','bloom','camYaw','camPitch']){
   if(QS.get(k) !== null && Number.isFinite(Number(QS.get(k)))) S[k] = Number(QS.get(k));
 }
 function sampleLut(data, theta, phi, out, outOff){
@@ -495,6 +495,16 @@ function sampleCdf(table, rng, out){
 }
 
 // ── UI wiring helpers ─────────────────────────────────────────────────────────
+const NEAR_BRIGHT_MIN = 0.001, NEAR_BRIGHT_MAX = 3.0;
+function fmtNearBrightness(v){
+  v = clamp(v, NEAR_BRIGHT_MIN, NEAR_BRIGHT_MAX);
+  return (v < 1 ? v.toFixed(3) : v.toFixed(2)) + '×';
+}
+// Per-crystal glint gain is derived from the total near brightness; NP_MAX = 1,000,000
+// is the calibration count (nearBrightness 0.005 -> per-crystal gain 0.005 at 1M crystals).
+function glintGainPerCrystal(){
+  return S.nearBrightness * NP_MAX / Math.max(activeParticles, 1);
+}
 const RANGE_BINDINGS = [
   ['sunAz', 'sunAz', v => (v > 0 ? '+' : '') + Math.round(v) + '°'],
   ['windSpeed', 'windSpeed', v => v.toFixed(2) + ' m/s'],
@@ -504,7 +514,7 @@ const RANGE_BINDINGS = [
   ['nearFar', 'nearFar', v => Math.round(v) + ' m'],
   ['farDensity', 'farDensity', v => Math.round(v) + '%'],
   ['defect', 'defect', v => Math.round(v * 100) + '%'],
-  ['glintGain', 'glintGain', v => v.toFixed(2) + '×'],
+  ['nearBrightness', 'nearBrightness', fmtNearBrightness],
   ['chroma', 'chroma', v => Math.round(v * 100) + '%'],
   ['focus', 'focus', v => (v >= 10 ? v.toFixed(0) : v.toFixed(1)) + ' m'],
   ['fstop', 'fstop', v => 'f/' + v.toFixed(1)],
@@ -516,17 +526,23 @@ const boundRanges = new Map();
 let controlsLive = false;
 function syncRange(id){
   const el = $(id), b = boundRanges.get(id); if(!el || !b) return;
-  el.value = S[b.key];
+  if(id === 'nearBrightness'){
+    const v = clamp(S[b.key], NEAR_BRIGHT_MIN, NEAR_BRIGHT_MAX);
+    el.value = Math.log10(v);
+  } else {
+    el.value = S[b.key];
+  }
   const p = (el.value - el.min) / (el.max - el.min);
   el.style.setProperty('--fill', (p * 100).toFixed(1) + '%');
-  const out = $(id + 'Out'); if(out) out.textContent = b.fmt(Number(el.value));
+  const out = $(id + 'Out');
+  if(out) out.textContent = b.fmt(id === 'nearBrightness' ? clamp(S[b.key], NEAR_BRIGHT_MIN, NEAR_BRIGHT_MAX) : Number(el.value));
 }
 function bindRange(id, key, fmt){
   const el = $(id); if(!el) return;
   boundRanges.set(id, {key, fmt});
   el.addEventListener('input', () => {
     if(!controlsLive) return;
-    S[key] = Number(el.value);
+    S[key] = id === 'nearBrightness' ? Math.pow(10, Number(el.value)) : Number(el.value);
     syncRange(id);
     onParamChange(key);
   });
@@ -1690,7 +1706,7 @@ function renderFrame(time){
     u3f(P.particle,'uFrameK',fk); u3f(P.particle,'uFrameE1',fe1); u3f(P.particle,'uFrameE2',fe2);
     u1f(P.particle,'uTime',time); u1f(P.particle,'uFocus',S.focus); u1f(P.particle,'uFStop',S.fstop);
     u1f(P.particle,'uLensFocal',LENS_FOCAL_M); u1f(P.particle,'uDefect',S.defect);
-    u1f(P.particle,'uGlintBase',BASE_GLINT); u1f(P.particle,'uGlintGain',S.glintGain); u1f(P.particle,'uZRef',GLINT_ZREF);
+    u1f(P.particle,'uGlintBase',BASE_GLINT); u1f(P.particle,'uGlintGain',glintGainPerCrystal()); u1f(P.particle,'uZRef',GLINT_ZREF);
     um4(P.particle,'uLightVP',lightVP); u1f(P.particle,'uShadowTexel',1/RT.shadowSize);
     u1f(P.particle,'uChroma',S.chroma); u1f(P.particle,'uApertureAngle',APERTURE_ANGLE); u1f(P.particle,'uNearPhaseGain',NEAR_PHASE_GAIN);
     bindTex(0,RT.shadowTex); u1i(P.particle,'uShadowMap',0);
@@ -1871,7 +1887,7 @@ function frame(now){
       const de=$('diag'); de.style.display='block';
       de.textContent=JSON.stringify({t:+simTime.toFixed(2),frame:stats.frame,fps:Math.round(stats.fps),active:activeParticles,
         w:RT.w,h:RT.h,vol:[RT.vw,RT.vh,QUALITY.volSteps],shadow:RT.shadowSize,lut:LUTMETA.presets[lutIdx].id,
-        alt:S.sunAlt,defect:S.defect,gain:S.glintGain,chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,glError:gl.getError()});
+        alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,gain:glintGainPerCrystal(),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,glError:gl.getError()});
     }
   }
   if(!loadingHidden){
