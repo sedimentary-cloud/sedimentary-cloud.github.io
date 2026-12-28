@@ -271,14 +271,16 @@ select:hover,select:focus{border-color:var(--line2)}
           <div class="ctrlGrid">
           <label class="ctrl"><div class="ctrlTop"><span>远近分界</span><output id="nearFarOut"></output></div>
             <input id="nearFar" type="range" min="6" max="60" step="1"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>冰晶散射强度</span><output id="nearBrightnessOut"></output></div>
+          <label class="ctrl"><div class="ctrlTop"><span>近场亮度</span><output id="nearBrightnessOut"></output></div>
             <input id="nearBrightness" type="range" min="-2" max="0.3010299957" step="0.001"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>远场亮度</span><output id="farBrightnessOut"></output></div>
+            <input id="farBrightness" type="range" min="0" max="4" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>冰晶密度</span><output id="crystalDensityOut"></output></div>
             <input id="crystalDensity" type="range" min="0" max="200" step="0.5"></label>
           <label class="ctrl"><div class="ctrlTop"><span>Mie 霾浓度</span><output id="mieHazeOut"></output></div>
             <input id="mieHaze" type="range" min="0" max="200" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">「远近分界」是硬性逐晶截止：只有它以内、位于冰晶盒内且被相机视锥看到的部分才逐颗显示；盒外、视锥外和更远处都不会形成单独的逐晶光点，其中仍在冰晶盒内的远处部分只进入远场体积平均。「冰晶密度」同时决定逐晶数量与远尘散射；逐晶数由「密度 × 冰晶盒∩视锥∩近场的体积」得到，不再固定。超过 100 万样本上限后保留上限并增加每颗的采样权重，亮度仍随实际交集体积变化。「冰晶散射强度」是单颗冰晶的亮度倍率，不随数量反向调整。远场没有独立尘量，与逐晶层共用冰晶密度和散射截面。「Mie 霾浓度」也改变背景天空，0% 更清透偏深蓝，100% 为当前渐变，200% 更偏灰白；Mie 基准消光系数为 0.0010/m。冰晶和霾的空间范围都在下方的「区域盒子」中设置。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">「远近分界」是硬性逐晶截止：只有它以内、位于冰晶盒内且被相机视锥看到的部分才逐颗显示；盒外、视锥外和更远处都不会形成单独的逐晶光点，其中仍在冰晶盒内的远处部分只进入远场体积平均。「冰晶密度」同时决定逐晶数量与远尘散射；逐晶数由「密度 × 冰晶盒∩视锥∩近场的体积」得到，不再固定。超过 100 万样本上限后保留上限并增加每颗的采样权重，亮度仍随实际交集体积变化。「近场亮度」是单颗冰晶的亮度倍率，不随数量反向调整；「远场亮度」只缩放远尘散射出的日晕亮度，不改变冰晶密度、空间分布或消光。两者一起调节远场与近场的相对亮度。远场没有独立尘量，与逐晶层共用冰晶密度和散射截面。「Mie 霾浓度」也改变背景天空，0% 更清透偏深蓝，100% 为当前渐变，200% 更偏灰白；Mie 基准消光系数为 0.0010/m。冰晶和霾的空间范围都在下方的「区域盒子」中设置。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -523,21 +525,21 @@ const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
     windSpeed:1.20, windDir:-28, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
-    lutPreset:'mixed', defect:10, nearBrightness:0.025, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    lutPreset:'mixed', defect:10, nearBrightness:0.025, farBrightness:1.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:52, exposure:0, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-2, camPitch:3.6, projection:0,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
     windSpeed:1.20, windDir:-16, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
-    lutPreset:'plates', defect:10, nearBrightness:0.025, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    lutPreset:'plates', defect:10, nearBrightness:0.025, farBrightness:1.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:50, exposure:0.1, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:5, camPitch:2.4, projection:0,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
     windSpeed:1.20, windDir:-35, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
-    lutPreset:'columns', defect:10, nearBrightness:0.025, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    lutPreset:'columns', defect:10, nearBrightness:0.025, farBrightness:1.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:45, exposure:0.15, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-3.5, camPitch:3.7, projection:0,
   },
@@ -599,7 +601,7 @@ if(S.scene && SCENE_PRESETS[S.scene]){
   }
 }
 if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
-for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearFar','crystalDensity','mieHaze','defect','nearBrightness','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','pulseTint','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection','crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax','hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax']){
+for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearFar','crystalDensity','mieHaze','defect','nearBrightness','farBrightness','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','pulseTint','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection','crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax','hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax']){
   if(QS.get(k) !== null && Number.isFinite(Number(QS.get(k)))) S[k] = Number(QS.get(k));
 }
 for(const k in CAM_LIMITS) S[k] = clamp(S[k], CAM_LIMITS[k][0], CAM_LIMITS[k][1]);
@@ -607,6 +609,7 @@ clampCameraPlan();
 S.mieHaze = clamp(S.mieHaze, 0, 200);
 S.nearFar = clamp(S.nearFar, 6, 60);
 S.crystalDensity = clamp(S.crystalDensity, 0, 200);
+S.farBrightness = clamp(S.farBrightness, 0, 4);
 for(const k of ['crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax','hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax']) S[k] = clamp(S[k], -1200, 1200);
 S.projection = clamp(Math.round(S.projection), 0, 2);
 S.motionBlur = clamp(S.motionBlur, 0, 360);
@@ -789,6 +792,7 @@ function ddsctToFoldedTable(d){
 // default scene at 400k crystals; that total is no longer held constant.
 const NEAR_BRIGHT_UNIT = 0.0125;
 const NEAR_BRIGHT_MIN = 0.01, NEAR_BRIGHT_MAX = 2.0;
+const FAR_BRIGHT_MIN = 0.0, FAR_BRIGHT_MAX = 4.0;
 function fmtNearBrightness(v){
   v = clamp(v, NEAR_BRIGHT_MIN, NEAR_BRIGHT_MAX);
   return (v < 1 ? v.toFixed(3) : v.toFixed(2)) + '×';
@@ -811,6 +815,7 @@ const RANGE_BINDINGS = [
   ['mieHaze', 'mieHaze', v => Math.round(v) + '%'],
   ['defect', 'defect', v => Math.round(v * 100) + '%'],
   ['nearBrightness', 'nearBrightness', fmtNearBrightness],
+  ['farBrightness', 'farBrightness', v => v.toFixed(2) + '×'],
   ['glintSweepRandom', 'glintSweepRandom', v => v.toFixed(2) + '×'],
   ['motionBlur', 'motionBlur', v => Math.round(v) + '°'],
   ['driftRandom', 'driftRandom', v => v.toFixed(2) + '×'],
@@ -2101,7 +2106,7 @@ uniform mat4 uLightVP;
 uniform float uShadowTexel;
 uniform vec3 uCamPos,uCamF,uCamR,uCamU,uSunDir,uSunColor,uFogAway,uFogSun,uWindAdvect;
 uniform vec3 uCrystalMin,uCrystalMax,uHazeMin,uHazeMax;
-uniform float uTanHalf,uAspect,uNear,uFar,uDustSigma,uFogDensity,uTime,uNearBoundary;
+uniform float uTanHalf,uAspect,uNear,uFar,uDustSigma,uFarBrightness,uFogDensity,uTime,uNearBoundary;
 uniform int uVolSteps;
 out vec4 outColor;
 ${GLSL_NOISE}
@@ -2171,7 +2176,9 @@ void main(){
       tauScatter+=n*n2*vis*ds;
       tauExtinct+=n*n2*ds;
     }
-    col+=uSunColor*phase*(tauScatter*uDustSigma);
+    // This gain only scales the far scattered glow. Density still sets the
+    // extinction so the near/far brightness ratio can change independently.
+    col+=uSunColor*phase*(tauScatter*uDustSigma*uFarBrightness);
     dustT=exp(-tauExtinct*uDustSigma);
   }
   // For sky, transmittance is 1 and alpha is 0 so the sky boundary is kept and
@@ -3005,6 +3012,7 @@ function renderFrame(time){
   u3f(P.volume,'uWindAdvect',windAdvect);
   um4(P.volume,'uLightVP',lightVP); u1f(P.volume,'uShadowTexel',1/RT.shadowSize);
   u1f(P.volume,'uDustSigma',dustOn ? S.crystalDensity * CRYSTAL_SIGMA : 0);
+  u1f(P.volume,'uFarBrightness',S.farBrightness);
   u1f(P.volume,'uFogDensity',fogDensity);
   u1f(P.volume,'uNearBoundary',S.nearFar);
   u3f(P.volume,'uCrystalMin',crystalBox[0]); u3f(P.volume,'uCrystalMax',crystalBox[1]);
@@ -3206,6 +3214,9 @@ function onParamChange(key){
   } else if(key==='nearFar'){
     S.nearFar = clamp(S.nearFar, 6, 60);
     syncRange('nearFar');
+  } else if(key==='farBrightness'){
+    S.farBrightness = clamp(S.farBrightness, FAR_BRIGHT_MIN, FAR_BRIGHT_MAX);
+    syncRange('farBrightness');
   } else if(key==='mieHaze'){
     S.mieHaze = clamp(S.mieHaze, 0, 200);
     syncRange('mieHaze');
@@ -3421,7 +3432,7 @@ function frame(now){
       const de=$('diag'); de.style.display='block';
       de.textContent=JSON.stringify({t:+simTime.toFixed(2),frame:stats.frame,fps:Math.round(stats.fps),active:activeParticles,
         w:RT.w,h:RT.h,vol:[RT.vw,RT.vh,QUALITY.volSteps],shadow:RT.shadowSize,lut:LUTMETA.presets[lutIdx].id,
-        alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,gain:glintGainPerCrystal(),crystalDensity:S.crystalDensity,crystalBox:[S.crystalXMin,S.crystalXMax,S.crystalYMin,S.crystalYMax,S.crystalZMin,S.crystalZMax],hazeBox:[S.hazeXMin,S.hazeXMax,S.hazeYMin,S.hazeYMax,S.hazeZMin,S.hazeZMax],expected:+expectedCrystalCount.toFixed(2),samples:Math.round(requiredSampleCount),hit:+hitFraction.toFixed(5),weight:+particleSampleWeight.toFixed(5),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,pulseFrequency:S.pulseFrequency,pulseStrength:S.pulseStrength,pulseDuration:S.pulseDuration,pulseTint:S.pulseTint,motionBlur:S.motionBlur,camX:S.camX,camY:S.camY,camZ:S.camZ,glError:gl.getError()});
+        alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,farBrightness:S.farBrightness,gain:glintGainPerCrystal(),crystalDensity:S.crystalDensity,crystalBox:[S.crystalXMin,S.crystalXMax,S.crystalYMin,S.crystalYMax,S.crystalZMin,S.crystalZMax],hazeBox:[S.hazeXMin,S.hazeXMax,S.hazeYMin,S.hazeYMax,S.hazeZMin,S.hazeZMax],expected:+expectedCrystalCount.toFixed(2),samples:Math.round(requiredSampleCount),hit:+hitFraction.toFixed(5),weight:+particleSampleWeight.toFixed(5),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,pulseFrequency:S.pulseFrequency,pulseStrength:S.pulseStrength,pulseDuration:S.pulseDuration,pulseTint:S.pulseTint,motionBlur:S.motionBlur,camX:S.camX,camY:S.camY,camZ:S.camZ,glError:gl.getError()});
     }
   }
   if(!loadingHidden){
