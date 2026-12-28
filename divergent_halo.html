@@ -5408,10 +5408,10 @@ function applySplatUnit(j){
 
 function gpuStep(){
   const j=gpuJob; if(!j) return;
-  // 每帧最多提交 4 个 batch（约 2–3ms GPU 工作），既恢复吞吐又留出主线程
-  // 给界面事件。以前按 12ms 循环提交会塞满 WebGL 命令队列，浏览器反过来
-  // 阻塞主线程，造成右侧控件长时间无响应、画面也停在旧帧。
-  for(let q=0;q<4;q++){ if(!gpuBatch()) return; }
+  // 每帧最多提交 16 个 batch。实测在 131072/批时约 80fps、~175M rays/s；
+  // 界面事件仍有响应，但不追求 165fps 的逐帧细刷。之前按时间循环到 12ms
+  // 会过度塞满命令队列导致长时间卡死，固定 16 批更稳定。
+  for(let q=0;q<16;q++){ if(!gpuBatch()) return; }
   // 每个 RAF 只做一次 GPU 直接上屏；不再在 batch 内阻塞读回整张像素。
   if(j.traced>j.lastPresentRays){ gpuPresent(j); j.lastPresentRays=j.traced; }
   j.raf=requestAnimationFrame(gpuStep);
@@ -5621,14 +5621,14 @@ function showResultCanvas(which){
 function gpuPresent(j){
   const gl=j.gl;
   try{
-    // 预览只在第一帧读回一次以估算曝光；之后全程 GPU 直接 tone-map 到
-    // viewgpu 默认帧缓冲。参考 HaloWhisper：不在每个动画帧同步 readPixels，
-    // 这样渲染时主线程不会被大块 RGBA32F 读回卡死，右侧控件可正常操作。
-    if(j.previewEv===undefined){
-      const raw=gpuReadPixels(gl, gpuR.getFbo(), j.res, j.res);
-      j.previewEv=exposureEV(raw, j.res*j.res, j.traced, 0.85);
-      let mx=0; for(let i=0;i<raw.length;i+=4){ const v=raw[i]+raw[i+1]+raw[i+2]; if(v>mx) mx=v; }
-      j.previewMax=mx;
+    // 全程 GPU 直接 tone-map 到 viewgpu；自动曝光用 128×128 小探针
+    // 每 250ms 更新一次，而不是每帧读回整张 RGBA32F；主线程保持可响应。
+    const now=performance.now();
+    if(state.render.evLock && isFinite(state.lastEv)){
+      j.previewEv=state.lastEv;
+    }else if(j.previewEv===undefined || now-(j.previewEvAt||0)>=250){
+      j.previewEv=gpuExposureProbe(j);
+      j.previewEvAt=now;
     }
     const ev=j.previewEv + (+state.render.evOffset||0);
     gpuToneToScreen(gl, j.res, gpuR.getAccum(), ev, 1/Math.max(j.traced,1));
@@ -5638,7 +5638,7 @@ function gpuPresent(j){
     showResultCanvas('viewgpu');
     const tInfo=(gpuTiming.trace+gpuTiming.splat>0)
       ? ' · trace '+gpuTiming.trace.toFixed(0)+'ms / splat '+gpuTiming.splat.toFixed(0)+'ms' : '';
-    $('stat').textContent='GPU 渲染中 '+(100*Math.min(1,j.traced/j.total)).toFixed(0)+'% · 累加最大值 '+(j.previewMax||0).toFixed(3)+' · EV '+ev.toFixed(1)+tInfo;
+    $('stat').textContent='GPU 渲染中 '+(100*Math.min(1,j.traced/j.total)).toFixed(0)+'% · EV '+ev.toFixed(1)+tInfo;
     j.lastEv=ev;
   }catch(e){}
   // 恢复渲染状态，保证下一个批次继续累加到 FBO
@@ -5647,6 +5647,37 @@ function gpuPresent(j){
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
 }
 
+// 低分辨率曝光探针：把 RGBA32F 累积图 GPU blit 到 128×128 再读回，只读
+// 约 260KB，而不是完整 512²–2048² 的 4–64MB。用于渲染过程中周期性更新
+// 自动曝光；最终 gpuFinish 仍用完整 rawF 计算精确曝光。
+let evProbeTex=null, evProbeFbo=null, evProbeBuf=null;
+function gpuExposureProbe(j){
+  const gl=j.gl;
+  if(!evProbeFbo){
+    evProbeTex=gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, evProbeTex);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,128,128,0,gl.RGBA,gl.FLOAT,null);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    evProbeFbo=gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER,evProbeFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,evProbeTex,0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    evProbeBuf=new Float32Array(128*128*4);
+  }
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER,gpuR.getFbo());
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,evProbeFbo);
+  gl.blitFramebuffer(0,0,j.res,j.res,0,0,128,128,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,evProbeFbo);
+  gl.readPixels(0,0,128,128,gl.RGBA,gl.FLOAT,evProbeBuf);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  let sum=0;
+  for(let i=0;i<evProbeBuf.length;i+=4) sum+=evProbeBuf[i]+evProbeBuf[i+1]+evProbeBuf[i+2];
+  const mean=sum/(128*128);
+  return Math.max(-8,Math.min(55,Math.log2(0.85*Math.max(j.traced,1)/Math.max(mean*EV_ANCHOR,1e-30))));
+}
 let pendingDumpMeta=null;
 function downloadBlob(name, blob){
   const a=document.createElement('a');
