@@ -1,7 +1,7 @@
 # Diamond Dust 修改索引
 
 用途：把用户提出的修改要求对应到提交和源码入口。查找时优先按符号名搜索，行号会随代码变动。
-最后记录到提交 `6175a60`（2026-12-28）；本索引自身的后续维护见该文件的 Git 历史。
+最后记录到提交 `d66d465`（2026-12-28）；本索引自身的后续维护见该文件的 Git 历史。
 
 入口：
 - 逻辑与着色器：`tools/diamond-dust.js`
@@ -25,6 +25,7 @@
 | 恢复可调远/近相对亮度的滑块 | `fe9a048` | `SCENE_PRESETS.farBrightness`、`FAR_BRIGHT_MIN/MAX`、`RANGE_BINDINGS` 的 `farBrightness`、`VOLUME_FS.uFarBrightness`、`renderFrame` 的 `uFarBrightness` 上传；UI 的「近场亮度 / 远场亮度」 |
 | 远山不投阴影；近场逐晶闪光和远场散射也要吃山影 | `8d11d3a` | `MOUNTAIN_VERTEX_START/COUNT`、`computeMountainLightVP`、`RT.shadowFar*`、`makeShadowTarget`、`rebuildShadow`、`GLSL_MOUNTAIN_SHADOW`、`mountainShadow`、`mountainShadowVol`、`renderFrame` 的远景阴影 pass，以及 scene/volume/particle 三处的阴影采样 |
 | 冰晶盒/霾盒 Y 改为 0–200 m；风速上限 10 m/s；动态模糊默认 40° | `6175a60` | `BOX_DEFAULTS`；`diamond-dust.src.html` 的 `windSpeed max=10`；`S.windSpeed` 的初始夹取与 `onParamChange('windSpeed')`；`SCENE_PRESETS` 的 `motionBlur:40` |
+| 冰晶盒 Y 最大值恢复 750 m；为近晶加入 Gamma 尺度谱（大冰晶更亮），并加前端形状参数 | `d66d465` | `BOX_DEFAULTS.crystalYMax`；`SIZE_SHAPE_MIN/MAX`、`SIZE_RNG_SEED`、`sizeGaussian`、`sampleGamma`、`nextSizeBrightness`、`refreshCrystalSizes`、`scheduleCrystalSizeRefresh`、`ensureParticleCapacity`、`S.sizeShape`；`diamond-dust.src.html` 的 `sizeShape` 滑杆（0.5–8，默认 2.00）；`__DD__.crystalSizeStats` |
 
 ## 前序功能入口
 
