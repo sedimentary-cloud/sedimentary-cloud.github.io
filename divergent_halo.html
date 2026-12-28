@@ -3241,6 +3241,9 @@ function renderRenderEditor(){
     v=>{ const n=Math.pow(10,v); return n>=1e6?(n/1e6).toFixed(1)+'M':(n>=1e3?(n/1e3).toFixed(0)+'k':Math.round(n)); });
   slider(box,'中值滤波窗口（像素半径）','mwin',0,4,1,r,()=>{},
     v=>{ const n=Math.round(+v||0); return n===0?'关闭（不滤波）':n+' px'; });
+  checkRow(box,'GPU 单灯盘点采样（快速，参考 HaloWhisper）', r.gpuLampOne!==false,
+    v=>{ r.gpuLampOne=v; },
+    '每个 GPU 光线只取一个灯盘点样本，不再遍历“采样点数”个灯盘点；点光源本来就只看一个点，无影响。面光源方差略增，取消勾选可恢复逐点遍历。CPU 路径不变。');
   slider(box,'曝光偏移','evOffset',-6,6,0.1,r,()=>{},
     v=>{ const x=+v||0; return (x>=0?'+':'')+x.toFixed(1)+' 档'; });
   checkRow(box,'锁定曝光（不再自动配平）', r.evLock===true, v=>{ r.evLock=v; });
@@ -4653,7 +4656,7 @@ precision highp float;
 precision highp int;
 uniform uint uSeed;
 uniform uint uRayBase;
-uniform int uRoot, uK, uLens, uSlotMin, uHist, uProbe, uSrcTexTest, uSrcIdx;
+uniform int uRoot, uK, uLens, uSlotMin, uHist, uProbe, uSrcTexTest, uSrcIdx, uLampOne;
 uniform float uExt;
 uniform float uJeps;
 uniform float uLensBlur;
@@ -4780,7 +4783,9 @@ void main(){
   }
   if(uLampPt >= kEvK){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=1.0; return; }
   float nx = kEvNx, ny = kEvNy;
-  float scale = 1.0/float(kEvK);
+  // 快速模式：每个 GPU 光线只取一个灯盘点样本，权重从 1/K 变为 1。
+  // K=1 时与原结果完全一致；K>1 时是同一期望的无偏单样本估计（方差略增）。
+  float scale = (uLampOne>0) ? 1.0 : 1.0/float(kEvK);
   float Dx=-lampD, Dy=0.0, Dz=-lampH, wfac=0.0;
   if(lampR>0.0){
     uint hu=hash32(uSeed ^ (uint(ray)*0x9e3779b9u) ^ (uint(uLampPt)*0x85ebca6bu));
@@ -5057,7 +5062,7 @@ function initGPU(){
   const tl={}, sl={}, ol={};
   for(const n of ['uGndOn','uGndProb']) tl[n]=gl.getUniformLocation(traceProg,n);
   for(const n of ['uSeed','uRayBase','uPlane','uArea','uFaceKind','uFaceCount','uPolyMode','uPolyN','uPolyV','uPolyCdf','uK','uHits','uS','uA','uH2','uZTop','uZBot','uATop','uABot','uWMin','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uBandN','uNB','uSrcTex','uSrcIdx','uSrcTexTest']) tl[n]=gl.getUniformLocation(traceProg,n);
-  for(const n of ['uSeed','uRayBase','uRoot','uK','uLens','uSlotMin','uHist','uExt','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uTint','uJeps','uLensBlur','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe','uGndW','uSrcTexTest','uSrcTex','uSrcIdx']) sl[n]=gl.getUniformLocation(splatProg,n);
+  for(const n of ['uSeed','uRayBase','uRoot','uK','uLens','uSlotMin','uHist','uExt','uBoxMin','uBoxMax','uCamAlt','uCamAz','uFov','uCosMax','uOneMinusCosMax','uTanMax','uBandColor','uTint','uJeps','uLensBlur','uLampPt','uGndOn','uGndProb','uGndI','uGndNC','uGndEx','uGndEy','uGndEz','uGndTex','uGndSpec','uProbe','uGndW','uSrcTexTest','uSrcTex','uSrcIdx','uLampOne']) sl[n]=gl.getUniformLocation(splatProg,n);
   for(const n of ['uAccum','uScale','uExposure']) ol[n]=gl.getUniformLocation(toneProg,n);
   const medProg=gpuCompile(gl, GPU_TONE_VS, GPU_MED_FS, null);
   const ml={}; for(const n of ['uSrc','uK']) ml[n]=gl.getUniformLocation(medProg,n);
@@ -5312,7 +5317,7 @@ function renderGPU(){
   const budget=wSrc.map(w=>Math.max(minR, Math.round(total*w/wTot)));
   const _thmax=cfg.fov*0.5;
   gpuJob={cfg,gl,tl,sl,res,nSrc,nCry,cryW,cryTot,total,probe:state.gpuProbe||0,hist:state.elevHist?1:0,perSrc:Math.ceil(total/nSrc),budget,minR,
-          si:0,ci:0,remain:0,traced:0,seedBase:0,stop:false,raf:0,lastPresent:0,lastPresentRays:0,lastEv:16,K:gpuR.K,t0:performance.now(),
+          si:0,ci:0,remain:0,traced:0,seedBase:0,stop:false,raf:0,lastPresent:0,lastPresentRays:0,lastEv:16,K:gpuR.K,lampOne:state.render.gpuLampOne!==false,t0:performance.now(),
           _lastCi:-1,
           cam:{alt:cfg.camAlt,az:cfg.camAz,fov:cfg.fov,lens:cfg.lens,
                cosMax:Math.cos(_thmax),oneMinus:1-Math.cos(_thmax),tanMax:Math.max(Math.tan(_thmax),1e-6)}};
@@ -5364,7 +5369,7 @@ function startUnitJob(){
   gl.uniform1i(tl.uSrcTexTest, srcTexTest?1:0);
   gl.uniform1f(tl.uGndOn, j.cfg.ground?1:0);
   gl.uniform1f(tl.uGndProb, j.cfg.ground?j.cfg.ground.prob:0);
-  j.nPt=(src.lamp_r>0)?Math.max(1,Math.min(16,src.lamp_k||1)):1;
+  j.nPt=(j.lampOne || !(src.lamp_r>0)) ? 1 : Math.max(1,Math.min(16,src.lamp_k||1));
   applySplatUnit(j);
 }
 
@@ -5385,6 +5390,7 @@ function applySplatGlobal(j){
   for(let i=0;i<9;i++){ bandCol[i*3]=cfg.bandR[i]; bandCol[i*3+1]=cfg.bandG[i]; bandCol[i*3+2]=cfg.bandB[i]; }
   gl.uniform3fv(sl.uBandColor, bandCol);
   gl.uniform1f(sl.uJeps, cfg.jeps===undefined?1e-4:cfg.jeps);
+  gl.uniform1i(sl.uLampOne, j.lampOne?1:0);
   gl.uniform1f(sl.uLensBlur, cfg.lensBlur||0);
   gl.uniform1f(sl.uExt, cfg.ext||0);          // 消光系数是整幅渲染级别的，不随光源变
   gl.uniform3f(sl.uTint, 1, 1, 1);            // 颜色已并入光谱
