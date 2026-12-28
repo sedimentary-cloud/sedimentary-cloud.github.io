@@ -280,7 +280,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>Mie 霾浓度</span><output id="mieHazeOut"></output></div>
             <input id="mieHaze" type="range" min="0" max="200" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">「远近分界」是硬性逐晶截止：只有它以内、位于冰晶盒内且被相机视锥看到的部分才逐颗显示；盒外、视锥外和更远处都不会形成单独的逐晶光点，其中仍在冰晶盒内的远处部分只进入远场体积平均。「冰晶密度」同时决定逐晶数量与远尘散射；逐晶数由「密度 × 冰晶盒∩视锥∩近场的体积」得到，不再固定。超过 100 万样本上限后保留上限并增加每颗的采样权重，亮度仍随实际交集体积变化。「近场亮度」是单颗冰晶的亮度倍率，不随数量反向调整；「远场亮度」只缩放远尘散射出的日晕亮度，不改变冰晶密度、空间分布或消光。两者一起调节远场与近场的相对亮度。远场没有独立尘量，与逐晶层共用冰晶密度和散射截面。「Mie 霾浓度」也改变背景天空，0% 更清透偏深蓝，100% 为当前渐变，200% 更偏灰白；Mie 基准消光系数为 0.0010/m。冰晶和霾的空间范围都在下方的「区域盒子」中设置。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">「远近分界」是硬性逐晶截止：只有它以内、位于冰晶盒内且被相机视锥看到的部分才逐颗显示；盒外、视锥外和更远处都不会形成单独的逐晶光点，其中仍在冰晶盒内的远处部分只进入远场体积平均。「冰晶密度」同时决定逐晶数量与远尘散射；逐晶数由「密度 × 冰晶盒∩视锥∩近场的体积」得到，不再固定。超过 100 万样本上限后保留上限并增加每颗的采样权重，亮度仍随实际交集体积变化。「近场亮度」是单颗冰晶的亮度倍率，不随数量反向调整；「远场亮度」只缩放远尘散射出的日晕亮度，不改变冰晶密度、空间分布或消光。两者一起调节远场与近场的相对亮度。远场没有独立尘量，与逐晶层共用冰晶密度和散射截面。远山和雪面使用远景山影，背光处的近晶闪光与远场散射也会一起变暗。「Mie 霾浓度」也改变背景天空，0% 更清透偏深蓝，100% 为当前渐变，200% 更偏灰白；Mie 基准消光系数为 0.0010/m。冰晶和霾的空间范围都在下方的「区域盒子」中设置。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -935,6 +935,7 @@ const LAMPS = [
   [ 0.65, 2.05,-18.37],   // beside the middle cabin's door
 ];
 const geo = [];
+let MOUNTAIN_VERTEX_START = 0, MOUNTAIN_VERTEX_COUNT = 0;
 function V(p, n, c, uv, mat, aux){ geo.push(p[0],p[1],p[2], n[0],n[1],n[2], c[0],c[1],c[2], uv?uv[0]:0, uv?uv[1]:0, mat, aux||0); }
 function tri(p0,p1,p2,n,c,mat,aux,uv0,uv1,uv2){
   const c0 = Array.isArray(c[0]) ? c[0] : c, c1 = Array.isArray(c[0]) ? c[1] : c, c2 = Array.isArray(c[0]) ? c[2] : c;
@@ -1467,7 +1468,9 @@ function buildSceneMesh(){
   // split-rail fences
   for(const f of FENCES) addFence(f[0],f[1],f[2],f[3]);
   // one continuous ridged alpine belt around the expanded snowfield
+  MOUNTAIN_VERTEX_START = geo.length / 13;
   addMountainBelt();
+  MOUNTAIN_VERTEX_COUNT = geo.length / 13 - MOUNTAIN_VERTEX_START;
   return new Float32Array(geo);
 }
 
@@ -1751,6 +1754,30 @@ float shadowVol(vec3 world, float bias){
   return s/4.0;
 }
 `;
+const GLSL_MOUNTAIN_SHADOW = `
+float mountainShadow(vec3 world, float bias, float radius){
+  vec4 lp=uMountainLightVP*vec4(world,1.0);
+  vec3 q=lp.xyz/lp.w*0.5+0.5;
+  if(q.x<=0.0||q.x>=1.0||q.y<=0.0||q.y>=1.0||q.z>=1.0||q.z<=0.0) return 1.0;
+  float d=q.z-bias; float s=0.0;
+  for(int y=-2;y<2;y++) for(int x=-2;x<2;x++){
+    vec2 o=(vec2(float(x),float(y))+0.5)*uMountainShadowTexel*radius;
+    s+=step(d, texture(uMountainShadowMap, q.xy+o).r);
+  }
+  return s/16.0;
+}
+float mountainShadowVol(vec3 world, float bias){
+  vec4 lp=uMountainLightVP*vec4(world,1.0);
+  vec3 q=lp.xyz/lp.w*0.5+0.5;
+  if(q.x<=0.0||q.x>=1.0||q.y<=0.0||q.y>=1.0||q.z>=1.0||q.z<=0.0) return 1.0;
+  float d=q.z-bias; float s=0.0;
+  s+=step(d, texture(uMountainShadowMap, q.xy+vec2(-0.62,-0.62)*uMountainShadowTexel).r);
+  s+=step(d, texture(uMountainShadowMap, q.xy+vec2( 0.62,-0.62)*uMountainShadowTexel).r);
+  s+=step(d, texture(uMountainShadowMap, q.xy+vec2(-0.62, 0.62)*uMountainShadowTexel).r);
+  s+=step(d, texture(uMountainShadowMap, q.xy+vec2( 0.62, 0.62)*uMountainShadowTexel).r);
+  return s/4.0;
+}
+`;
 const FS_VS = `#version 300 es
 precision highp float;
 out vec2 vUv;
@@ -1844,9 +1871,13 @@ uniform vec3 uLamp0,uLamp1,uLamp2;
 uniform mat4 uLightVP;
 uniform sampler2D uShadowMap;
 uniform float uShadowTexel,uTime;
+uniform mat4 uMountainLightVP;
+uniform sampler2D uMountainShadowMap;
+uniform float uMountainShadowTexel;
 out vec4 outColor;
 ${GLSL_NOISE}
 ${GLSL_SHADOW}
+${GLSL_MOUNTAIN_SHADOW}
 float trailCenterX(float z){ return 0.58*sin((z+5.0)*0.17)+0.22*sin(z*0.47+1.2); }
 float trailMask(vec2 p, out float footprint){
   float dx=p.x-trailCenterX(p.y);
@@ -2059,6 +2090,7 @@ void main(){
   }
   float ndl=max(dot(N,uSunDir),0.0);
   float vis=shadowPCF(vWorld+N*0.045,0.0009,1.0);
+  vis*=mountainShadow(vWorld+N*0.70,0.00060,1.75);
   vec3 amb=mix(uGroundAmb,uSkyAmb,0.5+0.5*N.y);
   vec3 col=albedo*(amb+uSunColor*ndl*vis)+emission;
   col+=lampFill(vWorld,albedo);
@@ -2101,9 +2133,11 @@ void main(){ outColor=vec4(1.0); }`;
 const VOLUME_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
-uniform sampler2D uSceneDepth,uShadowMap,uLut;
+uniform sampler2D uSceneDepth,uShadowMap,uLut,uMountainShadowMap;
 uniform mat4 uLightVP;
 uniform float uShadowTexel;
+uniform mat4 uMountainLightVP;
+uniform float uMountainShadowTexel;
 uniform vec3 uCamPos,uCamF,uCamR,uCamU,uSunDir,uSunColor,uFogAway,uFogSun,uWindAdvect;
 uniform vec3 uCrystalMin,uCrystalMax,uHazeMin,uHazeMax;
 uniform float uTanHalf,uAspect,uNear,uFar,uDustSigma,uFarBrightness,uFogDensity,uTime,uNearBoundary;
@@ -2111,6 +2145,7 @@ uniform int uVolSteps;
 out vec4 outColor;
 ${GLSL_NOISE}
 ${GLSL_SHADOW}
+${GLSL_MOUNTAIN_SHADOW}
 void main(){
   vec2 ndc=vUv*2.0-1.0;
   vec3 rd=normalize(uCamF+uCamR*ndc.x*uTanHalf*uAspect+uCamU*ndc.y*uTanHalf);
@@ -2172,7 +2207,7 @@ void main(){
       vec3 wind=uWindAdvect;
       float n=0.72+0.28*noise3(p*vec3(0.27,0.33,0.27)-wind);
       float n2=0.83+0.17*noise3(p*vec3(0.75,0.80,0.70)+wind*1.9);
-      float vis=shadowVol(p+uSunDir*0.045,0.0011);
+      float vis=shadowVol(p+uSunDir*0.045,0.0011)*mountainShadowVol(p+uSunDir*0.045,0.00035);
       tauScatter+=n*n2*vis*ds;
       tauExtinct+=n*n2*ds;
     }
@@ -2368,12 +2403,16 @@ in vec2 vLutUv;
 in vec2 vMotion;
 uniform vec3 uSunDir;
 uniform mat4 uLightVP;
-uniform sampler2D uShadowMap,uLut;
+uniform sampler2D uShadowMap,uLut,uMountainShadowMap;
 uniform float uShadowTexel,uChroma,uNearPhaseGain;
+uniform mat4 uMountainLightVP;
+uniform float uMountainShadowTexel;
 out vec4 outColor;
 ${GLSL_SHADOW}
+${GLSL_MOUNTAIN_SHADOW}
 void main(){
   float vis=shadowPCF(vWorld+uSunDir*0.055,0.0012,1.0);
+  vis*=mountainShadowVol(vWorld+uSunDir*0.055,0.00035);
   vec3 pcol=texture(uLut,clamp(vLutUv,0.0,1.0)).rgb;
   float pl=max(dot(pcol,vec3(0.2126,0.7152,0.0722)),1e-8);
   vec3 chroma=clamp(pcol/pl,vec3(0.26),vec3(3.8));
@@ -2600,6 +2639,7 @@ const RT = {
   volColor:null, volFBO:null,
   bloomA:null, bloomB:null, bloomFa:null, bloomFb:null,
   shadowTex:null, shadowFBO:null, shadowRb:null, shadowSize:0,
+  shadowFarTex:null, shadowFarFBO:null, shadowFarRb:null, shadowFarSize:0,
 };
 let QUALITY = { dprCap:1.5, shadow:2048, volScale:0.5, volSteps:18 };
 function readQuality(){
@@ -2657,23 +2697,27 @@ function rebuildTargets(force=false){
   RT.bloomFa = makeFBO([RT.bloomA], null, null, RT.bw, RT.bh);
   RT.bloomFb = makeFBO([RT.bloomB], null, null, RT.bw, RT.bh);
 }
-function rebuildShadow(){
-  const n = QUALITY.shadow;
-  if(RT.shadowTex) gl.deleteTexture(RT.shadowTex);
-  if(RT.shadowFBO) gl.deleteFramebuffer(RT.shadowFBO);
-  if(RT.shadowRb) gl.deleteRenderbuffer(RT.shadowRb);
-  RT.shadowSize = n;
-  RT.shadowTex = makeDepthTex(n,n);
-  RT.shadowRb = gl.createRenderbuffer();
-  gl.bindRenderbuffer(gl.RENDERBUFFER, RT.shadowRb);
+function makeShadowTarget(n, texKey, fboKey, rbKey){
+  if(RT[texKey]) gl.deleteTexture(RT[texKey]);
+  if(RT[fboKey]) gl.deleteFramebuffer(RT[fboKey]);
+  if(RT[rbKey]) gl.deleteRenderbuffer(RT[rbKey]);
+  RT[texKey] = makeDepthTex(n,n);
+  RT[rbKey] = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, RT[rbKey]);
   gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, n, n);
-  RT.shadowFBO = gl.createFramebuffer();
-  gl.bindFramebuffer(gl.FRAMEBUFFER, RT.shadowFBO);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, RT.shadowTex, 0);
-  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, RT.shadowRb);
+  RT[fboKey] = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, RT[fboKey]);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, RT[texKey], 0);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, RT[rbKey]);
   gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
   const status=gl.checkFramebufferStatus(gl.FRAMEBUFFER);
-  if(status!==gl.FRAMEBUFFER_COMPLETE) throw new Error('Shadow FBO incomplete: 0x'+status.toString(16));
+  if(status!==gl.FRAMEBUFFER_COMPLETE) throw new Error('Shadow FBO incomplete ('+fboKey+'): 0x'+status.toString(16));
+}
+function rebuildShadow(){
+  const n = QUALITY.shadow;
+  makeShadowTarget(n, 'shadowTex', 'shadowFBO', 'shadowRb');
+  makeShadowTarget(n, 'shadowFarTex', 'shadowFarFBO', 'shadowFarRb');
+  RT.shadowSize = RT.shadowFarSize = n;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 rebuildShadow();
@@ -2864,6 +2908,21 @@ function computeLightVP(){
   const proj=mat4Ortho(-31,31,-23,23,1,105);
   return mat4Mul(proj,view);
 }
+// A second, coarser cascade covers the whole alpine belt and the open snowfield
+// beyond the cabin yard. It only renders the mountain mesh, so it can cast
+// large terrain shadows without reducing the high-resolution near-map detail.
+function computeMountainLightVP(){
+  const sd=sunDirection(), center=[0,45,0];
+  const eye=add3(center, mul3(sd,1800));
+  const view=mat4LookAt(eye,center,[0,1,0]);
+  // Tighten the orthographic crop around the actual mountain cylinder. At a
+  // low sun the belt is shallow in the light-view vertical axis, so spending
+  // the square shadow map there would waste most of its texels.
+  const halfX=MAP_RADIUS+30;
+  const halfY=Math.max(40, Math.abs(sd[1])*MAP_RADIUS + Math.sqrt(Math.max(0,1-sd[1]*sd[1]))*55 + 40);
+  const proj=mat4Ortho(-halfX,halfX,-halfY,halfY,1,3600);
+  return mat4Mul(proj,view);
+}
 function atmosphere(sd){
   const sunLin=kelvinLinear(S.sunTemp);
   const sunCol=mul3(sunLin,2.85);
@@ -2937,6 +2996,7 @@ function renderFrame(time){
   const fogDensity = MIE_SIGMA * clamp(S.mieHaze,0,200) / 100;
   const atm = atmosphere(sun);
   const lightVP = computeLightVP();
+  const mountainLightVP = computeMountainLightVP();
   const sunH = norm3([sun[0],0,sun[2]]);
 
   // 1) sun-only depth map ------------------------------------------------------
@@ -2949,6 +3009,19 @@ function renderFrame(time){
   use(P.shadow); um4(P.shadow,'uLightVP',lightVP);
   gl.bindVertexArray(sceneVao);
   gl.drawArrays(gl.TRIANGLES, 0, MESH_VERTEX_COUNT);
+  gl.bindVertexArray(null);
+  gl.colorMask(true,true,true,true);
+
+  // 1b) far shadow cascade: only the mountain belt casts here. Its coarse
+  //     resolution is fine for ridges while the near map keeps cabin detail.
+  gl.bindFramebuffer(gl.FRAMEBUFFER, RT.shadowFarFBO);
+  gl.viewport(0,0,RT.shadowFarSize,RT.shadowFarSize);
+  gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
+  gl.colorMask(false,false,false,false);
+  gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
+  use(P.shadow); um4(P.shadow,'uLightVP',mountainLightVP);
+  gl.bindVertexArray(sceneVao);
+  gl.drawArrays(gl.TRIANGLES, MOUNTAIN_VERTEX_START, MOUNTAIN_VERTEX_COUNT);
   gl.bindVertexArray(null);
   gl.colorMask(true,true,true,true);
 
@@ -2983,6 +3056,9 @@ function renderFrame(time){
   um4(P.scene,'uLightVP',lightVP);
   bindTex(0,RT.shadowTex); u1i(P.scene,'uShadowMap',0);
   u1f(P.scene,'uShadowTexel',1/RT.shadowSize);
+  um4(P.scene,'uMountainLightVP',mountainLightVP);
+  bindTex(1,RT.shadowFarTex); u1i(P.scene,'uMountainShadowMap',1);
+  u1f(P.scene,'uMountainShadowTexel',1/RT.shadowFarSize);
   u1f(P.scene,'uTime',time);
   u3f(P.scene,'uLamp0',LAMPS[0]); u3f(P.scene,'uLamp1',LAMPS[1]); u3f(P.scene,'uLamp2',LAMPS[2]);
   gl.bindVertexArray(sceneVao);
@@ -3011,6 +3087,7 @@ function renderFrame(time){
   u3f(P.volume,'uFogAway',atm.fogAway); u3f(P.volume,'uFogSun',atm.fogSun);
   u3f(P.volume,'uWindAdvect',windAdvect);
   um4(P.volume,'uLightVP',lightVP); u1f(P.volume,'uShadowTexel',1/RT.shadowSize);
+  um4(P.volume,'uMountainLightVP',mountainLightVP); u1f(P.volume,'uMountainShadowTexel',1/RT.shadowFarSize);
   u1f(P.volume,'uDustSigma',dustOn ? S.crystalDensity * CRYSTAL_SIGMA : 0);
   u1f(P.volume,'uFarBrightness',S.farBrightness);
   u1f(P.volume,'uFogDensity',fogDensity);
@@ -3021,6 +3098,7 @@ function renderFrame(time){
   bindTex(0,RT.shadowTex); u1i(P.volume,'uShadowMap',0);
   bindTex(1,RT.sceneDepth); u1i(P.volume,'uSceneDepth',1);
   bindTex(2,lutTex); u1i(P.volume,'uLut',2);
+  bindTex(3,RT.shadowFarTex); u1i(P.volume,'uMountainShadowMap',3);
   drawFullscreen();
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.postFBO);
   gl.viewport(0,0,w,h);
@@ -3066,9 +3144,11 @@ function renderFrame(time){
     u1f(P.particle,'uPulseDuration',clamp(S.pulseDuration,0,250)*0.001);
     u1f(P.particle,'uPulseTint',clamp(S.pulseTint,0,100)*0.01);
     um4(P.particle,'uLightVP',lightVP); u1f(P.particle,'uShadowTexel',1/RT.shadowSize);
+    um4(P.particle,'uMountainLightVP',mountainLightVP); u1f(P.particle,'uMountainShadowTexel',1/RT.shadowFarSize);
     u1f(P.particle,'uChroma',S.chroma); u1f(P.particle,'uNearPhaseGain',NEAR_PHASE_GAIN);
     bindTex(0,RT.shadowTex); u1i(P.particle,'uShadowMap',0);
     bindTex(1,lutTex); u1i(P.particle,'uLut',1);
+    bindTex(2,RT.shadowFarTex); u1i(P.particle,'uMountainShadowMap',2);
     for(let k = 0; k < K_LOBES; k++){
       gl.bindVertexArray(lobeVaos[k]);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, activeParticles);
