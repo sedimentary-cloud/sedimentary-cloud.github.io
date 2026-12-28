@@ -359,7 +359,7 @@ select:hover,select:focus{border-color:var(--line2)}
               <option value="2">等面积鱼眼</option>
             </select></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">相机采用创造模式飞行：W/S 沿视线前后，A/D 水平平移，空格上升，Shift 下降。默认速度 5 m/s，快速双击 W 在 5 与 25 m/s 之间切换；再次双击 W、按 Esc、R 或双击画面复位都会退出疾飞。地图可活动范围是以雪院为中心的圆柱形空域，水平半径 1040 m、最高 160 m，可以飞到群山和山顶；雪面与山体高度共同约束离地净空。三座木屋（包括屋顶、门廊）和两段围栏按实际高度设有不可穿越的空气墙，相机中心与几何表面保留约 0.3 m 的间距，不会穿进房子或围栏。触屏仍可拖动转向；按 R 或双击画面复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的圆形散景；动态模糊会沿屏幕运动方向把这枚圆形扫成圆头胶囊形。近的更亮、更大，远的更暗、更小。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">相机采用创造模式飞行：W/S 沿视线前后，A/D 水平平移，空格上升，Shift 下降。默认速度 5 m/s，快速双击 W 在 5 与 25 m/s 之间切换；再次双击 W、按 Esc、R 或双击画面复位都会退出疾飞。地图可活动范围是以雪院为中心的圆柱形空域，水平半径 1040 m、最高 160 m，可以飞到群山和山顶；雪面与山体高度共同约束离地净空。三座木屋（包括屋顶、门廊）和两段围栏按实际高度设有不可穿越的空气墙，相机中心与几何表面保留约 0.3 m 的间距，不会穿进房子或围栏。桌面鼠标视角只用指针锁定，鼠标拖动不再转向，复位或捕获失败后也不会回退到拖动；若鼠标已由 Esc 释放，点击画面重新捕获。触屏仍可拖动转向；按 R 或双击画面复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的圆形散景；动态模糊会沿屏幕运动方向把这枚圆形扫成圆头胶囊形。近的更亮、更大，远的更暗、更小。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -3267,7 +3267,8 @@ $('btnShot').addEventListener('click',()=>{
 // Minecraft-creative-style free flight: click to capture the mouse, W/A/S/D
 // moves (W/S along the view, A/D horizontally), Space/Shift rise/fall, Esc
 // releases, R resets. Double-tap W toggles the 25 m/s boost; a second
-// double-tap, Esc, R or a reset turns it off. Touch keeps drag-to-look.
+// double-tap, Esc, R or a reset turns it off. Mouse look is pointer-lock only
+// (there is no drag fallback); touch keeps drag-to-look.
 const heldMove = new Set();
 const MOVE_CODES = new Set(['KeyW','KeyS','KeyA','KeyD','Space','ShiftLeft','ShiftRight']);
 const DOUBLE_TAP_W_MS = 320;
@@ -3286,6 +3287,7 @@ function resetCamera(){
   S.camX = p.camX; S.camY = p.camY; S.camZ = p.camZ;
   heldMove.clear();
   resetFlightBoost();
+  requestMouseLook();
 }
 function isTypingTarget(el){
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
@@ -3310,25 +3312,29 @@ function updateCameraFlight(dt){
   const step = (fastFlight ? FAST_FLIGHT_SPEED : FLIGHT_SPEED) * dt;
   moveCameraBy(dx * step, dy * step, dz * step);
 }
-let dragOn=false, dragId=-1, dragX=0, dragY=0, lookFallback=false;
+let dragOn=false, dragId=-1, dragX=0, dragY=0;
+let pointerLockPending=false;
 function startDrag(e){
   dragOn=true; dragId=e.pointerId; dragX=e.clientX; dragY=e.clientY;
   document.body.classList.add('dragging');
   try{ canvas.setPointerCapture(e.pointerId); }catch(_){}
 }
+function requestMouseLook(){
+  if(document.pointerLockElement===canvas || pointerLockPending || !canvas.requestPointerLock) return;
+  pointerLockPending=true;
+  try{
+    const pending=canvas.requestPointerLock();
+    if(pending && typeof pending.catch==='function') pending.catch(()=>{ pointerLockPending=false; });
+  }catch(_){ pointerLockPending=false; }
+}
 canvas.addEventListener('pointerdown',e=>{
   if(e.pointerType==='mouse'){
     if(e.button!==0) return;
     canvas.focus({preventScroll:true});
-    if(document.pointerLockElement===canvas) return;
-    if(lookFallback || !canvas.requestPointerLock){ lookFallback=true; startDrag(e); return; }
-    try{
-      const pending = canvas.requestPointerLock();
-      if(pending && typeof pending.catch === 'function') pending.catch(()=>{ lookFallback=true; });
-    }catch(_){ lookFallback=true; startDrag(e); }
+    requestMouseLook();
     return;
   }
-  startDrag(e);
+  if(e.pointerType==='touch' || e.pointerType==='pen') startDrag(e);
 });
 canvas.addEventListener('pointermove',e=>{
   if(!dragOn || e.pointerId!==dragId) return;
@@ -3344,12 +3350,13 @@ canvas.addEventListener('pointerup',endDrag);
 canvas.addEventListener('pointercancel',endDrag);
 canvas.addEventListener('lostpointercapture',endDrag);
 document.addEventListener('pointerlockchange',()=>{
+  pointerLockPending=false;
   const locked = document.pointerLockElement === canvas;
   document.body.classList.toggle('lookLocked', locked);
   if(locked){ endDrag(); lastWDown = 0; }
   else { heldMove.clear(); resetFlightBoost(); }
 });
-document.addEventListener('pointerlockerror',()=>{ lookFallback=true; document.body.classList.remove('lookLocked'); });
+document.addEventListener('pointerlockerror',()=>{ pointerLockPending=false; document.body.classList.remove('lookLocked'); });
 document.addEventListener('mousemove',e=>{
   if(document.pointerLockElement !== canvas) return;
   // FPS/mouse-look direction: moving the mouse right looks right, moving it
