@@ -5408,8 +5408,13 @@ function applySplatUnit(j){
 
 function gpuStep(){
   const j=gpuJob; if(!j) return;
-  const t0=performance.now();
-  do { if(!gpuBatch()) return; } while(performance.now()-t0 < 12);
+  // 每帧只提交一个 batch，让出主线程给界面事件和下一次 RAF。
+  // 以前在 12ms 内循环提交多个 batch，会把 WebGL 命令队列塞满，
+  // 浏览器的 gl.drawArrays/query 会反过来阻塞主线程，造成右侧控件
+  // 长时间无响应、画面也停在旧帧。
+  if(!gpuBatch()) return;
+  // 每个 RAF 只做一次 GPU 直接上屏；不再在 batch 内阻塞读回整张像素。
+  if(j.traced>j.lastPresentRays){ gpuPresent(j); j.lastPresentRays=j.traced; }
   j.raf=requestAnimationFrame(gpuStep);
 }
 function gpuBatch(){
@@ -5488,10 +5493,6 @@ function gpuBatch(){
   gpuTimerPoll();
   j.remain-=n; j.traced+=n;
   $('pbar').style.width=(100*Math.min(1,j.traced/j.total)).toFixed(1)+'%';
-  // 画面刷新限流：有新增光线且距上次出图满 PREVIEW_MS
-  if(j.traced>j.lastPresentRays && performance.now()-j.lastPresent >= PREVIEW_MS){
-    gpuPresent(j); j.lastPresent=performance.now(); j.lastPresentRays=j.traced;
-  }
   if(j.remain<=0){
     j.si++;
     if(j.si>=j.cfg.sources.length){ j.si=0; j.ci++; }
@@ -5621,15 +5622,24 @@ function showResultCanvas(which){
 function gpuPresent(j){
   const gl=j.gl;
   try{
-    const raw=gpuReadPixels(gl, gpuR.getFbo(), j.res, j.res);
-    // 全图自动曝光（99.5 分位 → 0.85）
-    const ev=exposureEV(raw, j.res*j.res, j.traced, 0.85) + (+state.render.evOffset||0);
-    blitAccumToCanvas(raw, j.res, ev, Math.pow(2,ev)/Math.max(j.traced,1));
-    if(state.autoDump) setTimeout(exportDump, 300);
-    let mx=0; for(let i=0;i<raw.length;i+=4){ const v=raw[i]+raw[i+1]+raw[i+2]; if(v>mx) mx=v; }
+    // 预览只在第一帧读回一次以估算曝光；之后全程 GPU 直接 tone-map 到
+    // viewgpu 默认帧缓冲。参考 HaloWhisper：不在每个动画帧同步 readPixels，
+    // 这样渲染时主线程不会被大块 RGBA32F 读回卡死，右侧控件可正常操作。
+    if(j.previewEv===undefined){
+      const raw=gpuReadPixels(gl, gpuR.getFbo(), j.res, j.res);
+      j.previewEv=exposureEV(raw, j.res*j.res, j.traced, 0.85);
+      let mx=0; for(let i=0;i<raw.length;i+=4){ const v=raw[i]+raw[i+1]+raw[i+2]; if(v>mx) mx=v; }
+      j.previewMax=mx;
+    }
+    const ev=j.previewEv + (+state.render.evOffset||0);
+    gpuToneToScreen(gl, j.res, gpuR.getAccum(), ev, 1/Math.max(j.traced,1));
+    // 累加纹理此时挂在 TEXTURE0；必须解绑，否则下一批 trace/splat 把同一
+    // 纹理作为 FBO 附件又作为采样源，WebGL 会报 feedback loop 并丢弃 draw。
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
+    showResultCanvas('viewgpu');
     const tInfo=(gpuTiming.trace+gpuTiming.splat>0)
       ? ' · trace '+gpuTiming.trace.toFixed(0)+'ms / splat '+gpuTiming.splat.toFixed(0)+'ms' : '';
-    $('stat').textContent='GPU 渲染中 '+(100*Math.min(1,j.traced/j.total)).toFixed(0)+'% · 累加最大值 '+mx.toFixed(3)+' · EV '+ev.toFixed(1)+tInfo;
+    $('stat').textContent='GPU 渲染中 '+(100*Math.min(1,j.traced/j.total)).toFixed(0)+'% · 累加最大值 '+(j.previewMax||0).toFixed(3)+' · EV '+ev.toFixed(1)+tInfo;
     j.lastEv=ev;
   }catch(e){}
   // 恢复渲染状态，保证下一个批次继续累加到 FBO
@@ -6012,6 +6022,7 @@ function gpuFinish(){
   const medN=(state.render.mwin>0)?Math.max(1,Math.min(3,Math.round(state.render.mwin))):0;
   const shown=gpuMedianChain(gl, j.res, medN);     // 先滤波再上屏
   gpuToneToScreen(gl, j.res, shown.tex, ev, 1/Math.max(j.traced,1));
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
   state.lastRays = j.traced;
   state.lastEv = ev;
   // 兜底：把滤波后的缓冲读回、在 CPU 上 tonemap 到 2D 画布，避免 WebGL 呈现问题导致黑屏
