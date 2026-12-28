@@ -2144,7 +2144,9 @@ void main(){
   float hazeOpacity=(1.0-skyMask)*(1.0-hazeT);
   vec3 col=hazeCol*hazeOpacity;
   float dustT=1.0;
-  if(tStop>tStart+0.05 && uDustSigma>0.00001){
+  // Integrate every positive density. A small sigma cutoff here used to make
+  // the whole far halo pop in around 33 crystals/m³ instead of fading in.
+  if(tStop>tStart+0.05 && uDustSigma>0.0){
     float theta=acos(clamp(dot(uSunDir,rd),-1.0,1.0));
     vec3 k=-uSunDir, up=vec3(0.0,1.0,0.0), o=-rd;
     vec3 e1=normalize(up-dot(up,k)*k);
@@ -2989,7 +2991,7 @@ function renderFrame(time){
   // 3) unified atmosphere: Mie haze + far dust share one continuous optical
   //    path. The volume target stores in-scatter in RGB and opacity (1-T) in A;
   //    the composite pass then computes scene*T + in-scatter in one operation.
-  const dustOn = S.view !== 'near' && S.crystalDensity > 0.001;
+  const dustOn = S.view !== 'near' && S.crystalDensity > 0.0;
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.volFBO);
   gl.viewport(0,0,RT.vw,RT.vh);
   gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
