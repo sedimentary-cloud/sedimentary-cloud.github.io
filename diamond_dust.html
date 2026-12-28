@@ -260,8 +260,10 @@ select:hover,select:focus{border-color:var(--line2)}
             <input id="pulseStrength" type="range" min="0" max="100" step="0.5"></label>
           <label class="ctrl"><div class="ctrlTop"><span>脉冲持续时间</span><output id="pulseDurationOut"></output></div>
             <input id="pulseDuration" type="range" min="20" max="250" step="5"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>脉冲色偏</span><output id="pulseTintOut"></output></div>
+            <input id="pulseTint" type="range" min="0" max="100" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形，方向与角速度来自风、下落和视场；帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，只乘亮度、不改位置与色散：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形，方向与角速度来自风、下落和视场；帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -444,21 +446,21 @@ const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
     windSpeed:1.20, windDir:-28, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
-    lutPreset:'mixed', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80,
+    lutPreset:'mixed', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:52, exposure:0, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-2, camPitch:3.6, projection:0,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
     windSpeed:1.20, windDir:-16, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
-    lutPreset:'plates', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80,
+    lutPreset:'plates', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:50, exposure:0.1, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:5, camPitch:2.4, projection:0,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
     windSpeed:1.20, windDir:-35, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
-    lutPreset:'columns', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80,
+    lutPreset:'columns', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:45, exposure:0.15, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-3.5, camPitch:3.7, projection:0,
   },
@@ -520,7 +522,7 @@ if(S.scene && SCENE_PRESETS[S.scene]){
   }
 }
 if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
-for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearDensity','nearFar','farDensity','mieHaze','defect','nearBrightness','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection']){
+for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearDensity','nearFar','farDensity','mieHaze','defect','nearBrightness','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','pulseTint','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection']){
   if(QS.get(k) !== null && Number.isFinite(Number(QS.get(k)))) S[k] = Number(QS.get(k));
 }
 for(const k in CAM_LIMITS) S[k] = clamp(S[k], CAM_LIMITS[k][0], CAM_LIMITS[k][1]);
@@ -733,6 +735,7 @@ const RANGE_BINDINGS = [
   ['pulseFrequency', 'pulseFrequency', v => v.toFixed(2) + ' /s'],
   ['pulseStrength', 'pulseStrength', v => v.toFixed(1) + '×'],
   ['pulseDuration', 'pulseDuration', v => Math.round(v) + ' ms'],
+  ['pulseTint', 'pulseTint', v => Math.round(v) + '%'],
   ['camX', 'camX', v => v.toFixed(2) + ' m'],
   ['camY', 'camY', v => v.toFixed(2) + ' m'],
   ['camZ', 'camZ', v => v.toFixed(2) + ' m'],
@@ -1943,10 +1946,11 @@ uniform mat4 uView,uProj;
 uniform vec2 uViewport;
 uniform vec3 uCamPos,uCamR,uCamU,uCamF,uSunDir,uFrameK,uFrameE1,uFrameE2,uWindWorld,uWindWorldDisp;
 uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime;
-uniform float uPulseFrequency,uPulseStrength,uPulseDuration;
+uniform float uPulseFrequency,uPulseStrength,uPulseDuration,uPulseTint;
 out vec2 vLocal;
 out vec3 vWorld;
 out float vFlux,vCoc;
+out vec3 vPulseGain;
 out vec2 vLutUv;
 out vec2 vMotion;
 void main(){
@@ -1993,19 +1997,25 @@ void main(){
   float rate=1.9+((aSweepA.z-1.9)/1.1)*uSweepRandom;
   float off=center*(1.0+0.35*uDefect)+A*sin(rate*uTime+aSweepA.w)+aSweepB.z*uDefect;
   float resp=exp(-0.5*(off/sig)*(off/sig));
-  // Short, heavy-tailed, brightness-only pulses. Each lobe owns a random
-  // stream: one Bernoulli event per 0.1 s slot (probability frequency*dt).
-  // We sum the recent slots touched by the triangular window so pulses can
-  // overlap and cross slot boundaries. This is a state-free discrete-time
-  // approximation of a Poisson spark process. The envelope is never applied
-  // to position, direction, colour or focus.
-  float pulseGain=1.0;
+  // Short, heavy-tailed pulses. Each lobe owns a random stream: one Bernoulli
+  // event per 0.1 s slot (probability frequency*dt). We sum the recent slots
+  // touched by the triangular window so pulses can overlap and cross slot
+  // boundaries. This is a state-free discrete-time approximation of a Poisson
+  // spark process. The envelope is never applied to position, sweep or focus.
+  // Each pulse contributes its own increment to a linear-RGB gain, with an
+  // independent warm/cool tilt that makes the extra light lean long or short
+  // wavelength. The baseline glint is not tinted. Zero tilt reduces the three
+  // gain channels to the old scalar brightness path.
+  vec3 pulseGain=vec3(1.0);
   if(uPulseFrequency>0.001 && uPulseStrength>1.0 && uPulseDuration>0.0001){
     float dt=0.10;
     float pu=(uTime+aSweepB.w*23.17)/dt;
     float cyc=floor(pu), frac=pu-cyc;
     float p=clamp(uPulseFrequency*dt,0.0,1.0);
     int slots=int(min(4.0,ceil(uPulseDuration/dt)+1.0));
+    float pulseSum=0.0;
+    vec3 pulseTinted=vec3(0.0);
+    float tiltAmount=clamp(uPulseTint,0.0,1.0);
     for(int j=0;j<4;j++){
       if(j>=slots) break;
       float c=cyc-float(j);
@@ -2017,20 +2027,35 @@ void main(){
       float x=((frac+float(j))-hPos)*dt/max(uPulseDuration,1e-4);
       float env=step(0.0,x)*step(x,1.0)*max(0.0,1.0-abs(2.0*x-1.0));
       // Most events peak at 2-4x; a 12% heavy tail spreads from 8x to the
-      // strength ceiling (30x by default, 100x at the top of the slider).
+      // current strength ceiling (100x at the top of the slider).
       float high=8.0+(uPulseStrength-8.0)*hAmp;
       float peak=mix(2.0+2.0*hAmp,high,step(0.88,hKind));
       peak=clamp(min(peak,uPulseStrength),1.0,100.0);
-      pulseGain+=step(hEv,p)*env*(peak-1.0);
+      float add=step(hEv,p)*env*(peak-1.0);
+      // First-order long/short-wave tilt. The baked table stores RGB rather
+      // than a full spectrum, so use a warm/cool linear-RGB axis as the
+      // display approximation: positive leans red, negative leans blue.
+      // Constant Rec.709 luminance keeps the pulse's added brightness equal.
+      pulseSum+=add;
+      if(add>1e-6){
+        float hTint=pulseHash(key+vec2(23.41,57.29));
+        float tilt=(hTint*2.0-1.0)*tiltAmount;
+        vec3 tint=exp(vec3(0.92,0.04,-1.16)*tilt);
+        tint/=dot(tint,vec3(0.2126,0.7152,0.0722));
+        pulseTinted+=tint*add;
+      }
     }
-    pulseGain=min(pulseGain,clamp(uPulseStrength,1.0,100.0));
+    // Preserve the old overall strength ceiling, including overlapping events.
+    float lim=clamp(uPulseStrength,1.0,100.0);
+    float scale=pulseSum>1e-6?min(1.0,(lim-1.0)/pulseSum):1.0;
+    pulseGain=vec3(1.0)+pulseTinted*scale;
   }
   float fade=(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.x)))*(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.y)))
             *smoothstep(0.0,0.35,d-NEAR_MIN)*smoothstep(0.0,0.16*R,R-d);
   float ap=2.8/max(uFStop,0.7);
   float fLum=uGlintBase*uGlintGain*aScale*aSweepB.y*resp*ap*ap*(uZRef*uZRef)/(d*d)*fade;
-  fLum*=pulseGain;
-  if(fLum<0.0015 || fade<=0.002 || depth<0.25){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
+  float fGainLum=dot(pulseGain,vec3(0.2126,0.7152,0.0722));
+  if(fLum*fGainLum<0.0015 || fade<=0.002 || depth<0.25){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
   vec4 cp=uProj*vp;
   float fPx=0.5*uViewport.y*uProj[1][1];
   float cocPx=(uLensFocal/max(uFStop,0.5))*fPx*abs(depth-uFocus)/(depth*max(uFocus-uLensFocal,0.03));
@@ -2041,7 +2066,7 @@ void main(){
   vec2 corner=vec2(float(gl_VertexID&1)*2.0-1.0,float((gl_VertexID>>1)&1)*2.0-1.0);
   cp.xy+=corner*(halfPx*2.0/uViewport)*cp.w;
   gl_Position=cp;
-  vLocal=corner*halfPx; vWorld=p; vFlux=fLum; vCoc=cocPx;
+  vLocal=corner*halfPx; vWorld=p; vFlux=fLum; vCoc=cocPx; vPulseGain=pulseGain;
   vLutUv=vec2(abs(phv)/PI,thv/PI);
   vMotion=motionPx;
 }`;
@@ -2051,6 +2076,7 @@ precision highp float;
 in vec2 vLocal;
 in vec3 vWorld;
 in float vFlux,vCoc;
+in vec3 vPulseGain;
 in vec2 vLutUv;
 in vec2 vMotion;
 uniform vec3 uSunDir;
@@ -2070,7 +2096,7 @@ void main(){
   // angle. This makes the near sparks statistically follow the 2D LUT too.
   float phase=log(1.0+pl*2.2)*0.72*uNearPhaseGain;
   float fluxSc=vis*vFlux*phase;
-  vec3 flux=vec3(fluxSc)*chroma;
+  vec3 flux=vec3(fluxSc)*chroma*vPulseGain;
   float motionLen=length(vMotion);
   vec2 mdir=motionLen>1e-5?vMotion/motionLen:vec2(1.0,0.0);
   vec2 mperp=vec2(-mdir.y,mdir.x);
@@ -2670,6 +2696,7 @@ function renderFrame(time){
     u1f(P.particle,'uPulseFrequency',clamp(S.pulseFrequency,0,5));
     u1f(P.particle,'uPulseStrength',clamp(S.pulseStrength,0,100));
     u1f(P.particle,'uPulseDuration',clamp(S.pulseDuration,0,250)*0.001);
+    u1f(P.particle,'uPulseTint',clamp(S.pulseTint,0,100)*0.01);
     um4(P.particle,'uLightVP',lightVP); u1f(P.particle,'uShadowTexel',1/RT.shadowSize);
     u1f(P.particle,'uChroma',S.chroma); u1f(P.particle,'uNearPhaseGain',NEAR_PHASE_GAIN);
     bindTex(0,RT.shadowTex); u1i(P.particle,'uShadowMap',0);
@@ -2938,7 +2965,7 @@ function frame(now){
       const de=$('diag'); de.style.display='block';
       de.textContent=JSON.stringify({t:+simTime.toFixed(2),frame:stats.frame,fps:Math.round(stats.fps),active:activeParticles,
         w:RT.w,h:RT.h,vol:[RT.vw,RT.vh,QUALITY.volSteps],shadow:RT.shadowSize,lut:LUTMETA.presets[lutIdx].id,
-        alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,brightnessRaw:S.nearBrightness*NEAR_BRIGHT_UNIT,gain:glintGainPerCrystal(),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,pulseFrequency:S.pulseFrequency,pulseStrength:S.pulseStrength,pulseDuration:S.pulseDuration,motionBlur:S.motionBlur,camX:S.camX,camY:S.camY,camZ:S.camZ,glError:gl.getError()});
+        alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,brightnessRaw:S.nearBrightness*NEAR_BRIGHT_UNIT,gain:glintGainPerCrystal(),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,pulseFrequency:S.pulseFrequency,pulseStrength:S.pulseStrength,pulseDuration:S.pulseDuration,pulseTint:S.pulseTint,motionBlur:S.motionBlur,camX:S.camX,camY:S.camY,camZ:S.camZ,glError:gl.getError()});
     }
   }
   if(!loadingHidden){
