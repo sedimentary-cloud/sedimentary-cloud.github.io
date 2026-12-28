@@ -2868,7 +2868,10 @@ function atmosphere(sd){
   const airMass=a=>1/(Math.sin(clamp(a,0.5,90)*DEG)+0.50572*Math.pow(clamp(a,0.5,90)+6.07995,-1.6364));
   const dAM=airMass(altDeg)-airMass(12.5);
   const rTint=Math.exp(-0.039*dAM*0.65), gTint=Math.exp(-0.097*dAM*0.65), bTint=Math.exp(-0.238*dAM*0.65);
-  const zenith=[0.0065*rTint,0.020*gTint,0.062*bTint], horizon=[0.064*rTint,0.105*gTint,0.208*bTint];
+  // A slight green-leaning bias keeps the painted blue just clear of magenta.
+  const skyR=0.96, skyG=1.06;
+  const zenith=[0.0065*skyR*rTint,0.020*skyG*gTint,0.062*bTint];
+  const horizon=[0.064*skyR*rTint,0.105*skyG*gTint,0.208*bTint];
   const horizonWarm=add3(mul3(horizon,0.56),mul3(sunLin,0.125));
   const fogAway=add3(mul3(horizon,0.86),[0.006,0.010,0.020]);
   const fogSun=add3(mul3(horizon,0.50),mul3(sunLin,0.25));
