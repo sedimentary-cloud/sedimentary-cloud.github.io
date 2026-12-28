@@ -1512,6 +1512,7 @@ let expectedCrystalCount = 0;
 let requiredSampleCount = 0;
 let hitFraction = 0;
 let particleSampleWeight = 1;
+let nearRayWeightNorm = 1;
 const SIZE_SHAPE_MIN = 0.5, SIZE_SHAPE_MAX = 8.0;
 const SIZE_RNG_SEED = 0x5EED51E5;
 let sizeRng = mulberry32(SIZE_RNG_SEED), sizeGaussSpare = null;
@@ -1695,6 +1696,10 @@ function updateActiveParticles(cam){
     }
   }
   hitFraction = hitArea / area;
+  // Monte Carlo importance normalization for uniform volume sampling. A ray
+  // proposal is uniform in NDC and depth, while real samples must carry equal
+  // world-volume density even when a crystal-box boundary cuts some rays short.
+  nearRayWeightNorm = hitArea > 0 ? volume / hitArea : 1;
   expectedCrystalCount = S.crystalDensity * volume;
   requiredSampleCount = (expectedCrystalCount > 0 && hitFraction > 0)
     ? expectedCrystalCount / hitFraction : 0;
@@ -2297,7 +2302,7 @@ uniform mat4 uView,uProj;
 uniform vec2 uViewport;
 uniform vec3 uCamPos,uCamR,uCamU,uCamF,uSunDir,uFrameK,uFrameE1,uFrameE2,uWindWorld,uWindWorldDisp;
 uniform vec3 uCrystalMin,uCrystalMax,uHazeMin,uHazeMax;
-uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime;
+uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uRayWeightNorm,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime;
 uniform float uPulseFrequency,uPulseStrength,uPulseDuration,uPulseTint;
 uniform float uFogDensity;
 out vec2 vLocal;
@@ -2418,7 +2423,14 @@ void main(){
   float fade=(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.x)))*(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.y)))
             *smoothstep(0.0,0.35,d-NEAR_MIN)*smoothstep(0.0,0.16*R,R-d);
   float ap=2.8/max(uFStop,0.7);
-  float fLum=uGlintBase*uGlintGain*aScale*aSweepB.y*resp*ap*ap*(uZRef*uZRef)/(d*d)*fade;
+  // Proposal rays are uniform in NDC and uniform in volume along the ray.
+  // Dividing by the NDC hit area and multiplying by the solid-angle Jacobian
+  // makes the resulting particles uniform in world volume for any box cut.
+  float rayVol=(c1*c1*c1-c0*c0*c0)/3.0;
+  float sxN=ndc.x*uTanHalf*uAspect, syN=ndc.y*uTanHalf;
+  float jacN=uTanHalf*uTanHalf*uAspect/pow(1.0+sxN*sxN+syN*syN,1.5);
+  float rayWeight=jacN*rayVol/max(uRayWeightNorm,1e-9);
+  float fLum=uGlintBase*uGlintGain*aScale*rayWeight*aSweepB.y*resp*ap*ap*(uZRef*uZRef)/(d*d)*fade;
   vec3 hA=(uHazeMin-uCamPos)*invRd, hB=(uHazeMax-uCamPos)*invRd;
   vec3 hLo=min(hA,hB), hHi=max(hA,hB);
   float hEnter=max(max(hLo.x,hLo.y),hLo.z), hExit=min(min(hHi.x,hHi.y),hHi.z);
@@ -3193,7 +3205,7 @@ function renderFrame(time){
     u3f(P.particle,'uFrameK',fk); u3f(P.particle,'uFrameE1',fe1); u3f(P.particle,'uFrameE2',fe2);
     u1f(P.particle,'uTime',time); u1f(P.particle,'uFocus',S.focus); u1f(P.particle,'uFStop',S.fstop);
     u1f(P.particle,'uLensFocal',LENS_FOCAL_M); u1f(P.particle,'uDefect',S.defect);
-    u1f(P.particle,'uGlintBase',BASE_GLINT); u1f(P.particle,'uGlintGain',glintGainPerCrystal()); u1f(P.particle,'uZRef',GLINT_ZREF);
+    u1f(P.particle,'uGlintBase',BASE_GLINT); u1f(P.particle,'uGlintGain',glintGainPerCrystal()); u1f(P.particle,'uRayWeightNorm',nearRayWeightNorm); u1f(P.particle,'uZRef',GLINT_ZREF);
     u1f(P.particle,'uSweepRandom',S.glintSweepRandom); u1f(P.particle,'uDriftRandom',S.driftRandom);
     u1f(P.particle,'uExposureTime',(S.paused?0:lastMotionDt)*clamp(S.motionBlur,0,360)/360);
     u1f(P.particle,'uPulseFrequency',clamp(S.pulseFrequency,0,5));
