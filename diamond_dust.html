@@ -2336,9 +2336,11 @@ const float NEAR_MIN=0.75;
 float pulseHash(vec2 p){ vec3 p3=fract(vec3(p.xyx)*0.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
 layout(location=0) in vec4 aLocal;
 layout(location=1) in float aScale;
-layout(location=2) in vec4 aSweepA;
-layout(location=3) in vec4 aSweepB;
+layout(location=2) in vec4 aSweepA0;
+layout(location=3) in vec4 aSweepB0;
 layout(location=4) in vec2 aWindJit;
+layout(location=5) in vec4 aSweepA1;
+layout(location=6) in vec4 aSweepB1;
 uniform mat4 uView,uProj;
 uniform vec2 uViewport;
 uniform vec3 uCamPos,uCamR,uCamU,uCamF,uSunDir,uFrameK,uFrameE1,uFrameE2,uWindWorld,uWindWorldDisp;
@@ -2349,9 +2351,65 @@ uniform float uFogDensity;
 out vec2 vLocal;
 out vec3 vWorld;
 out float vFlux,vCoc;
-out vec3 vPulseGain;
+out vec3 vLobeGain0,vLobeGain1;
 out vec2 vLutUv;
 out vec2 vMotion;
+const vec3 GLINT_LUM=vec3(0.2126,0.7152,0.0722);
+vec3 lobeContribution(vec4 sa, vec4 sb, float baseLum){
+  float sigBase=sb.x;
+  float sig=sigBase*(1.0+0.95*uDefect);
+  float aBase=max(sa.y,1e-9);
+  float rA=clamp((aBase/sigBase-1.25)/1.6,0.0,1.0);
+  float A=sigBase*(2.05+(rA-0.5)*1.6*uSweepRandom);
+  float center=A*(sa.x/aBase)*uSweepRandom;
+  float rate=1.9+((sa.z-1.9)/1.1)*uSweepRandom;
+  float off=center*(1.0+0.35*uDefect)+A*sin(rate*uTime+sa.w)+sb.z*uDefect;
+  float resp=exp(-0.5*(off/sig)*(off/sig));
+  vec3 pg=vec3(1.0);
+  // One Bernoulli pulse event per 0.1 s slot; a triangular envelope sums the
+  // recent slots. Most slots have no event, so test hEv before paying for the
+  // position/amplitude/kind/tint hashes.
+  if(uPulseFrequency>0.001 && uPulseStrength>1.0 && uPulseDuration>0.0001){
+    float dt=0.10;
+    float pu=(uTime+sb.w*23.17)/dt;
+    float cyc=floor(pu), frac=pu-cyc;
+    float p=clamp(uPulseFrequency*dt,0.0,1.0);
+    int slots=int(min(4.0,ceil(uPulseDuration/dt)+1.0));
+    float pulseSum=0.0;
+    vec3 pulseTinted=vec3(0.0);
+    float tiltAmount=clamp(uPulseTint,0.0,1.0);
+    for(int j=0;j<4;j++){
+      if(j>=slots) break;
+      float c=cyc-float(j);
+      vec2 key=vec2(fract(sb.w*97.731+0.123),c);
+      float hEv=pulseHash(key);
+      if(hEv>p) continue;
+      float hPos=pulseHash(key+vec2(13.37,91.13));
+      float hAmp=pulseHash(key+vec2(41.73,17.91));
+      float hKind=pulseHash(key+vec2(79.17,5.31));
+      float x=((frac+float(j))-hPos)*dt/max(uPulseDuration,1e-4);
+      float env=step(0.0,x)*step(x,1.0)*max(0.0,1.0-abs(2.0*x-1.0));
+      float high=8.0+(uPulseStrength-8.0)*hAmp;
+      float peak=mix(2.0+2.0*hAmp,high,step(0.88,hKind));
+      peak=clamp(min(peak,uPulseStrength),1.0,100.0);
+      float add=step(hEv,p)*env*(peak-1.0);
+      pulseSum+=add;
+      if(add>1e-6){
+        float hTint=pulseHash(key+vec2(23.41,57.29));
+        float tilt=(hTint*2.0-1.0)*tiltAmount;
+        vec3 tint=exp(vec3(0.92,0.04,-1.16)*tilt);
+        tint/=dot(tint,GLINT_LUM);
+        pulseTinted+=tint*add;
+      }
+    }
+    float lim=clamp(uPulseStrength,1.0,100.0);
+    float scale=pulseSum>1e-6?min(1.0,(lim-1.0)/pulseSum):1.0;
+    pg=vec3(1.0)+pulseTinted*scale;
+  }
+  float energy=sb.y;
+  if(baseLum*energy*resp*dot(pg,GLINT_LUM)<0.0015) return vec3(0.0);
+  return pg*(energy*resp);
+}
 void main(){
   float R=max(uNearBoundary,NEAR_MIN+1.0);
   float u=clamp(aLocal.z,0.0,1.0);
@@ -2397,70 +2455,6 @@ void main(){
   float ct=clamp(dot(o,uFrameK),-1.0,1.0);
   float thv=acos(ct);
   float phv=atan(dot(o,uFrameE2),dot(o,uFrameE1));
-  float sigBase=aSweepB.x;
-  float sig=sigBase*(1.0+0.95*uDefect);
-  // glintSweepRandom expands/compresses the stored random amplitude, centre
-  // offset and angular rate around their mean (1 = baked baseline, 0 = no sweep randomness).
-  float aBase=max(aSweepA.y,1e-9);
-  float rA=clamp((aBase/sigBase-1.25)/1.6,0.0,1.0);
-  float A=sigBase*(2.05+(rA-0.5)*1.6*uSweepRandom);
-  float center=A*(aSweepA.x/aBase)*uSweepRandom;
-  float rate=1.9+((aSweepA.z-1.9)/1.1)*uSweepRandom;
-  float off=center*(1.0+0.35*uDefect)+A*sin(rate*uTime+aSweepA.w)+aSweepB.z*uDefect;
-  float resp=exp(-0.5*(off/sig)*(off/sig));
-  // Short, heavy-tailed pulses. Each lobe owns a random stream: one Bernoulli
-  // event per 0.1 s slot (probability frequency*dt). We sum the recent slots
-  // touched by the triangular window so pulses can overlap and cross slot
-  // boundaries. This is a state-free discrete-time approximation of a Poisson
-  // spark process. The envelope is never applied to position, sweep or focus.
-  // Each pulse contributes its own increment to a linear-RGB gain, with an
-  // independent warm/cool tilt that makes the extra light lean long or short
-  // wavelength. The baseline glint is not tinted. Zero tilt reduces the three
-  // gain channels to the old scalar brightness path.
-  vec3 pulseGain=vec3(1.0);
-  if(uPulseFrequency>0.001 && uPulseStrength>1.0 && uPulseDuration>0.0001){
-    float dt=0.10;
-    float pu=(uTime+aSweepB.w*23.17)/dt;
-    float cyc=floor(pu), frac=pu-cyc;
-    float p=clamp(uPulseFrequency*dt,0.0,1.0);
-    int slots=int(min(4.0,ceil(uPulseDuration/dt)+1.0));
-    float pulseSum=0.0;
-    vec3 pulseTinted=vec3(0.0);
-    float tiltAmount=clamp(uPulseTint,0.0,1.0);
-    for(int j=0;j<4;j++){
-      if(j>=slots) break;
-      float c=cyc-float(j);
-      vec2 key=vec2(fract(aSweepB.w*97.731+0.123),c);
-      float hEv=pulseHash(key);
-      float hPos=pulseHash(key+vec2(13.37,91.13));
-      float hAmp=pulseHash(key+vec2(41.73,17.91));
-      float hKind=pulseHash(key+vec2(79.17,5.31));
-      float x=((frac+float(j))-hPos)*dt/max(uPulseDuration,1e-4);
-      float env=step(0.0,x)*step(x,1.0)*max(0.0,1.0-abs(2.0*x-1.0));
-      // Most events peak at 2-4x; a 12% heavy tail spreads from 8x to the
-      // current strength ceiling (100x at the top of the slider).
-      float high=8.0+(uPulseStrength-8.0)*hAmp;
-      float peak=mix(2.0+2.0*hAmp,high,step(0.88,hKind));
-      peak=clamp(min(peak,uPulseStrength),1.0,100.0);
-      float add=step(hEv,p)*env*(peak-1.0);
-      // First-order long/short-wave tilt. The baked table stores RGB rather
-      // than a full spectrum, so use a warm/cool linear-RGB axis as the
-      // display approximation: positive leans red, negative leans blue.
-      // Constant Rec.709 luminance keeps the pulse's added brightness equal.
-      pulseSum+=add;
-      if(add>1e-6){
-        float hTint=pulseHash(key+vec2(23.41,57.29));
-        float tilt=(hTint*2.0-1.0)*tiltAmount;
-        vec3 tint=exp(vec3(0.92,0.04,-1.16)*tilt);
-        tint/=dot(tint,vec3(0.2126,0.7152,0.0722));
-        pulseTinted+=tint*add;
-      }
-    }
-    // Preserve the old overall strength ceiling, including overlapping events.
-    float lim=clamp(uPulseStrength,1.0,100.0);
-    float scale=pulseSum>1e-6?min(1.0,(lim-1.0)/pulseSum):1.0;
-    pulseGain=vec3(1.0)+pulseTinted*scale;
-  }
   float fade=(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.x)))*(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.y)))
             *smoothstep(0.0,0.35,d-NEAR_MIN)*smoothstep(0.0,0.16*R,R-d);
   float ap=2.8/max(uFStop,0.7);
@@ -2471,7 +2465,7 @@ void main(){
   float sxN=ndc.x*uTanHalf*uAspect, syN=ndc.y*uTanHalf;
   float jacN=uTanHalf*uTanHalf*uAspect/pow(1.0+sxN*sxN+syN*syN,1.5);
   float rayWeight=jacN*rayVol/max(uRayWeightNorm,1e-9);
-  float fLum=uGlintBase*uGlintGain*aScale*rayWeight*aSweepB.y*resp*ap*ap*(uZRef*uZRef)/(d*d)*fade;
+  float baseLum=uGlintBase*uGlintGain*aScale*rayWeight*ap*ap*(uZRef*uZRef)/(d*d)*fade;
   vec3 hA=(uHazeMin-uCamPos)*invRd, hB=(uHazeMax-uCamPos)*invRd;
   vec3 hLo=min(hA,hB), hHi=max(hA,hB);
   float hEnter=max(max(hLo.x,hLo.y),hLo.z), hExit=min(min(hHi.x,hHi.y),hHi.z);
@@ -2481,9 +2475,14 @@ void main(){
   // so this cubic Taylor form is exact to well under a display code value and
   // avoids an expensive transcendental on every instanced vertex.
   float hazeTau=hazePath*uFogDensity;
-  fLum*=1.0-hazeTau*(1.0-hazeTau*(0.5-hazeTau*0.16666667));
-  float fGainLum=dot(pulseGain,vec3(0.2126,0.7152,0.0722));
-  if(fLum*fGainLum<0.0015 || fade<=0.002 || depth<0.25){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
+  baseLum*=1.0-hazeTau*(1.0-hazeTau*(0.5-hazeTau*0.16666667));
+  if(fade<=0.002 || depth<0.25){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
+  // Both lobes share the same world position, depth, sprite quad and LUT
+  // direction. Evaluate their different sweeps/pulses once per crystal and
+  // carry both radiance vectors through the single quad.
+  vec3 lobeGain0=lobeContribution(aSweepA0,aSweepB0,baseLum);
+  vec3 lobeGain1=lobeContribution(aSweepA1,aSweepB1,baseLum);
+  if(dot(lobeGain0+lobeGain1,vec3(1.0))<=1e-9){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
   vec4 cp=uProj*vp;
   float fPx=0.5*uViewport.y*uProj[1][1];
   float cocPx=(uLensFocal/max(uFStop,0.5))*fPx*abs(depth-uFocus)/(depth*max(uFocus-uLensFocal,0.03));
@@ -2494,7 +2493,8 @@ void main(){
   vec2 corner=vec2(float(gl_VertexID&1)*2.0-1.0,float((gl_VertexID>>1)&1)*2.0-1.0);
   cp.xy+=corner*(halfPx*2.0/uViewport)*cp.w;
   gl_Position=cp;
-  vLocal=corner*halfPx; vWorld=p; vFlux=fLum; vCoc=cocPx; vPulseGain=pulseGain;
+  vLocal=corner*halfPx; vWorld=p; vFlux=baseLum; vCoc=cocPx;
+  vLobeGain0=lobeGain0; vLobeGain1=lobeGain1;
   vLutUv=vec2(abs(phv)/PI,thv/PI);
   vMotion=motionPx;
 }`;
@@ -2504,7 +2504,7 @@ precision highp float;
 in vec2 vLocal;
 in vec3 vWorld;
 in float vFlux,vCoc;
-in vec3 vPulseGain;
+in vec3 vLobeGain0,vLobeGain1;
 in vec2 vLutUv;
 in vec2 vMotion;
 uniform vec3 uSunDir;
@@ -2516,6 +2516,11 @@ uniform float uMountainShadowTexel;
 out vec4 outColor;
 ${GLSL_SHADOW}
 ${GLSL_MOUNTAIN_SHADOW}
+vec3 softLimitGlint(vec3 col){
+  float cm=max(col.r,max(col.g,col.b));
+  if(cm>0.001) col*=2.3*tanh(cm/2.3)/cm;
+  return col;
+}
 void main(){
   float vis=shadowPCF(vWorld+uSunDir*0.055,0.0012,1.0);
   vis*=mountainShadowVol(vWorld+uSunDir*0.055,0.00035);
@@ -2528,7 +2533,7 @@ void main(){
   // angle. This makes the near sparks statistically follow the 2D LUT too.
   float phase=log(1.0+pl*2.2)*0.72*uNearPhaseGain;
   float fluxSc=vis*vFlux*phase;
-  vec3 flux=vec3(fluxSc)*chroma*vPulseGain;
+  vec3 fluxBase=vec3(fluxSc)*chroma;
   float motionLen=length(vMotion);
   vec2 mdir=motionLen>1e-5?vMotion/motionLen:vec2(1.0,0.0);
   vec2 mperp=vec2(-mdir.y,mdir.x);
@@ -2536,10 +2541,10 @@ void main(){
   float sig=0.68;
   float sigAlong=sqrt(sig*sig+motionLen*motionLen/12.0);
   float bmix=smoothstep(0.9,2.2,vCoc);
-  vec3 col=vec3(0.0);
+  float weight=0.0;
   if(bmix<0.999){
     float dotp=exp(-0.5*(perp*perp/(sig*sig)+along*along/(sigAlong*sigAlong)))/(2.0*PI*sig*sigAlong);
-    col+=flux*(1.0-bmix)*dotp;
+    weight+=(1.0-bmix)*dotp;
   }
   if(bmix>0.001){
     float R=max(0.5*vCoc,0.85);
@@ -2556,11 +2561,12 @@ void main(){
     float capsuleArea=PI*R*R+2.0*R*motionLen;
     // Keep the old total flux calibration at zero motion while conserving it
     // as the circular capsule grows with shutter exposure.
-    col+=flux*bmix*shape/max(capsuleArea*(2.598076*0.83/PI),0.5);
+    weight+=bmix*shape/max(capsuleArea*(2.598076*0.83/PI),0.5);
   }
-  // Soft-limit only glint pixels, preserving their colour at the display ceiling.
-  float cm=max(col.r,max(col.g,col.b));
-  if(cm>0.001) col*=2.3*tanh(cm/2.3)/cm;
+  // The two lobes used to be separate additive draws. Keep their separate
+  // soft limits so merging the quads does not change bright-glint energy.
+  vec3 col=softLimitGlint(fluxBase*weight*vLobeGain0)
+          +softLimitGlint(fluxBase*weight*vLobeGain1);
   outColor=vec4(col,1.0);
 }`;
 
@@ -2664,7 +2670,9 @@ const sceneVbo = gl.createBuffer();
   gl.bindVertexArray(null);
 }
 const particleVbo = gl.createBuffer();
-const lobeVbos = [], lobeVaos = [];
+const lobeVbos = [];
+let particleVao = null;
+if(K_LOBES !== 2) throw new Error('near-particle shader expects two glint lobes');
 {
   gl.bindBuffer(gl.ARRAY_BUFFER, particleVbo);
   gl.bufferData(gl.ARRAY_BUFFER, particleData, gl.STATIC_DRAW);
@@ -2673,18 +2681,20 @@ const lobeVbos = [], lobeVaos = [];
     gl.bindBuffer(gl.ARRAY_BUFFER, lv);
     gl.bufferData(gl.ARRAY_BUFFER, lobeData[k].byteLength, gl.DYNAMIC_DRAW);
     lobeVbos.push(lv);
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, particleVbo);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,4,gl.FLOAT,false,28,0); gl.vertexAttribDivisor(0,1);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,1,gl.FLOAT,false,28,16); gl.vertexAttribDivisor(1,1);
-    gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4,2,gl.FLOAT,false,28,20); gl.vertexAttribDivisor(4,1);
-    gl.bindBuffer(gl.ARRAY_BUFFER, lv);
-    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2,4,gl.FLOAT,false,32,0); gl.vertexAttribDivisor(2,1);
-    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3,4,gl.FLOAT,false,32,16); gl.vertexAttribDivisor(3,1);
-    gl.bindVertexArray(null);
-    lobeVaos.push(vao);
   }
+  particleVao = gl.createVertexArray();
+  gl.bindVertexArray(particleVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, particleVbo);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,4,gl.FLOAT,false,28,0); gl.vertexAttribDivisor(0,1);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,1,gl.FLOAT,false,28,16); gl.vertexAttribDivisor(1,1);
+  gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4,2,gl.FLOAT,false,28,20); gl.vertexAttribDivisor(4,1);
+  gl.bindBuffer(gl.ARRAY_BUFFER, lobeVbos[0]);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2,4,gl.FLOAT,false,32,0); gl.vertexAttribDivisor(2,1);
+  gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3,4,gl.FLOAT,false,32,16); gl.vertexAttribDivisor(3,1);
+  gl.bindBuffer(gl.ARRAY_BUFFER, lobeVbos[1]);
+  gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5,4,gl.FLOAT,false,32,0); gl.vertexAttribDivisor(5,1);
+  gl.enableVertexAttribArray(6); gl.vertexAttribPointer(6,4,gl.FLOAT,false,32,16); gl.vertexAttribDivisor(6,1);
+  gl.bindVertexArray(null);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
 }
 function uploadParticleData(){
@@ -3220,9 +3230,10 @@ function renderFrame(time){
   drawFullscreen();
   gl.disable(gl.BLEND);
 
-  // 4) near crystals: the GPU evaluates each sparse lobe, then draws a round
-  //    in-focus dot or a circular aperture disk for defocused light; shutter
-  //    motion sweeps the disk into a round-ended capsule.
+  // 4) near crystals: both lobes share one position/quad, so the vertex shader
+  //    evaluates both and carries two radiance vectors through a single draw.
+  //    Each fragment draws a round in-focus dot or a circular aperture disk;
+  //    shutter motion sweeps the disk into a round-ended capsule.
   const nearOn = S.view !== 'far' && activeParticles > 0;
   if(nearOn){
     gl.bindFramebuffer(gl.FRAMEBUFFER, RT.postFBO);
@@ -3259,10 +3270,8 @@ function renderFrame(time){
     bindTex(0,RT.shadowTex); u1i(P.particle,'uShadowMap',0);
     bindTex(1,lutTex); u1i(P.particle,'uLut',1);
     bindTex(2,RT.shadowFarTex); u1i(P.particle,'uMountainShadowMap',2);
-    for(let k = 0; k < K_LOBES; k++){
-      gl.bindVertexArray(lobeVaos[k]);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, activeParticles);
-    }
+    gl.bindVertexArray(particleVao);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, activeParticles);
     gl.bindVertexArray(null);
     gl.disable(gl.BLEND);
   }
