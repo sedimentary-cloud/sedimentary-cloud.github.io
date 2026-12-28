@@ -1,7 +1,7 @@
 # Diamond Dust 修改索引
 
 用途：把用户提出的修改要求对应到提交和源码入口。查找时优先按符号名搜索，行号会随代码变动。
-最后记录到提交 `0d3f6a4`（2026-12-28）；本索引自身的后续维护见该文件的 Git 历史。
+最后记录到提交 `b0246b6`（2026-12-29）；本索引自身的后续维护见该文件的 Git 历史。
 
 入口：
 - 逻辑与着色器：`tools/diamond-dust.js`
@@ -28,6 +28,7 @@
 | 冰晶盒 Y 最大值恢复 750 m；为近晶加入 Gamma 尺度谱（大冰晶更亮），并加前端形状参数 | `d66d465` | `BOX_DEFAULTS.crystalYMax`；`SIZE_SHAPE_MIN/MAX`、`SIZE_RNG_SEED`、`sizeGaussian`、`sampleGamma`、`nextSizeBrightness`、`refreshCrystalSizes`、`scheduleCrystalSizeRefresh`、`ensureParticleCapacity`、`S.sizeShape`；`diamond-dust.src.html` 的 `sizeShape` 滑杆（0.5–8，默认 2.00）；`__DD__.crystalSizeStats` |
 | 冰晶盒 Y 最小值较高时，地面出现不应有的密集闪光 | `23df533` | `updateActiveParticles` 的 `nearRayWeightNorm = volume / hitArea`；`PARTICLE_VS` 的 `uRayWeightNorm`、`rayVol`、`jacN`、`rayWeight`，对近晶亮度做光线体积与立体角加权；回归用例「crystal Ymin=1 does not overfill lower near-field glints」 |
 | 散射表 8 位对数精度/动态范围不足：改为每通道 16 位 log16、32 个自然对数单位、0 码精确零；上游 ice_halo 散射表导出改为 DDSCT/2 PGF16v1，并兼容旧 DDSCT/1 导入 | `0d3f6a4` | `tools/lut-log16.mjs` 的 `LOG16_RANGE`、`encodeLog16Interleaved`；`geo-pgf-to-diamond-dust.mjs` / `pgom-to-diamond-dust.mjs` / `bake-diamond-dust.mjs` 的 log16 输出与 `out/diamond-dust-lut.json` v5；`diamond-dust.js` 的 `LUT_ENCODING_16`、`readDdsctBuffer`；`diamond-dust.src.html` 的 `lutFile accept`；`ice_halo.html` 的 `DDSCT_PROTOCOL`、`ddsctQuantizeLog16`、`ddsctMakeBlob`、`__ddsctScatter` |
+| 钻石尘光点渲染性能：两个 lobe 共用同一位置、四边形、LUT 与距离路径，合并为每颗晶体一次实例化绘制 | `b0246b6` | `PARTICLE_VS` 的 `aSweepA0/B0`、`aSweepA1/B1`、`lobeContribution`、公共 `baseLum`；`PARTICLE_FS` 的 `vLobeGain0/1` 与逐 lobe `softLimitGlint`；`particleVao` 合并 VAO 与单次 `drawArraysInstanced`；脉冲 `hEv` 提前裁剪 |
 
 ## 前序功能入口
 
