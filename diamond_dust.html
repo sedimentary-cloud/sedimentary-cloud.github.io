@@ -316,11 +316,13 @@ select:hover,select:focus{border-color:var(--line2)}
         </div>
       </details>
 <details class="sec">
-        <summary>近晶闪烁 <span class="tiny">晶面 / 色散 / 脉冲 / 拖影</span></summary>
+        <summary>近晶闪烁 <span class="tiny">晶面 / 尺度 / 色散 / 脉冲 / 拖影</span></summary>
         <div class="secBody">
           <div class="ctrlGrid">
           <label class="ctrl"><div class="ctrlTop"><span>晶面误差</span><output id="defectOut"></output></div>
             <input id="defect" type="range" min="0" max="50" step="0.01"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>尺度谱形状 k</span><output id="sizeShapeOut"></output></div>
+            <input id="sizeShape" type="range" min="0.5" max="8" step="0.1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>闪光色散</span><output id="chromaOut"></output></div>
             <input id="chroma" type="range" min="0" max="3" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>闪光扫动随机性</span><output id="glintSweepRandomOut"></output></div>
@@ -336,7 +338,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>脉冲色偏</span><output id="pulseTintOut"></output></div>
             <input id="pulseTint" type="range" min="0" max="100" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形，方向与角速度来自风、下落和视场；帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">每颗近晶的尺度 X 服从均值归一的 Gamma(k, 1/k) 分布，发光强度按 X² 加权并归一化，平均近场亮度不随 k 变化。k 越小，大小差异越大、亮晶更稀疏；k 越大越均匀。默认 k=2.00。晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形，方向与角速度来自风、下落和视场；帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -514,31 +516,31 @@ const FAST_FLIGHT_SPEED = 25.0;   // double-tap W toggle
 let MOUNTAIN_GRID = null;
 
 // ── Presets & mutable state ──────────────────────────────────────────────────
-// Roomy world-space boxes: X/Z cover the rendered domain, while the vertical
-// range defaults to surface level (0 m) through high sky (200 m).
+// Roomy world-space boxes: X/Z cover the rendered domain. Crystal extents reach
+// high sky (750 m); haze defaults to the lower 200 m layer.
 const BOX_DEFAULTS = {
-  crystalXMin:-1200, crystalXMax:1200, crystalYMin:0, crystalYMax:200, crystalZMin:-1200, crystalZMax:1200,
+  crystalXMin:-1200, crystalXMax:1200, crystalYMin:0, crystalYMax:750, crystalZMin:-1200, crystalZMax:1200,
   hazeXMin:-1200, hazeXMax:1200, hazeYMin:0, hazeYMax:200, hazeZMin:-1200, hazeZMax:1200,
 };
 const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
     windSpeed:1.20, windDir:-28, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
-    lutPreset:'mixed', defect:10, nearBrightness:0.025, farBrightness:1.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    lutPreset:'mixed', defect:10, nearBrightness:0.025, farBrightness:1.0, sizeShape:2.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:52, exposure:0, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-2, camPitch:3.6, projection:0,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
     windSpeed:1.20, windDir:-16, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
-    lutPreset:'plates', defect:10, nearBrightness:0.025, farBrightness:1.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    lutPreset:'plates', defect:10, nearBrightness:0.025, farBrightness:1.0, sizeShape:2.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:50, exposure:0.1, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:5, camPitch:2.4, projection:0,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
     windSpeed:1.20, windDir:-35, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
-    lutPreset:'columns', defect:10, nearBrightness:0.025, farBrightness:1.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    lutPreset:'columns', defect:10, nearBrightness:0.025, farBrightness:1.0, sizeShape:2.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:45, exposure:0.15, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-3.5, camPitch:3.7, projection:0,
   },
@@ -600,7 +602,7 @@ if(S.scene && SCENE_PRESETS[S.scene]){
   }
 }
 if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
-for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearFar','crystalDensity','mieHaze','defect','nearBrightness','farBrightness','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','pulseTint','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection','crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax','hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax']){
+for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearFar','crystalDensity','mieHaze','defect','nearBrightness','farBrightness','sizeShape','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','pulseTint','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection','crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax','hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax']){
   if(QS.get(k) !== null && Number.isFinite(Number(QS.get(k)))) S[k] = Number(QS.get(k));
 }
 for(const k in CAM_LIMITS) S[k] = clamp(S[k], CAM_LIMITS[k][0], CAM_LIMITS[k][1]);
@@ -609,6 +611,7 @@ S.mieHaze = clamp(S.mieHaze, 0, 200);
 S.nearFar = clamp(S.nearFar, 6, 60);
 S.crystalDensity = clamp(S.crystalDensity, 0, 200);
 S.farBrightness = clamp(S.farBrightness, 0, 4);
+S.sizeShape = clamp(S.sizeShape, 0.5, 8);
 for(const k of ['crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax','hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax']) S[k] = clamp(S[k], -1200, 1200);
 S.projection = clamp(Math.round(S.projection), 0, 2);
 S.motionBlur = clamp(S.motionBlur, 0, 360);
@@ -816,6 +819,7 @@ const RANGE_BINDINGS = [
   ['defect', 'defect', v => Math.round(v * 100) + '%'],
   ['nearBrightness', 'nearBrightness', fmtNearBrightness],
   ['farBrightness', 'farBrightness', v => v.toFixed(2) + '×'],
+  ['sizeShape', 'sizeShape', v => 'k=' + v.toFixed(2)],
   ['glintSweepRandom', 'glintSweepRandom', v => v.toFixed(2) + '×'],
   ['motionBlur', 'motionBlur', v => Math.round(v) + '°'],
   ['driftRandom', 'driftRandom', v => v.toFixed(2) + '×'],
@@ -1508,7 +1512,56 @@ let expectedCrystalCount = 0;
 let requiredSampleCount = 0;
 let hitFraction = 0;
 let particleSampleWeight = 1;
-// Particle row: ndcX, ndcY, depthU, fallFactor (dimensionless around 1), renderScale.
+const SIZE_SHAPE_MIN = 0.5, SIZE_SHAPE_MAX = 8.0;
+const SIZE_RNG_SEED = 0x5EED51E5;
+let sizeRng = mulberry32(SIZE_RNG_SEED), sizeGaussSpare = null;
+let sizeRefreshScheduled = false;
+function sizeGaussian(){
+  if(sizeGaussSpare !== null){ const v = sizeGaussSpare; sizeGaussSpare = null; return v; }
+  let u = 0, v = 0;
+  while(u <= 1e-12) u = sizeRng();
+  v = sizeRng();
+  const m = Math.sqrt(-2 * Math.log(u)), a = TAU * v;
+  sizeGaussSpare = m * Math.sin(a);
+  return m * Math.cos(a);
+}
+function sampleGamma(shape){
+  if(shape < 1){
+    let u = 0;
+    while(u <= 1e-12) u = sizeRng();
+    return sampleGamma(shape + 1) * Math.pow(u, 1 / shape);
+  }
+  // Marsaglia–Tsang. A unit-mean size is Gamma(k, 1/k).
+  const d = shape - 1 / 3, c = 1 / Math.sqrt(9 * d);
+  for(;;){
+    let x, z;
+    do { x = sizeGaussian(); z = 1 + c * x; } while(z <= 0);
+    const v = z * z * z, u = sizeRng();
+    if(u < 1 - 0.0331 * x * x * x * x || Math.log(u) < 0.5 * x * x + d * (1 - v + Math.log(v))) return d * v;
+  }
+}
+// A crystal's glint brightness scales with its cross-section (D²). The weight
+// is divided by E[D²] = 1 + 1/k so changing k redistributes brightness without
+// shifting the average near-field level controlled by nearBrightness.
+function nextSizeBrightness(){
+  const k = clamp(S.sizeShape, SIZE_SHAPE_MIN, SIZE_SHAPE_MAX);
+  const x = sampleGamma(k) / k;
+  return x * x / (1 + 1 / k);
+}
+function refreshCrystalSizes(){
+  if(!particleData) return;
+  sizeRng = mulberry32(SIZE_RNG_SEED);
+  sizeGaussSpare = null;
+  for(let i = 0; i < particleCap; i++) particleData[i * 7 + 4] = nextSizeBrightness();
+  if(lobeBuffersReady) uploadParticleData();
+}
+function scheduleCrystalSizeRefresh(){
+  if(sizeRefreshScheduled) return;
+  sizeRefreshScheduled = true;
+  setTimeout(()=>{ sizeRefreshScheduled = false; refreshCrystalSizes(); }, 80);
+}
+// Particle row: ndcX, ndcY, depthU, fallFactor (dimensionless around 1),
+// sizeBrightnessWeight (mean 1, from the Gamma size spectrum).
 // Lobe row: d0, sweepA, omega, phase, sigma0, energy, defectJitter, pulseSeed.
 function fillLobe(i, k){
   const d = lobeData[k], o = i * 8;
@@ -1537,7 +1590,7 @@ function ensureParticleCapacity(need){
     np[o+1] = (nearRng() * 2 - 1) * FIELD_NDC;
     np[o+2] = nearRng();
     np[o+3] = (0.24 + 0.40 * (0.35 + 0.65 * nearRng())) / FALL_FACTOR_MEAN;
-    np[o+4] = 0.55 + 0.95 * nearRng();
+    np[o+4] = nextSizeBrightness();
     np[o+5] = nearRng() * 2 - 1;   // per-crystal wind-direction jitter (scaled by driftRandom)
     np[o+6] = nearRng() * 2 - 1;   // per-crystal wind-speed jitter (scaled by driftRandom)
   }
@@ -2581,9 +2634,13 @@ const lobeVbos = [], lobeVaos = [];
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
 }
-function uploadParticleBuffers(){
+function uploadParticleData(){
   gl.bindBuffer(gl.ARRAY_BUFFER, particleVbo);
   gl.bufferData(gl.ARRAY_BUFFER, particleData, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+}
+function uploadParticleBuffers(){
+  uploadParticleData();
   for(let k = 0; k < K_LOBES; k++){
     gl.bindBuffer(gl.ARRAY_BUFFER, lobeVbos[k]);
     gl.bufferData(gl.ARRAY_BUFFER, lobeData[k], gl.DYNAMIC_DRAW);
@@ -3300,6 +3357,10 @@ function onParamChange(key){
   } else if(key==='farBrightness'){
     S.farBrightness = clamp(S.farBrightness, FAR_BRIGHT_MIN, FAR_BRIGHT_MAX);
     syncRange('farBrightness');
+  } else if(key==='sizeShape'){
+    S.sizeShape = clamp(S.sizeShape, SIZE_SHAPE_MIN, SIZE_SHAPE_MAX);
+    syncRange('sizeShape');
+    scheduleCrystalSizeRefresh();
   } else if(key==='mieHaze'){
     S.mieHaze = clamp(S.mieHaze, 0, 200);
     syncRange('mieHaze');
@@ -3311,6 +3372,7 @@ function onParamChange(key){
 }
 function applyScenePreset(name){
   const p=SCENE_PRESETS[name]; if(!p) return;
+  const prevSizeShape = S.sizeShape;
   S.scene=name;
   for(const k in p) S[k]=p[k];
   lutIdx=Math.max(0,LUTMETA.presets.findIndex(x=>x.id===S.lutPreset));
@@ -3318,6 +3380,7 @@ function applyScenePreset(name){
   updateActiveParticles(cameraMatrices());
   uploadActiveLut();
   syncControls();
+  if(S.sizeShape !== prevSizeShape) scheduleCrystalSizeRefresh();
 }
 document.querySelectorAll('#presetRow .presetBtn').forEach(b=>{
   b.addEventListener('click',()=>applyScenePreset(b.dataset.scene));
@@ -3515,7 +3578,7 @@ function frame(now){
       const de=$('diag'); de.style.display='block';
       de.textContent=JSON.stringify({t:+simTime.toFixed(2),frame:stats.frame,fps:Math.round(stats.fps),active:activeParticles,
         w:RT.w,h:RT.h,vol:[RT.vw,RT.vh,QUALITY.volSteps],shadow:RT.shadowSize,lut:LUTMETA.presets[lutIdx].id,
-        alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,farBrightness:S.farBrightness,gain:glintGainPerCrystal(),crystalDensity:S.crystalDensity,crystalBox:[S.crystalXMin,S.crystalXMax,S.crystalYMin,S.crystalYMax,S.crystalZMin,S.crystalZMax],hazeBox:[S.hazeXMin,S.hazeXMax,S.hazeYMin,S.hazeYMax,S.hazeZMin,S.hazeZMax],expected:+expectedCrystalCount.toFixed(2),samples:Math.round(requiredSampleCount),hit:+hitFraction.toFixed(5),weight:+particleSampleWeight.toFixed(5),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,pulseFrequency:S.pulseFrequency,pulseStrength:S.pulseStrength,pulseDuration:S.pulseDuration,pulseTint:S.pulseTint,motionBlur:S.motionBlur,camX:S.camX,camY:S.camY,camZ:S.camZ,glError:gl.getError()});
+        alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,farBrightness:S.farBrightness,sizeShape:S.sizeShape,gain:glintGainPerCrystal(),crystalDensity:S.crystalDensity,crystalBox:[S.crystalXMin,S.crystalXMax,S.crystalYMin,S.crystalYMax,S.crystalZMin,S.crystalZMax],hazeBox:[S.hazeXMin,S.hazeXMax,S.hazeYMin,S.hazeYMax,S.hazeZMin,S.hazeZMax],expected:+expectedCrystalCount.toFixed(2),samples:Math.round(requiredSampleCount),hit:+hitFraction.toFixed(5),weight:+particleSampleWeight.toFixed(5),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,pulseFrequency:S.pulseFrequency,pulseStrength:S.pulseStrength,pulseDuration:S.pulseDuration,pulseTint:S.pulseTint,motionBlur:S.motionBlur,camX:S.camX,camY:S.camY,camZ:S.camZ,glError:gl.getError()});
     }
   }
   if(!loadingHidden){
@@ -3535,6 +3598,17 @@ window.__DD__ = {
   get state(){ return S; },
   get stats(){ return stats; },
   get population(){ return {expected:expectedCrystalCount,required:requiredSampleCount,hit:hitFraction,active:activeParticles,weight:particleSampleWeight,gain:glintGainPerCrystal()}; },
+  get crystalSizeStats(){
+    const n = Math.min(activeParticles, particleCap);
+    if(!n || !particleData) return {n:0, shape:S.sizeShape};
+    let sum = 0, sum2 = 0, min = Infinity, max = 0;
+    for(let i = 0; i < n; i++){
+      const w = particleData[i * 7 + 4];
+      sum += w; sum2 += w * w; if(w < min) min = w; if(w > max) max = w;
+    }
+    const mean = sum / n;
+    return {n, shape:S.sizeShape, mean, cv:Math.sqrt(Math.max(0, sum2 / n - mean * mean)) / Math.max(mean, 1e-12), min, max};
+  },
   get flightSpeed(){ return fastFlight ? FAST_FLIGHT_SPEED : FLIGHT_SPEED; },
   get time(){ return simTime; },
   setTime(t){ simTime=Number(t)||0; resetWindDisplacement(simTime); },
