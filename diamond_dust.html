@@ -369,7 +369,7 @@ select:hover,select:focus{border-color:var(--line2)}
         <div class="secBody">
           <div class="ctrlGrid">
           <label class="ctrl"><div class="ctrlTop"><span>风速</span><output id="windSpeedOut"></output></div>
-            <input id="windSpeed" type="range" min="0" max="2.5" step="0.05"></label>
+            <input id="windSpeed" type="range" min="0" max="10" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>风速起伏</span><output id="windGustOut"></output></div>
             <input id="windGust" type="range" min="0" max="100" step="1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>风向</span><output id="windDirOut"></output></div>
@@ -514,32 +514,31 @@ const FAST_FLIGHT_SPEED = 25.0;   // double-tap W toggle
 let MOUNTAIN_GRID = null;
 
 // ── Presets & mutable state ──────────────────────────────────────────────────
-// Roomy world-space boxes covering the rendered domain by default. They are
-// intentionally at the slider limits, so the initial view matches the radial
-// phase; narrowing them is the geometric edit.
+// Roomy world-space boxes: X/Z cover the rendered domain, while the vertical
+// range defaults to surface level (0 m) through high sky (200 m).
 const BOX_DEFAULTS = {
-  crystalXMin:-1200, crystalXMax:1200, crystalYMin:-1200, crystalYMax:1200, crystalZMin:-1200, crystalZMax:1200,
-  hazeXMin:-1200, hazeXMax:1200, hazeYMin:-1200, hazeYMax:1200, hazeZMin:-1200, hazeZMax:1200,
+  crystalXMin:-1200, crystalXMax:1200, crystalYMin:0, crystalYMax:200, crystalZMin:-1200, crystalZMax:1200,
+  hazeXMin:-1200, hazeXMax:1200, hazeYMin:0, hazeYMax:200, hazeZMin:-1200, hazeZMax:1200,
 };
 const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
     windSpeed:1.20, windDir:-28, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
-    lutPreset:'mixed', defect:10, nearBrightness:0.025, farBrightness:1.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    lutPreset:'mixed', defect:10, nearBrightness:0.025, farBrightness:1.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:52, exposure:0, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-2, camPitch:3.6, projection:0,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
     windSpeed:1.20, windDir:-16, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
-    lutPreset:'plates', defect:10, nearBrightness:0.025, farBrightness:1.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    lutPreset:'plates', defect:10, nearBrightness:0.025, farBrightness:1.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:50, exposure:0.1, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:5, camPitch:2.4, projection:0,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
     windSpeed:1.20, windDir:-35, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
-    lutPreset:'columns', defect:10, nearBrightness:0.025, farBrightness:1.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    lutPreset:'columns', defect:10, nearBrightness:0.025, farBrightness:1.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:45, exposure:0.15, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-3.5, camPitch:3.7, projection:0,
   },
@@ -613,6 +612,7 @@ S.farBrightness = clamp(S.farBrightness, 0, 4);
 for(const k of ['crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax','hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax']) S[k] = clamp(S[k], -1200, 1200);
 S.projection = clamp(Math.round(S.projection), 0, 2);
 S.motionBlur = clamp(S.motionBlur, 0, 360);
+S.windSpeed = clamp(S.windSpeed, 0, 10);
 S.windGust = clamp(S.windGust, 0, 100);
 S.windVeer = clamp(S.windVeer, 0, 90);
 S.windPeriod = clamp(S.windPeriod, 3, 60);
@@ -3294,6 +3294,9 @@ function onParamChange(key){
   } else if(key==='nearFar'){
     S.nearFar = clamp(S.nearFar, 6, 60);
     syncRange('nearFar');
+  } else if(key==='windSpeed'){
+    S.windSpeed = clamp(S.windSpeed, 0, 10);
+    syncRange('windSpeed');
   } else if(key==='farBrightness'){
     S.farBrightness = clamp(S.farBrightness, FAR_BRIGHT_MIN, FAR_BRIGHT_MAX);
     syncRange('farBrightness');
