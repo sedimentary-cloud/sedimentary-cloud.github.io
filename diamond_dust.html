@@ -227,19 +227,27 @@ select:hover,select:focus{border-color:var(--line2)}
         </div>
       </details>
 <details class="sec" open>
-        <summary>远近与大气 <span class="tiny">亮度 / 尘量 / 霾</span></summary>
+        <summary>远近与大气 <span class="tiny">区域 / 密度 / 亮度 / 霾</span></summary>
         <div class="secBody">
           <div class="ctrlGrid">
           <label class="ctrl"><div class="ctrlTop"><span>远近分界</span><output id="nearFarOut"></output></div>
             <input id="nearFar" type="range" min="6" max="60" step="1"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>近晶亮度</span><output id="nearBrightnessOut"></output></div>
+          <label class="ctrl"><div class="ctrlTop"><span>冰晶散射强度</span><output id="nearBrightnessOut"></output></div>
             <input id="nearBrightness" type="range" min="-2" max="0.3010299957" step="0.001"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>远处尘量</span><output id="farDensityOut"></output></div>
-            <input id="farDensity" type="range" min="0" max="50" step="1"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>冰晶密度</span><output id="crystalDensityOut"></output></div>
+            <input id="crystalDensity" type="range" min="0" max="200" step="1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>Mie 霾浓度</span><output id="mieHazeOut"></output></div>
             <input id="mieHaze" type="range" min="0" max="200" step="1"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>冰晶近端</span><output id="crystalNearOut"></output></div>
+            <input id="crystalNear" type="range" min="0" max="1200" step="1"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>冰晶远端</span><output id="crystalFarOut"></output></div>
+            <input id="crystalFar" type="range" min="0" max="1200" step="1"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>霾近端</span><output id="hazeNearOut"></output></div>
+            <input id="hazeNear" type="range" min="0" max="1200" step="1"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>霾远端</span><output id="hazeFarOut"></output></div>
+            <input id="hazeFar" type="range" min="0" max="1200" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">「近晶亮度」调近处逐颗冰晶的总亮度，「远处尘量」调远处由散射表积分成的尘雾亮度，两者共同决定近 / 远场的亮度比例；「远近分界」决定从哪一深度开始由逐颗显示切换为体积尘雾。近处逐颗显示，小于「远近分界」的冰晶计入近晶；更远处由同一张散射表积分。远处尘量是相对密度，不是某个有界区间里的总数：从「远近分界」起一直积分到实际可见深度，不设绝对距离或高度上限，高度方向也按同一密度处理；同样立体角里越远冰晶越多。物体与大气共用消光路径：τ_total=τ_Mie+τ_尘，物体颜色按 e^(−τ_total) 衰减，再叠加 Mie 霾散射与远尘散射表散射。天空底图是大气入辐射边界，不重复消光；「Mie 霾浓度」也改变背景天空，0% 更清透偏深蓝，100% 为当前渐变，200% 更偏灰白。Mie 背景霾的基准消光系数为 0.0010/m（从 5 m 起连续），「Mie 霾浓度」100% 对应此基准，0% 关闭、最高 200%。近晶亮度以 100 万颗为基准（1.00× = 100 万颗时每颗增益 0.005，可调范围 0.01×–2.00×）；增减近晶数量时，系统会自动反向调整每颗的增益，保持近场总亮度不变。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">「远近分界」是硬性的逐晶截止：只有它以内、且位于冰晶区域内的晶体才逐颗显示，之外只作为远场尘雾平均。「冰晶近端 / 远端」是相对相机的绝对距离带；它与远近分界没有交集时不会生成逐晶光点，交集很小时只会留下对应数量的少量光点。冰晶数量不再固定：预期逐晶数由「冰晶密度 × 可见交集体积」得到；超过 100 万颗上限后只保留上限数量并增加每颗的采样权重，亮度仍随实际晶体量变化。「冰晶散射强度」是单颗冰晶的亮度倍率，不随数量反向调整，因此总亮度会随晶体数量增减。远场不再有独立尘量：它与逐晶层共用冰晶密度和散射截面，只积分远近分界以外的冰晶区域。「霾近端 / 远端」是独立的绝对距离带，霾只在该区间内消光与散射，背景天空的霾色也随该区间沿视线占用的路径长度缩放；位于光点前的霾会按透过率削弱逐晶闪光。物体与大气共用消光路径：τ_total=τ_Mie+τ_尘，物体颜色按 e^(−τ_total) 衰减，再叠加 Mie 霾散射与远尘散射表散射。「Mie 霾浓度」也改变背景天空，0% 更清透偏深蓝，100% 为当前渐变，200% 更偏灰白。Mie 基准消光系数为 0.0010/m，「Mie 霾浓度」100% 对应此基准，0% 关闭、最高 200%。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -299,7 +307,7 @@ select:hover,select:focus{border-color:var(--line2)}
         </div>
       </details>
 <details class="sec">
-        <summary>风与粒子 <span class="tiny">时变风场 / 下落 / 数量</span></summary>
+        <summary>风与粒子 <span class="tiny">时变风场 / 下落 / 随机性</span></summary>
         <div class="secBody">
           <div class="ctrlGrid">
           <label class="ctrl"><div class="ctrlTop"><span>风速</span><output id="windSpeedOut"></output></div>
@@ -316,10 +324,8 @@ select:hover,select:focus{border-color:var(--line2)}
             <input id="fallSpeed" type="range" min="0" max="2" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>漂移随机性</span><output id="driftRandomOut"></output></div>
             <input id="driftRandom" type="range" min="0" max="2" step="0.05"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>近晶数量</span><output id="nearDensityOut"></output></div>
-            <input id="nearDensity" type="range" min="0" max="100" step="0.01"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">风速、风向是基准值；风速起伏、风向摆动和变化周期控制一个全局统一的时变风场。风速起伏是相对基准的百分比，风向摆动是相对基准的度数，变化周期是阵风的大致周期（秒）；0% 或 0° 可关闭对应变化。所有近晶共享同一条平滑基准风，再由「漂移随机性」叠加每颗冰晶固定的方向/速度差异（不随时间变化）；远尘体积噪声也跟随这条时变基准风漂移。近晶场比可见视场略宽，画面边缘保留连续闪光。风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。近晶数量按当前可见场内的颗粒数计；增减近晶数量时，系统会自动反向调整每颗的闪耀增益，保持近场总亮度不变。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">风速、风向是基准值；风速起伏、风向摆动和变化周期控制一个全局统一的时变风场。风速起伏是相对基准的百分比，风向摆动是相对基准的度数，变化周期是阵风的大致周期（秒）；0% 或 0° 可关闭对应变化。所有近晶共享同一条平滑基准风，再由「漂移随机性」叠加每颗冰晶固定的方向/速度差异（不随时间变化）；远尘体积噪声也跟随这条时变基准风漂移。近晶场比可见视场略宽，画面边缘保留连续闪光。风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -445,21 +451,21 @@ const CAM_LIMITS = { camX:[-4.5,4.5], camY:[0.8,30], camZ:[-12,14] };
 const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
-    windSpeed:1.20, windDir:-28, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
+    windSpeed:1.20, windDir:-28, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalNear:0, crystalFar:1150, crystalDensity:69, hazeNear:5, hazeFar:1150, mieHaze:100,
     lutPreset:'mixed', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:52, exposure:0, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-2, camPitch:3.6, projection:0,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
-    windSpeed:1.20, windDir:-16, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
+    windSpeed:1.20, windDir:-16, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalNear:0, crystalFar:1150, crystalDensity:69, hazeNear:5, hazeFar:1150, mieHaze:100,
     lutPreset:'plates', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:50, exposure:0.1, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:5, camPitch:2.4, projection:0,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
-    windSpeed:1.20, windDir:-35, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearDensity:40, nearFar:25, farDensity:7, mieHaze:100,
+    windSpeed:1.20, windDir:-35, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalNear:0, crystalFar:1150, crystalDensity:69, hazeNear:5, hazeFar:1150, mieHaze:100,
     lutPreset:'columns', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:45, exposure:0.15, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-3.5, camPitch:3.7, projection:0,
@@ -522,11 +528,17 @@ if(S.scene && SCENE_PRESETS[S.scene]){
   }
 }
 if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
-for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearDensity','nearFar','farDensity','mieHaze','defect','nearBrightness','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','pulseTint','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection']){
+for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearFar','crystalNear','crystalFar','crystalDensity','hazeNear','hazeFar','mieHaze','defect','nearBrightness','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','pulseTint','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection']){
   if(QS.get(k) !== null && Number.isFinite(Number(QS.get(k)))) S[k] = Number(QS.get(k));
 }
 for(const k in CAM_LIMITS) S[k] = clamp(S[k], CAM_LIMITS[k][0], CAM_LIMITS[k][1]);
 S.mieHaze = clamp(S.mieHaze, 0, 200);
+S.nearFar = clamp(S.nearFar, 6, 60);
+S.crystalDensity = clamp(S.crystalDensity, 0, 200);
+S.crystalNear = clamp(S.crystalNear, 0, 1200);
+S.crystalFar = clamp(S.crystalFar, 0, 1200);
+S.hazeNear = clamp(S.hazeNear, 0, 1200);
+S.hazeFar = clamp(S.hazeFar, 0, 1200);
 S.projection = clamp(Math.round(S.projection), 0, 2);
 S.motionBlur = clamp(S.motionBlur, 0, 360);
 S.windGust = clamp(S.windGust, 0, 100);
@@ -704,16 +716,18 @@ function ddsctToFoldedTable(d){
 }
 
 // ── UI wiring helpers ─────────────────────────────────────────────────────────
-const NEAR_BRIGHT_UNIT = 0.005; // 1.00x = old 0.005 at 1,000,000 crystals
+// Per-crystal glint radiance unit. The old fixed-total calibration matched the
+// default scene at 400k crystals; that total is no longer held constant.
+const NEAR_BRIGHT_UNIT = 0.0125;
 const NEAR_BRIGHT_MIN = 0.01, NEAR_BRIGHT_MAX = 2.0;
 function fmtNearBrightness(v){
   v = clamp(v, NEAR_BRIGHT_MIN, NEAR_BRIGHT_MAX);
   return (v < 1 ? v.toFixed(3) : v.toFixed(2)) + '×';
 }
-// Per-crystal glint gain is derived from the total near brightness; NP_MAX = 1,000,000
-// is the calibration count (nearBrightness 1.00 -> per-crystal gain 0.005 at 1M crystals).
+// Per-crystal gain depends only on the scattering-strength control and, above
+// the sample cap, the sampling weight. It is not divided by the particle count.
 function glintGainPerCrystal(){
-  return S.nearBrightness * NEAR_BRIGHT_UNIT * NP_MAX / Math.max(activeParticles, 1);
+  return S.nearBrightness * NEAR_BRIGHT_UNIT * particleSampleWeight;
 }
 const RANGE_BINDINGS = [
   ['sunAz', 'sunAz', v => (v > 0 ? '+' : '') + Math.round(v) + '°'],
@@ -723,9 +737,12 @@ const RANGE_BINDINGS = [
   ['windVeer', 'windVeer', v => Math.round(v) + '°'],
   ['windPeriod', 'windPeriod', v => Math.round(v) + ' s'],
   ['fallSpeed', 'fallSpeed', v => v.toFixed(2) + ' m/s'],
-  ['nearDensity', 'nearDensity', v => Math.round(v / 100 * NP_MAX).toLocaleString('en-US') + ' 颗'],
   ['nearFar', 'nearFar', v => Math.round(v) + ' m'],
-  ['farDensity', 'farDensity', v => Math.round(v) + '%'],
+  ['crystalNear', 'crystalNear', v => Math.round(v) + ' m'],
+  ['crystalFar', 'crystalFar', v => Math.round(v) + ' m'],
+  ['crystalDensity', 'crystalDensity', v => Math.round(v) + ' 颗/m³'],
+  ['hazeNear', 'hazeNear', v => Math.round(v) + ' m'],
+  ['hazeFar', 'hazeFar', v => Math.round(v) + ' m'],
   ['mieHaze', 'mieHaze', v => Math.round(v) + '%'],
   ['defect', 'defect', v => Math.round(v * 100) + '%'],
   ['nearBrightness', 'nearBrightness', fmtNearBrightness],
@@ -1343,19 +1360,24 @@ const MESH = buildSceneMesh();
 const MESH_VERTEX_COUNT = MESH.length / 13;
 
 
-// ── Near crystals: FOV-only glint field, importance-sampled from the 2D LUT ───
-// Only crystals that can be seen in the current frustum are represented. Their
-// depths follow a uniform-volume d² distribution up to the adjustable near/far
-// boundary. Each lobe sweeps a small angle in the camera tangent plane, so a
-// crystal flashes briefly as the lobe crosses the line of sight. The LUT is used
-// as the 2D angular brightness/colour map at the particle's current view angle.
-// The NDC field is wider than the visible frustum so edge glints never hit an
-// artificial density/fade boundary; visible density stays the same.
+// ── Near crystals: FOV-only glint field inside the crystal distance band ──────
+// Only crystals visible in the current frustum are represented. Their depths
+// are volume-sampled from the intersection of the absolute crystal band with
+// the near side of the 30 m-style hard hand-off. The expected count comes from
+// crystalDensity times that visible volume; above NP_MAX the sample carries a
+// weight instead of having its total brightness silently renormalised. Each
+// lobe sweeps a small angle in the camera tangent plane, so a crystal flashes
+// briefly as the lobe crosses the line of sight. The LUT is used as the 2D
+// angular brightness/colour map at the particle's current view angle. The NDC
+// field is wider than the visible frustum so edge glints keep their coverage.
 const FIELD_NDC = 1.20;
 const NP_MAX = 1000000, K_LOBES = 2;
 const FALL_FACTOR_MEAN = 0.51; // old per-crystal mean; normalised so S.fallSpeed is in m/s
 const NEAR_MIN_DIST = 0.75;
 const BASE_GLINT = 300.0, GLINT_ZREF = 10.0, NEAR_PHASE_GAIN = 2.3;
+// Crystals/m^3 -> extinction/m. Calibrated so density 69 reproduces the previous
+// default farDust density (farDensity 7%) without a separate far-density slider.
+const CRYSTAL_SIGMA = (0.0003 * 7 / 100) / 69;
 let lobeBuffersReady = false;
 const nearRng = mulberry32(0x51F7E2D3);
 const cdfRng = mulberry32(0xA13F55C1);
@@ -1364,6 +1386,8 @@ let particleData = null;
 let lobeData = [];
 let particleCap = 0;
 let activeParticles = 0;
+let expectedCrystalCount = 0;
+let particleSampleWeight = 1;
 // Particle row: ndcX, ndcY, depthU, fallFactor (dimensionless around 1), renderScale.
 // Lobe row: d0, sweepA, omega, phase, sigma0, energy, defectJitter, pulseSeed.
 function fillLobe(i, k){
@@ -1409,11 +1433,30 @@ function refreshAllLobes(){
   for(let i = 0; i < particleCap; i++) for(let k = 0; k < K_LOBES; k++) fillLobe(i, k);
   if(lobeBuffersReady) uploadParticleBuffers();
 }
-function updateActiveParticles(){
-  activeParticles = Math.max(0, Math.min(NP_MAX, Math.round(S.nearDensity / 100 * NP_MAX)));
+function crystalGlintRange(){
+  const lo = Math.max(NEAR_MIN_DIST, S.crystalNear);
+  const hi = Math.min(S.nearFar, S.crystalFar);
+  return hi > lo ? [lo, hi] : null;
+}
+function updateActiveParticles(aspect = 1, tanHalf = Math.tan(S.fov * DEG / 2)){
+  expectedCrystalCount = 0;
+  const range = crystalGlintRange();
+  if(range){
+    const a = FIELD_NDC * tanHalf * aspect, b = FIELD_NDC * tanHalf;
+    const omega = 4 * Math.atan(a * b / Math.sqrt(1 + a * a + b * b));
+    const [lo, hi] = range;
+    expectedCrystalCount = S.crystalDensity * omega * (hi*hi*hi - lo*lo*lo) / 3;
+  }
+  activeParticles = Math.min(NP_MAX, Math.max(0, Math.round(expectedCrystalCount)));
+  particleSampleWeight = (expectedCrystalCount > NP_MAX && activeParticles > 0)
+    ? expectedCrystalCount / activeParticles : 1;
   ensureParticleCapacity(activeParticles);
 }
-updateActiveParticles();
+{
+  const c = document.getElementById('view');
+  const aspect = c && c.clientWidth > 0 ? c.clientWidth / Math.max(c.clientHeight, 1) : 1;
+  updateActiveParticles(aspect, Math.tan(S.fov * DEG / 2));
+}
 
 // ── WebGL2 renderer ───────────────────────────────────────────────────────────
 const stage = $('stage');
@@ -1860,6 +1903,7 @@ uniform mat4 uLightVP;
 uniform float uShadowTexel;
 uniform vec3 uCamPos,uCamF,uCamR,uCamU,uSunDir,uSunColor,uFogAway,uFogSun,uWindAdvect;
 uniform float uTanHalf,uAspect,uNear,uFar,uDustSigma,uFogDensity,uTime,uNearBoundary;
+uniform float uCrystalNear,uCrystalFar,uHazeNear,uHazeFar;
 uniform int uVolSteps;
 out vec4 outColor;
 ${GLSL_NOISE}
@@ -1870,11 +1914,11 @@ void main(){
   float depth=texture(uSceneDepth,vUv).r;
   float viewZ=2.0*uNear*uFar/(uFar+uNear-(depth*2.0-1.0)*(uFar-uNear));
   float fwd=max(dot(rd,uCamF),1e-4);
-  // Far dust is a density field, not a bounded slab. The near/far boundary is
-  // only the hand-off from explicit near crystals; integration continues through
-  // the whole visible depth, with no absolute height or ray-distance cutoff.
+  // The near/far boundary is a hard hand-off. Far dust integrates only the
+  // crystal distance band beyond it; haze uses its own independent band.
   float tEnd=viewZ/fwd;
-  float tStart=max(0.30,uNearBoundary);
+  float tStart=max(max(0.30,uNearBoundary),uCrystalNear);
+  float tStop=min(tEnd,uCrystalFar);
   float skyMask=step(0.99999,depth);
 
   // Unified atmosphere, Mie-haze component. The old empirical fog is now
@@ -1885,11 +1929,12 @@ void main(){
   vec3 sunH=normalize(vec3(uSunDir.x,0.0,uSunDir.z));
   float sunSide=pow(max(dot(rdh,sunH),0.0),5.0);
   vec3 hazeCol=mix(uFogAway,uFogSun,sunSide*0.8);
-  float hazeT=exp(-max(tEnd-5.0,0.0)*uFogDensity);
+  float hazePath=max(0.0,min(tEnd,uHazeFar)-uHazeNear);
+  float hazeT=exp(-hazePath*uFogDensity);
   float hazeOpacity=(1.0-skyMask)*(1.0-hazeT);
   vec3 col=hazeCol*hazeOpacity;
   float dustT=1.0;
-  if(tEnd>tStart+0.05 && uDustSigma>0.00001){
+  if(tStop>tStart+0.05 && uDustSigma>0.00001){
     float theta=acos(clamp(dot(uSunDir,rd),-1.0,1.0));
     vec3 k=-uSunDir, up=vec3(0.0,1.0,0.0), o=-rd;
     vec3 e1=normalize(up-dot(up,k)*k);
@@ -1897,9 +1942,8 @@ void main(){
     float phi=abs(atan(dot(o,e2),dot(o,e1)));
     vec3 rawPhase=texture(uLut,vec2(phi/PI,theta/PI)).rgb;
     vec3 phase=log(1.0+rawPhase*2.2)*0.72;
-    // Geometric sample spacing covers the short near-far transition densely and
-    // still reaches distant snow/mountains without an absolute range limit.
-    float logSpan=log(tEnd/tStart);
+    // Geometric sample spacing covers the short near-far transition densely.
+    float logSpan=log(tStop/tStart);
     float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
     float tauScatter=0.0, tauExtinct=0.0;
     for(int i=0;i<32;i++){
@@ -1945,8 +1989,9 @@ layout(location=4) in vec2 aWindJit;
 uniform mat4 uView,uProj;
 uniform vec2 uViewport;
 uniform vec3 uCamPos,uCamR,uCamU,uCamF,uSunDir,uFrameK,uFrameE1,uFrameE2,uWindWorld,uWindWorldDisp;
-uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime;
+uniform float uTanHalf,uAspect,uNearBoundary,uCrystalLo,uCrystalHi,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime;
 uniform float uPulseFrequency,uPulseStrength,uPulseDuration,uPulseTint;
+uniform float uFogDensity,uHazeNear,uHazeFar;
 out vec2 vLocal;
 out vec3 vWorld;
 out float vFlux,vCoc;
@@ -1956,7 +2001,9 @@ out vec2 vMotion;
 void main(){
   float R=max(uNearBoundary,NEAR_MIN+1.0);
   float u=clamp(aLocal.z,0.0,1.0);
-  float d=pow(NEAR_MIN*NEAR_MIN*NEAR_MIN + u*(R*R*R-NEAR_MIN*NEAR_MIN*NEAR_MIN),1.0/3.0);
+  float lo3=uCrystalLo*uCrystalLo*uCrystalLo;
+  float hi3=uCrystalHi*uCrystalHi*uCrystalHi;
+  float d=pow(lo3+u*(hi3-lo3),1.0/3.0);
   // Per-crystal wind direction/speed jitter around the global wind, and the
   // existing fall-speed spread compressed/expanded around its mean by driftRandom.
   float jitAng=aWindJit.x*uDriftRandom*0.3141592654;
@@ -2054,6 +2101,12 @@ void main(){
             *smoothstep(0.0,0.35,d-NEAR_MIN)*smoothstep(0.0,0.16*R,R-d);
   float ap=2.8/max(uFStop,0.7);
   float fLum=uGlintBase*uGlintGain*aScale*aSweepB.y*resp*ap*ap*(uZRef*uZRef)/(d*d)*fade;
+  float hazePath=max(0.0,min(d,uHazeFar)-uHazeNear);
+  // Within the near-field cap the per-glint haze optical depth is at most 0.12,
+  // so this cubic Taylor form is exact to well under a display code value and
+  // avoids an expensive transcendental on every instanced vertex.
+  float hazeTau=hazePath*uFogDensity;
+  fLum*=1.0-hazeTau*(1.0-hazeTau*(0.5-hazeTau*0.16666667));
   float fGainLum=dot(pulseGain,vec3(0.2126,0.7152,0.0722));
   if(fLum*fGainLum<0.0015 || fade<=0.002 || depth<0.25){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
   vec4 cp=uProj*vp;
@@ -2574,6 +2627,12 @@ function renderFrame(time){
   const windNow = windAtTime(time);
   const windAdvect = [windDispX*WIND_ADVECT_SCALE,0,windDispZ*WIND_ADVECT_SCALE];
   const cam = cameraMatrices();
+  updateActiveParticles(cam.aspect, cam.tanHalf);
+  const glintRange = crystalGlintRange();
+  const fogDensity = MIE_SIGMA * clamp(S.mieHaze,0,200) / 100;
+  const hazeLo = clamp(S.hazeNear, 0, CAM_FAR), hazeHi = clamp(S.hazeFar, 0, CAM_FAR);
+  const hazeSkyAmount = clamp(S.mieHaze,0,200) / 100 *
+    clamp(Math.max(0, hazeHi - hazeLo) / (CAM_FAR - 5), 0, 1);
   const atm = atmosphere(sun);
   const lightVP = computeLightVP();
   const sunH = norm3([sun[0],0,sun[2]]);
@@ -2608,7 +2667,7 @@ function renderFrame(time){
   u3f(P.sky,'uSunDiscColor',discCol);
   u3f(P.sky,'uZenith',atm.zenith); u3f(P.sky,'uHorizon',atm.horizon); u3f(P.sky,'uHorizonWarm',atm.horizonWarm);
   u3f(P.sky,'uFogAway',atm.fogAway); u3f(P.sky,'uFogSun',atm.fogSun);
-  u1f(P.sky,'uHazeAmount',clamp(S.mieHaze,0,200) / 100);
+  u1f(P.sky,'uHazeAmount',hazeSkyAmount);
   u1f(P.sky,'uTime',time); u1f(P.sky,'uSunDisc',3.5);
   drawFullscreen();
   // lit geometry
@@ -2635,7 +2694,8 @@ function renderFrame(time){
   // 3) unified atmosphere: Mie haze + far dust share one continuous optical
   //    path. The volume target stores in-scatter in RGB and opacity (1-T) in A;
   //    the composite pass then computes scene*T + in-scatter in one operation.
-  const dustOn = S.view !== 'near' && S.farDensity > 0.001;
+  const dustOn = S.view !== 'near' && S.crystalDensity > 0.001 &&
+    S.crystalFar > Math.max(S.nearFar, S.crystalNear);
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.volFBO);
   gl.viewport(0,0,RT.vw,RT.vh);
   gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
@@ -2648,9 +2708,11 @@ function renderFrame(time){
   u3f(P.volume,'uFogAway',atm.fogAway); u3f(P.volume,'uFogSun',atm.fogSun);
   u3f(P.volume,'uWindAdvect',windAdvect);
   um4(P.volume,'uLightVP',lightVP); u1f(P.volume,'uShadowTexel',1/RT.shadowSize);
-  u1f(P.volume,'uDustSigma',dustOn ? 0.0003 * S.farDensity / 100 : 0);
-  u1f(P.volume,'uFogDensity',MIE_SIGMA * clamp(S.mieHaze,0,200) / 100);
+  u1f(P.volume,'uDustSigma',dustOn ? S.crystalDensity * CRYSTAL_SIGMA : 0);
+  u1f(P.volume,'uFogDensity',fogDensity);
   u1f(P.volume,'uNearBoundary',S.nearFar);
+  u1f(P.volume,'uCrystalNear',S.crystalNear); u1f(P.volume,'uCrystalFar',S.crystalFar);
+  u1f(P.volume,'uHazeNear',S.hazeNear); u1f(P.volume,'uHazeFar',S.hazeFar);
   u1i(P.volume,'uVolSteps',QUALITY.volSteps); u1f(P.volume,'uTime',time);
   bindTex(0,RT.shadowTex); u1i(P.volume,'uShadowMap',0);
   bindTex(1,RT.sceneDepth); u1i(P.volume,'uSceneDepth',1);
@@ -2669,7 +2731,7 @@ function renderFrame(time){
   // 4) near crystals: the GPU evaluates each sparse lobe, then draws a round
   //    in-focus dot or a circular aperture disk for defocused light; shutter
   //    motion sweeps the disk into a round-ended capsule.
-  const nearOn = S.view !== 'far' && activeParticles > 0;
+  const nearOn = S.view !== 'far' && activeParticles > 0 && glintRange;
   if(nearOn){
     gl.bindFramebuffer(gl.FRAMEBUFFER, RT.postFBO);
     gl.viewport(0,0,w,h);
@@ -2681,6 +2743,8 @@ function renderFrame(time){
     u3f(P.particle,'uCamPos',cam.eye); u3f(P.particle,'uCamR',cam.r); u3f(P.particle,'uCamU',cam.u); u3f(P.particle,'uCamF',cam.f);
     u1f(P.particle,'uTanHalf',cam.tanHalf); u1f(P.particle,'uAspect',cam.aspect);
     u1f(P.particle,'uNearBoundary',S.nearFar); u1f(P.particle,'uFallSpeed',S.fallSpeed); u1f(P.particle,'uFieldNdc',FIELD_NDC);
+    u1f(P.particle,'uCrystalLo',glintRange[0]); u1f(P.particle,'uCrystalHi',glintRange[1]);
+    u1f(P.particle,'uFogDensity',fogDensity); u1f(P.particle,'uHazeNear',S.hazeNear); u1f(P.particle,'uHazeFar',S.hazeFar);
     u3f(P.particle,'uWindWorld',windNow);
     u3f(P.particle,'uWindWorldDisp',[windDispX,0,windDispZ]);
     u3f(P.particle,'uSunDir',sun);
@@ -2842,8 +2906,9 @@ function onParamChange(key){
     // Each table is baked at one fixed sun height; switching tables follows it.
     if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
     uploadActiveLut();
-  } else if(key==='nearDensity'){
-    updateActiveParticles();
+  } else if(key==='nearFar'){
+    S.nearFar = clamp(S.nearFar, 6, 60);
+    syncRange('nearFar');
   } else if(key==='mieHaze'){
     S.mieHaze = clamp(S.mieHaze, 0, 200);
     syncRange('mieHaze');
@@ -2965,7 +3030,7 @@ function frame(now){
       const de=$('diag'); de.style.display='block';
       de.textContent=JSON.stringify({t:+simTime.toFixed(2),frame:stats.frame,fps:Math.round(stats.fps),active:activeParticles,
         w:RT.w,h:RT.h,vol:[RT.vw,RT.vh,QUALITY.volSteps],shadow:RT.shadowSize,lut:LUTMETA.presets[lutIdx].id,
-        alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,brightnessRaw:S.nearBrightness*NEAR_BRIGHT_UNIT,gain:glintGainPerCrystal(),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,pulseFrequency:S.pulseFrequency,pulseStrength:S.pulseStrength,pulseDuration:S.pulseDuration,pulseTint:S.pulseTint,motionBlur:S.motionBlur,camX:S.camX,camY:S.camY,camZ:S.camZ,glError:gl.getError()});
+        alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,gain:glintGainPerCrystal(),crystalDensity:S.crystalDensity,crystalNear:S.crystalNear,crystalFar:S.crystalFar,hazeNear:S.hazeNear,hazeFar:S.hazeFar,expected:+expectedCrystalCount.toFixed(2),weight:+particleSampleWeight.toFixed(5),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,pulseFrequency:S.pulseFrequency,pulseStrength:S.pulseStrength,pulseDuration:S.pulseDuration,pulseTint:S.pulseTint,motionBlur:S.motionBlur,camX:S.camX,camY:S.camY,camZ:S.camZ,glError:gl.getError()});
     }
   }
   if(!loadingHidden){
@@ -2983,6 +3048,7 @@ if(QS.get('view') && ['both','far','near'].includes(QS.get('view'))){ S.view=QS.
 window.__DD__ = {
   get state(){ return S; },
   get stats(){ return stats; },
+  get population(){ return {expected:expectedCrystalCount,active:activeParticles,weight:particleSampleWeight,gain:glintGainPerCrystal()}; },
   get time(){ return simTime; },
   setTime(t){ simTime=Number(t)||0; resetWindDisplacement(simTime); },
   setParam(key,val){
