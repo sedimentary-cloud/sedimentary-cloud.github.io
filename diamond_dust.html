@@ -38,6 +38,8 @@ body.lookLocked #view{cursor:none}
 #gestureHint .lockOnly{display:none}
 body.lookLocked #gestureHint .lockFree{display:none}
 body.lookLocked #gestureHint .lockOnly{display:inline}
+#flightSpeedBadge{display:none}
+body.fastFlight #flightSpeedBadge{display:inline;color:var(--warm)}
 #crosshair{position:absolute;left:50%;top:50%;z-index:3;width:18px;height:18px;margin:-9px;
   pointer-events:none;opacity:0;transition:opacity .15s}
 #crosshair::before,#crosshair::after{content:"";position:absolute;background:rgba(243,251,255,.9);
@@ -45,6 +47,7 @@ body.lookLocked #gestureHint .lockOnly{display:inline}
 #crosshair::before{left:8px;top:2px;width:2px;height:14px}
 #crosshair::after{left:2px;top:8px;width:14px;height:2px}
 body.lookLocked #crosshair{opacity:.8}
+body.fastFlight #crosshair::before,body.fastFlight #crosshair::after{background:rgba(255,224,174,.96)}
 #hud{right:22px;top:20px;padding:7px 11px;font:11px/1.4 var(--mono);color:#a9bdd0}
 #hud b{font-weight:500;color:var(--ice2)}
 #hud .dot{opacity:.35;margin:0 4px}
@@ -213,6 +216,9 @@ select:hover,select:focus{border-color:var(--line2)}
       <span class="lockOnly"><kbd>滚轮</kbd> 视场</span><span class="sep lockOnly">/</span>
       <span class="lockOnly"><kbd>R</kbd> 复位</span><span class="sep lockOnly">/</span>
       <span class="lockOnly"><kbd>Esc</kbd> 释放</span>
+      <span class="sep">/</span>
+      <span><kbd>双击W</kbd> 疾飞/恢复</span>
+      <span id="flightSpeedBadge"><kbd>疾飞</kbd> 25 m/s</span>
     </div>
     <div id="hud" class="stageGlass"><b id="hudFps">—</b> FPS</div>
     <div id="loading"><div class="iceOrb"></div><span>正在结霜…</span></div>
@@ -334,7 +340,7 @@ select:hover,select:focus{border-color:var(--line2)}
 <details class="sec" open>
         <summary>相机与光斑 <span class="tiny">薄透镜景深</span></summary>
         <div class="secBody">
-          <div class="moveHelp"><b>创造飞行</b> 点击画面捕获鼠标；<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动，<kbd>空格</kbd> 上升，<kbd>Shift</kbd> 下降，<kbd>Esc</kbd> 释放，<kbd>R</kbd> 或双击复位；固定速度，没有疾跑。</div>
+          <div class="moveHelp"><b>创造飞行</b> 点击画面捕获鼠标；<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动，<kbd>空格</kbd> 上升，<kbd>Shift</kbd> 下降。快速双击 <kbd>W</kbd> 在 5 / 25 m/s 间切换疾飞，再次双击退出；<kbd>Esc</kbd> 释放鼠标并退出疾飞，<kbd>R</kbd> 或双击复位。</div>
           <div class="ctrlGrid camGrid">
           <label class="ctrl"><div class="ctrlTop"><span>对焦距离</span><output id="focusOut"></output></div>
             <input id="focus" type="range" min="0.5" max="200" step="0.5"></label>
@@ -353,7 +359,7 @@ select:hover,select:focus{border-color:var(--line2)}
               <option value="2">等面积鱼眼</option>
             </select></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">相机采用固定速度的创造模式飞行：W/S 沿视线前后，A/D 水平平移，空格上升，Shift 下降；没有疾跑。地图可活动范围是以雪院为中心的圆柱形空域，水平半径 1040 m、最高 160 m，可以飞到群山和山顶；雪面与山体高度共同约束离地净空。三座木屋（包括屋顶、门廊）和两段围栏按实际高度设有不可穿越的空气墙，相机中心与几何表面保留约 0.3 m 的间距，不会穿进房子或围栏。触屏仍可拖动转向；按 R 或双击画面复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的圆形散景；动态模糊会沿屏幕运动方向把这枚圆形扫成圆头胶囊形。近的更亮、更大，远的更暗、更小。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">相机采用创造模式飞行：W/S 沿视线前后，A/D 水平平移，空格上升，Shift 下降。默认速度 5 m/s，快速双击 W 在 5 与 25 m/s 之间切换；再次双击 W、按 Esc、R 或双击画面复位都会退出疾飞。地图可活动范围是以雪院为中心的圆柱形空域，水平半径 1040 m、最高 160 m，可以飞到群山和山顶；雪面与山体高度共同约束离地净空。三座木屋（包括屋顶、门廊）和两段围栏按实际高度设有不可穿越的空气墙，相机中心与几何表面保留约 0.3 m 的间距，不会穿进房子或围栏。触屏仍可拖动转向；按 R 或双击画面复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的圆形散景；动态模糊会沿屏幕运动方向把这枚圆形扫成圆头胶囊形。近的更亮、更大，远的更暗、更小。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -501,7 +507,8 @@ const MAP_RADIUS = 1040;          // horizontal playable cylinder, reaching the 
 const CAM_LIMITS = { camX:[-MAP_RADIUS,MAP_RADIUS], camY:[0.35,160], camZ:[-MAP_RADIUS,MAP_RADIUS] };
 const CAMERA_RADIUS = 0.30;       // keep the near plane outside collision envelopes
 const CAMERA_FLOOR_CLEARANCE = 0.25;
-const FLIGHT_SPEED = 5.0;         // m/s; deliberately fixed (no sprint)
+const FLIGHT_SPEED = 5.0;
+const FAST_FLIGHT_SPEED = 25.0;   // double-tap W toggle
 let MOUNTAIN_GRID = null;
 
 // ── Presets & mutable state ──────────────────────────────────────────────────
@@ -3259,14 +3266,26 @@ $('btnShot').addEventListener('click',()=>{
 
 // Minecraft-creative-style free flight: click to capture the mouse, W/A/S/D
 // moves (W/S along the view, A/D horizontally), Space/Shift rise/fall, Esc
-// releases, R resets. There is no sprint. Touch keeps the old drag-to-look.
+// releases, R resets. Double-tap W toggles the 25 m/s boost; a second
+// double-tap, Esc, R or a reset turns it off. Touch keeps drag-to-look.
 const heldMove = new Set();
 const MOVE_CODES = new Set(['KeyW','KeyS','KeyA','KeyD','Space','ShiftLeft','ShiftRight']);
+const DOUBLE_TAP_W_MS = 320;
+let fastFlight = false, lastWDown = 0;
+function setFastFlight(on){
+  fastFlight = !!on;
+  document.body.classList.toggle('fastFlight', fastFlight);
+}
+function resetFlightBoost(){
+  setFastFlight(false);
+  lastWDown = 0;
+}
 function resetCamera(){
   const p = SCENE_PRESETS[S.scene] || SCENE_PRESETS.gold;
   S.camYaw = p.camYaw; S.camPitch = p.camPitch;
   S.camX = p.camX; S.camY = p.camY; S.camZ = p.camZ;
   heldMove.clear();
+  resetFlightBoost();
 }
 function isTypingTarget(el){
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
@@ -3288,7 +3307,7 @@ function updateCameraFlight(dt){
   let dz = fz * fwd + rz * strafe;
   const mag = Math.hypot(dx, dy, dz);
   if(mag > 1){ dx /= mag; dy /= mag; dz /= mag; }
-  const step = FLIGHT_SPEED * dt;
+  const step = (fastFlight ? FAST_FLIGHT_SPEED : FLIGHT_SPEED) * dt;
   moveCameraBy(dx * step, dy * step, dz * step);
 }
 let dragOn=false, dragId=-1, dragX=0, dragY=0, lookFallback=false;
@@ -3327,7 +3346,8 @@ canvas.addEventListener('lostpointercapture',endDrag);
 document.addEventListener('pointerlockchange',()=>{
   const locked = document.pointerLockElement === canvas;
   document.body.classList.toggle('lookLocked', locked);
-  if(locked) endDrag(); else heldMove.clear();
+  if(locked){ endDrag(); lastWDown = 0; }
+  else { heldMove.clear(); resetFlightBoost(); }
 });
 document.addEventListener('pointerlockerror',()=>{ lookFallback=true; document.body.classList.remove('lookLocked'); });
 document.addEventListener('mousemove',e=>{
@@ -3342,11 +3362,21 @@ window.addEventListener('keydown',e=>{
   if(isTypingTarget(e.target) || !cameraKeysCaptured()) return;
   if(e.code === 'KeyR'){ e.preventDefault(); resetCamera(); return; }
   if(!MOVE_CODES.has(e.code)) return;
+  if(e.repeat && !heldMove.has(e.code)) return;
+  if(e.code === 'KeyW' && !e.repeat && !heldMove.has('KeyW')){
+    const now = performance.now();
+    if(lastWDown && now - lastWDown <= DOUBLE_TAP_W_MS){
+      setFastFlight(!fastFlight);
+      lastWDown = 0;
+    }else{
+      lastWDown = now;
+    }
+  }
   heldMove.add(e.code);
   e.preventDefault();
 });
 window.addEventListener('keyup',e=>heldMove.delete(e.code));
-window.addEventListener('blur',()=>heldMove.clear());
+window.addEventListener('blur',()=>{ heldMove.clear(); resetFlightBoost(); });
 canvas.addEventListener('wheel',e=>{
   e.preventDefault();
   S.fov=clamp(S.fov + (e.deltaY>0?1.5:-1.5),FOV_MIN,FOV_MAX);
@@ -3354,7 +3384,7 @@ canvas.addEventListener('wheel',e=>{
 },{passive:false});
 canvas.addEventListener('dblclick',resetCamera);
 window.addEventListener('resize',()=>{ lastFrameTime=0; });
-document.addEventListener('visibilitychange',()=>{ if(!document.hidden) lastFrameTime=0; else heldMove.clear(); });
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) lastFrameTime=0; else { heldMove.clear(); resetFlightBoost(); } });
 window.addEventListener('pageshow',()=>{ if(!controlsLive) return; controlsLive=false; syncControls(); setTimeout(()=>{ syncControls(); controlsLive=true; },180); });
 document.querySelectorAll('input,select').forEach(el=>el.setAttribute('autocomplete','off'));
 if('ResizeObserver' in window) new ResizeObserver(()=>{ /* targets are checked on the next frame */ }).observe(stage);
@@ -3399,6 +3429,7 @@ window.__DD__ = {
   get state(){ return S; },
   get stats(){ return stats; },
   get population(){ return {expected:expectedCrystalCount,required:requiredSampleCount,hit:hitFraction,active:activeParticles,weight:particleSampleWeight,gain:glintGainPerCrystal()}; },
+  get flightSpeed(){ return fastFlight ? FAST_FLIGHT_SPEED : FLIGHT_SPEED; },
   get time(){ return simTime; },
   setTime(t){ simTime=Number(t)||0; resetWindDisplacement(simTime); },
   setParam(key,val){
