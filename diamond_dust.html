@@ -268,7 +268,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>冰晶散射强度</span><output id="nearBrightnessOut"></output></div>
             <input id="nearBrightness" type="range" min="-2" max="0.3010299957" step="0.001"></label>
           <label class="ctrl"><div class="ctrlTop"><span>冰晶密度</span><output id="crystalDensityOut"></output></div>
-            <input id="crystalDensity" type="range" min="0" max="200" step="1"></label>
+            <input id="crystalDensity" type="range" min="0" max="200" step="0.5"></label>
           <label class="ctrl"><div class="ctrlTop"><span>Mie 霾浓度</span><output id="mieHazeOut"></output></div>
             <input id="mieHaze" type="range" min="0" max="200" step="1"></label>
           </div>
@@ -353,7 +353,7 @@ select:hover,select:focus{border-color:var(--line2)}
               <option value="2">等面积鱼眼</option>
             </select></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">相机采用固定速度的创造模式飞行：W/S 沿视线前后，A/D 水平平移，空格上升，Shift 下降；没有疾跑。地图边界和地形限制移动范围，三座木屋（包括屋顶、门廊）和两段围栏都有不可穿越的空气墙，相机中心与几何表面保留约 0.3 m 的间距，不会穿进房子或围栏；贴地时也会保持离雪面的净空。触屏仍可拖动转向；按 R 或双击画面复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的圆形散景；动态模糊会沿屏幕运动方向把这枚圆形扫成圆头胶囊形。近的更亮、更大，远的更暗、更小。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">相机采用固定速度的创造模式飞行：W/S 沿视线前后，A/D 水平平移，空格上升，Shift 下降；没有疾跑。地图可活动范围是以雪院为中心的圆柱形空域，水平半径 1040 m、最高 160 m，可以飞到群山和山顶；雪面与山体高度共同约束离地净空。三座木屋（包括屋顶、门廊）和两段围栏按实际高度设有不可穿越的空气墙，相机中心与几何表面保留约 0.3 m 的间距，不会穿进房子或围栏。触屏仍可拖动转向；按 R 或双击画面复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的圆形散景；动态模糊会沿屏幕运动方向把这枚圆形扫成圆头胶囊形。近的更亮、更大，远的更暗、更小。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -495,12 +495,14 @@ function mat4LookAt(eye, target, up){
 }
 
 // Camera translation is limited to the open snow yard between the cabins.
-// Playable map bounds: enough open snowfield to fly around all three cabins
-// and both fences, but still a finite world-space area.
-const CAM_LIMITS = { camX:[-18,18], camY:[0.35,30], camZ:[-32,18] };
+// Playable aerial map: a circular world-space cylinder around the snow yard,
+// wide enough to reach the whole mountain belt and high enough for its summit.
+const MAP_RADIUS = 1040;          // horizontal playable cylinder, reaching the mountain belt
+const CAM_LIMITS = { camX:[-MAP_RADIUS,MAP_RADIUS], camY:[0.35,160], camZ:[-MAP_RADIUS,MAP_RADIUS] };
 const CAMERA_RADIUS = 0.30;       // keep the near plane outside collision envelopes
 const CAMERA_FLOOR_CLEARANCE = 0.25;
 const FLIGHT_SPEED = 5.0;         // m/s; deliberately fixed (no sprint)
+let MOUNTAIN_GRID = null;
 
 // ── Presets & mutable state ──────────────────────────────────────────────────
 // Roomy world-space boxes covering the rendered domain by default. They are
@@ -513,22 +515,22 @@ const BOX_DEFAULTS = {
 const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:4300,
-    windSpeed:1.20, windDir:-28, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:69, mieHaze:100, ...BOX_DEFAULTS,
-    lutPreset:'mixed', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    windSpeed:1.20, windDir:-28, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
+    lutPreset:'mixed', defect:10, nearBrightness:0.025, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:52, exposure:0, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-2, camPitch:3.6, projection:0,
   },
   blue: {
     sunAlt:8.0, sunAz:11, sunTemp:3650,
-    windSpeed:1.20, windDir:-16, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:69, mieHaze:100, ...BOX_DEFAULTS,
-    lutPreset:'plates', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    windSpeed:1.20, windDir:-16, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
+    lutPreset:'plates', defect:10, nearBrightness:0.025, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:50, exposure:0.1, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:5, camPitch:2.4, projection:0,
   },
   bokeh: {
     sunAlt:14.0, sunAz:-20, sunTemp:4750,
-    windSpeed:1.20, windDir:-35, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:69, mieHaze:100, ...BOX_DEFAULTS,
-    lutPreset:'columns', defect:10, nearBrightness:0.05, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    windSpeed:1.20, windDir:-35, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
+    lutPreset:'columns', defect:10, nearBrightness:0.025, chroma:0.50, glintSweepRandom:1.0, motionBlur:180, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:45, exposure:0.15, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-3.5, camPitch:3.7, projection:0,
   },
@@ -594,6 +596,7 @@ for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod'
   if(QS.get(k) !== null && Number.isFinite(Number(QS.get(k)))) S[k] = Number(QS.get(k));
 }
 for(const k in CAM_LIMITS) S[k] = clamp(S[k], CAM_LIMITS[k][0], CAM_LIMITS[k][1]);
+clampCameraPlan();
 S.mieHaze = clamp(S.mieHaze, 0, 200);
 S.nearFar = clamp(S.nearFar, 6, 60);
 S.crystalDensity = clamp(S.crystalDensity, 0, 200);
@@ -797,7 +800,7 @@ const RANGE_BINDINGS = [
   ['windPeriod', 'windPeriod', v => Math.round(v) + ' s'],
   ['fallSpeed', 'fallSpeed', v => v.toFixed(2) + ' m/s'],
   ['nearFar', 'nearFar', v => Math.round(v) + ' m'],
-  ['crystalDensity', 'crystalDensity', v => Math.round(v) + ' 颗/m³'],
+  ['crystalDensity', 'crystalDensity', v => (Number.isInteger(v) ? v.toFixed(0) : v.toFixed(1)) + ' 颗/m³'],
   ['mieHaze', 'mieHaze', v => Math.round(v) + '%'],
   ['defect', 'defect', v => Math.round(v * 100) + '%'],
   ['nearBrightness', 'nearBrightness', fmtNearBrightness],
@@ -1392,6 +1395,7 @@ function addMountainBelt(){
     }
     grid[i]=row;
   }
+  MOUNTAIN_GRID = grid;
   for(let i=0;i<nA;i++){
     for(let j=0;j<nS;j++){
       const ip=(i+1)%nA, im=(i+nA-1)%nA, jp=Math.min(nS-1,j+1), jm=Math.max(0,j-1);
@@ -1474,8 +1478,8 @@ const NP_MAX = 1000000, K_LOBES = 2;
 const FALL_FACTOR_MEAN = 0.51; // old per-crystal mean; normalised so S.fallSpeed is in m/s
 const NEAR_MIN_DIST = 0.75;
 const BASE_GLINT = 300.0, GLINT_ZREF = 10.0, NEAR_PHASE_GAIN = 2.3;
-// Crystals/m^3 -> extinction/m. Calibrated so density 69 reproduces the previous
-// default farDust density (farDensity 7%) without a separate far-density slider.
+// Crystals/m^3 -> extinction/m. Reference density 69 reproduces the old farDust
+// calibration (farDensity 7%) without a separate far-density slider.
 const CRYSTAL_SIGMA = (0.0003 * 7 / 100) / 69;
 let lobeBuffersReady = false;
 const nearRng = mulberry32(0x51F7E2D3);
@@ -2686,8 +2690,43 @@ const CAM_NEAR = 0.08, CAM_FAR = 1150;
 const MIE_SIGMA = 0.0010; // 1/m extinction of the background aerosol haze
 const LENS_FOCAL_M = 0.04, CAMERA_UP = [0, 1, 0];
 const FOV_MIN = 15, FOV_MAX = 120;
+function clampCameraPlan(){
+  const r = Math.hypot(S.camX, S.camZ);
+  if(r > MAP_RADIUS){
+    const k = MAP_RADIUS / r;
+    S.camX *= k; S.camZ *= k;
+  }
+}
+// Height of the visible alpine belt at x/z, bilinearly interpolated from the
+// same irregular polar grid that builds the mountain mesh. The extra margin
+// keeps the near plane above the triangulated surface while the camera can
+// still skim valleys and climb to the summits.
+function mountainHeightAt(x, z){
+  const grid = MOUNTAIN_GRID;
+  if(!grid) return -0.4;
+  const r = Math.hypot(x, z);
+  let a = Math.atan2(x, -z);
+  if(a < 0) a += TAU;
+  const u = a / TAU * grid.length;
+  const i0 = Math.floor(u) % grid.length, i1 = (i0 + 1) % grid.length, f = u - Math.floor(u);
+  const sliceY = row => {
+    let ra = Math.hypot(row[0].p[0], row[0].p[2]);
+    if(r <= ra) return row[0].p[1];
+    for(let j = 1; j < row.length; j++){
+      const q = row[j].p, rb = Math.hypot(q[0], q[2]);
+      if(r <= rb) return lerp(row[j-1].p[1], q[1], (r - ra) / Math.max(1e-6, rb - ra));
+      ra = rb;
+    }
+    return row[row.length-1].p[1];
+  };
+  return lerp(sliceY(grid[i0]), sliceY(grid[i1]), f);
+}
 function cameraFloorAt(x, z){
-  return Math.max(CAM_LIMITS.camY[0], snowHeightAt(x, z) + CAMERA_FLOOR_CLEARANCE);
+  return Math.max(
+    CAM_LIMITS.camY[0],
+    snowHeightAt(x, z) + CAMERA_FLOOR_CLEARANCE,
+    mountainHeightAt(x, z) + CAMERA_FLOOR_CLEARANCE
+  );
 }
 function cameraBlockedAt(x, y, z){
   for(const b of CAMERA_BLOCKERS){
@@ -2704,6 +2743,8 @@ function moveCameraAxis(axis, amount){
   p[axis] += amount;
   p[0] = clamp(p[0], CAM_LIMITS.camX[0], CAM_LIMITS.camX[1]);
   p[2] = clamp(p[2], CAM_LIMITS.camZ[0], CAM_LIMITS.camZ[1]);
+  const pr = Math.hypot(p[0], p[2]);
+  if(pr > MAP_RADIUS){ const k = MAP_RADIUS / pr; p[0] *= k; p[2] *= k; }
   p[1] = clamp(Math.max(p[1], cameraFloorAt(p[0], p[2])), CAM_LIMITS.camY[0], CAM_LIMITS.camY[1]);
   if(cameraBlockedAt(p[0], p[1], p[2])) return;
   S.camX = p[0]; S.camY = p[1]; S.camZ = p[2];
@@ -2717,6 +2758,7 @@ function moveCameraBy(dx, dy, dz){
   }
 }
 function cameraEye(){
+  clampCameraPlan();
   const x = clamp(S.camX, CAM_LIMITS.camX[0], CAM_LIMITS.camX[1]);
   const z = clamp(S.camZ, CAM_LIMITS.camZ[0], CAM_LIMITS.camZ[1]);
   const y = clamp(Math.max(S.camY, cameraFloorAt(x, z)), CAM_LIMITS.camY[0], CAM_LIMITS.camY[1]);
@@ -3371,6 +3413,7 @@ window.__DD__ = {
     else if(key in CAM_LIMITS){
       const n = Number(val);
       if(Number.isFinite(n)) S[key] = clamp(n, CAM_LIMITS[key][0], CAM_LIMITS[key][1]);
+      clampCameraPlan();
       syncControls();
     }
     else if(key==='lutPreset'){ S.lutPreset=val; lutSelect.value=val; onParamChange('lutPreset'); syncControls(); }
