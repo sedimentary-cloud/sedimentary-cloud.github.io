@@ -5408,11 +5408,10 @@ function applySplatUnit(j){
 
 function gpuStep(){
   const j=gpuJob; if(!j) return;
-  // 每帧只提交一个 batch，让出主线程给界面事件和下一次 RAF。
-  // 以前在 12ms 内循环提交多个 batch，会把 WebGL 命令队列塞满，
-  // 浏览器的 gl.drawArrays/query 会反过来阻塞主线程，造成右侧控件
-  // 长时间无响应、画面也停在旧帧。
-  if(!gpuBatch()) return;
+  // 每帧最多提交 4 个 batch（约 2–3ms GPU 工作），既恢复吞吐又留出主线程
+  // 给界面事件。以前按 12ms 循环提交会塞满 WebGL 命令队列，浏览器反过来
+  // 阻塞主线程，造成右侧控件长时间无响应、画面也停在旧帧。
+  for(let q=0;q<4;q++){ if(!gpuBatch()) return; }
   // 每个 RAF 只做一次 GPU 直接上屏；不再在 batch 内阻塞读回整张像素。
   if(j.traced>j.lastPresentRays){ gpuPresent(j); j.lastPresentRays=j.traced; }
   j.raf=requestAnimationFrame(gpuStep);
