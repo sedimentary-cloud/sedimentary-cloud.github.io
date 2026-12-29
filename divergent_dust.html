@@ -254,7 +254,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>灯光强度</span><output id="lampPowerOut"></output></div>
             <input id="lampPower" type="range" min="0" max="4" step="0.05"></label>
           </div>
-          <details class="noteFold"><summary>实验页说明</summary><div class="note">当前是独立验证页：没有月光，场景的主照明只有这盏暖白点光源。3D LUT 以光源方向高度角为第三维，每层基本沿用现有 901 × 451 角度网格，层间按 1° 步进插值。本版表是水平片晶取向、天顶展宽 1.5°（并混入 10% 不规则灰体），来源光源高度 0–89°；烘焙时的太阳不是点，而是直径 0.532° 的圆盘。水平片晶上下镜像对称，所以灯在晶体下方时把入射方向和出射方向一起关于水平面镜像，仍查同一组 0–89° 层；灯高 2 m、晶体到 300 m 不需要额外的下半球表。所有晶体共享同一张散射核；光源强度、距离平方反比、可见性和颜色由灯光逐盏相乘。点光源暂时没有接到阴影图，光点和平均层都没有灯光遮挡。连续平均层另用一张 226 × 113 的低角度分辨率核；体积积分按到灯方向的散射角自适应取样，靠近最近灯方向的采样自动加密，因此灯调到 8 m 时不会靠堆高全局步数来消条纹。</div></details>
+          <details class="noteFold"><summary>实验页说明</summary><div class="note">当前是独立验证页：没有月光，场景的主照明只有这盏暖白点光源。3D LUT 以光源方向高度角为第三维，每层基本沿用现有 901 × 451 角度网格，层间按 1° 步进插值。本版表是水平片晶取向、天顶展宽 1.5°（并混入 10% 不规则灰体），来源光源高度 0–89°；烘焙时的太阳不是点，而是直径 0.532° 的圆盘。水平片晶上下镜像对称，所以灯在晶体下方时把入射方向和出射方向一起关于水平面镜像，仍查同一组 0–89° 层；灯高 2 m、晶体到 300 m 不需要额外的下半球表。所有晶体共享同一张散射核；光源强度、距离平方反比、可见性和颜色由灯光逐盏相乘。光点和平均散射都用三座木屋的紧密 AABB 做灯到晶体的遮挡，所以灯柱会被屋顶和墙体截断；栅栏、树木和地形不参与这层遮挡，场景表面的点光直接受光也还没有阴影。连续平均层另用一张 226 × 113 的低角度分辨率核；体积积分按到灯方向的散射角自适应取样，靠近最近灯方向的采样自动加密，因此灯调到 8 m 时不会靠堆高全局步数来消条纹。</div></details>
         </div>
       </details>
 <details class="sec" open style="display:none">
@@ -293,7 +293,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl" style="display:none"><div class="ctrlTop"><span>Mie 霾浓度</span><output id="mieHazeOut"></output></div>
             <input id="mieHaze" type="range" min="0" max="200" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">「平均散射」是沿整条视线的连续体积积分，现在从相机前方就参与，不再等到远场才出现；实心表面挡住后方的积分。离散光点只到「光点远界」为止，并在到达远界前约 16% 的距离内平滑淡出，因此平均场通过边界时连续、光点也不会突然跳没。「光点亮度」调离散闪光，「平均散射」缩放整个连续体积层。冰晶数量由密度与交集体积决定，超过 100 万样本时保留上限并用采样权重表示。点光源的强度、灯色和 1/r² 由灯光本身计算；LUT 是每层积分的相函数，不同光源只要晶体取向分布相同就共用同一张表。本原型暂未接入 Mie 霾和点光源阴影，平均散射没有按建筑遮挡。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">「平均散射」是沿整条视线的连续体积积分，现在从相机前方就参与，不再等到远场才出现；实心表面挡住后方的积分。离散光点只到「光点远界」为止，并在到达远界前约 16% 的距离内平滑淡出，因此平均场通过边界时连续、光点也不会突然跳没。「光点亮度」调离散闪光，「平均散射」缩放整个连续体积层。冰晶数量由密度与交集体积决定，超过 100 万样本时保留上限并用采样权重表示。点光源的强度、灯色和 1/r² 由灯光本身计算；LUT 是每层积分的相函数，不同光源只要晶体取向分布相同就共用同一张表。光点与平均散射已按三座木屋 AABB 接收灯到晶体的遮挡；本原型仍未接入 Mie 霾，栅栏/树木/地形和场景表面的点光阴影也还没做。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -989,6 +989,14 @@ const CAMERA_BLOCKERS = (() => {
     z0:b.z0-CAMERA_RADIUS, z1:b.z1+CAMERA_RADIUS,
   }));
 })();
+// Coarse cabin occluders for the point-light dust visibility. The first three
+// camera blockers are the three cabins inflated by CAMERA_RADIUS; shrink them
+// back to the tight house/roof boxes. Fences and terrain are intentionally not
+// included in this first dust-shadow approximation.
+const LIGHT_BOXES = CAMERA_BLOCKERS.slice(0, 3).map(b => ({
+  min: [b.x0 + CAMERA_RADIUS, b.y0 + CAMERA_RADIUS, b.z0 + CAMERA_RADIUS],
+  max: [b.x1 - CAMERA_RADIUS, b.y1 - CAMERA_RADIUS, b.z1 - CAMERA_RADIUS],
+}));
 const LAMPS = [
   [-8.83, 2.34,  2.43],   // right of the left cabin's door
   [10.21, 2.34,  1.63],   // right of the right cabin's door
@@ -1842,6 +1850,12 @@ function bindLut3D(unit, program, coarseUnit = unit + 1){
   u1f(program, 'uLutAltStep', LUT3D_META.altStepDeg);
   u1f(program, 'uLutAltCount', LUT3D_META.altCount);
 }
+function bindLightBoxes(program){
+  for(let i = 0; i < LIGHT_BOXES.length; i++){
+    u3f(program, 'uLightMin' + i, LIGHT_BOXES[i].min);
+    u3f(program, 'uLightMax' + i, LIGHT_BOXES[i].max);
+  }
+}
 
 const GLSL_NOISE = `
 #define PI 3.14159265359
@@ -1931,6 +1945,29 @@ vec3 lut3dCoarseSample(float theta,float phi,float altDeg){
   vec3 a=texture(uLut3DCoarse,vec3(u,v,z0)).rgb;
   vec3 b=texture(uLut3DCoarse,vec3(u,v,z1)).rgb;
   return lut3dDecode(a,b,z-z0);
+}
+`;
+const GLSL_LIGHT_VISIBILITY = `
+uniform vec3 uLightMin0,uLightMax0,uLightMin1,uLightMax1,uLightMin2,uLightMax2;
+float lightBoxFactor(float tmax, vec3 ro, vec3 invd, vec3 bmin, vec3 bmax){
+  vec3 t0=(bmin-ro)*invd, t1=(bmax-ro)*invd;
+  vec3 lo=min(t0,t1), hi=max(t0,t1);
+  float tin=max(lo.x,max(lo.y,lo.z));
+  float tout=min(hi.x,min(hi.y,hi.z));
+  return (tout>=max(tin,0.0) && tin<tmax) ? 0.0 : 1.0;
+}
+float pointLightVisibility(vec3 p, vec3 lampPos){
+  vec3 d=lampPos-p;
+  float len=length(d);
+  vec3 invd=1.0/d;
+  if(abs(d.x)<1e-7) invd.x=d.x<0.0?-1e7:1e7;
+  if(abs(d.y)<1e-7) invd.y=d.y<0.0?-1e7:1e7;
+  if(abs(d.z)<1e-7) invd.z=d.z<0.0?-1e7:1e7;
+  float vis=1.0;
+  vis*=lightBoxFactor(len,p,invd,uLightMin0,uLightMax0);
+  vis*=lightBoxFactor(len,p,invd,uLightMin1,uLightMax1);
+  vis*=lightBoxFactor(len,p,invd,uLightMin2,uLightMax2);
+  return vis;
 }
 `;
 const FS_VS = `#version 300 es
@@ -2324,6 +2361,7 @@ ${GLSL_NOISE}
 ${GLSL_SHADOW}
 ${GLSL_MOUNTAIN_SHADOW}
 ${GLSL_LUT3D}
+${GLSL_LIGHT_VISIBILITY}
 vec3 pointScatterPhase(vec3 p,vec3 o){
   vec3 k=normalize(p-uLampPos);
   float alt=asin(clamp(-k.y,-1.0,1.0))*57.2957795131;
@@ -2429,9 +2467,10 @@ void main(){
       vec3 p2=uCamPos+rd*t2;
       float r1=max(dot(uLampPos-p1,uLampPos-p1),0.25);
       float r2=max(dot(uLampPos-p2,uLampPos-p2),0.25);
+      float lvis=pointLightVisibility(0.5*(p1+p2),uLampPos);
       vec3 ph1=pointScatterPhase(p1,-rd)/r1;
       vec3 ph2=pointScatterPhase(p2,-rd)/r2;
-      tauScatter+=n*n2*uLampPower*quad*(w1*ph1+w2*ph2);
+      tauScatter+=n*n2*uLampPower*quad*lvis*(w1*ph1+w2*ph2);
       tauExtinct+=n*n2*(tB-tA);
     }
     // This gain only scales the far scattered glow. Density still sets the
@@ -2480,6 +2519,7 @@ out vec3 vPhase;
 out vec2 vMotion;
 const vec3 GLINT_LUM=vec3(0.2126,0.7152,0.0722);
 ${GLSL_LUT3D}
+${GLSL_LIGHT_VISIBILITY}
 vec3 lobeContribution(vec4 sa, vec4 sb, float baseLum){
   float sigBase=sb.x;
   float sig=sigBase*(1.0+0.95*uDefect);
@@ -2603,6 +2643,7 @@ void main(){
   float baseLum=uGlintBase*uGlintGain*aScale*rayWeight*ap*ap*(uZRef*uZRef)/(d*d)*fade;
   float lampR2=max(dot(uLampPos-p,uLampPos-p),0.25);
   baseLum*=uLampPower/lampR2;
+  baseLum*=pointLightVisibility(p,uLampPos);
   vec3 hA=(uHazeMin-uCamPos)*invRd, hB=(uHazeMax-uCamPos)*invRd;
   vec3 hLo=min(hA,hB), hHi=max(hA,hB);
   float hEnter=max(max(hLo.x,hLo.y),hLo.z), hExit=min(min(hHi.x,hHi.y),hHi.z);
@@ -3462,6 +3503,7 @@ function renderFrame(time){
   gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
   gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
   use(P.volume);
+  bindLightBoxes(P.volume);
   u3f(P.volume,'uCamPos',cam.eye); u3f(P.volume,'uCamF',cam.f); u3f(P.volume,'uCamR',cam.r); u3f(P.volume,'uCamU',cam.u);
   u1f(P.volume,'uTanHalf',cam.tanHalf); u1f(P.volume,'uAspect',cam.aspect);
   u1f(P.volume,'uNear',CAM_NEAR); u1f(P.volume,'uFar',CAM_FAR);
@@ -3504,6 +3546,7 @@ function renderFrame(time){
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
     use(P.particle);
+    bindLightBoxes(P.particle);
     um4(P.particle,'uView',cam.view); um4(P.particle,'uProj',cam.proj);
     u2f(P.particle,'uViewport',w,h);
     u3f(P.particle,'uCamPos',cam.eye); u3f(P.particle,'uCamR',cam.r); u3f(P.particle,'uCamU',cam.u); u3f(P.particle,'uCamF',cam.f);
