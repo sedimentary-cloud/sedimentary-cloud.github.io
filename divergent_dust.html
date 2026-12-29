@@ -253,7 +253,18 @@ select:hover,select:focus{border-color:var(--line2)}
             <input id="lampZ" type="range" min="-35" max="5" step="0.1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>灯光强度</span><output id="lampPowerOut"></output></div>
             <input id="lampPower" type="range" min="0" max="4" step="0.05"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>光锥半角</span><output id="coneHalfOut"></output></div>
+            <input id="coneHalf" type="range" min="0.1" max="180" step="0.1"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>光锥倾角</span><output id="coneTiltOut"></output></div>
+            <input id="coneTilt" type="range" min="0" max="180" step="1"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>光锥方位</span><output id="coneAzOut"></output></div>
+            <input id="coneAz" type="range" min="-180" max="180" step="1"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>柔边</span><output id="coneSoftOut"></output></div>
+            <input id="coneSoft" type="range" min="0" max="1" step="0.01"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>柔边幂</span><output id="coneSoftPowOut"></output></div>
+            <input id="coneSoftPow" type="range" min="0.25" max="8" step="0.05"></label>
           </div>
+          <details class="noteFold"><summary>光锥说明</summary><div class="note">光锥以灯的位置为顶点。半角是轴线到锥边的角度，180° 为全向；倾角 0° 朝下、90° 水平、180° 朝上；方位 0° 水平指向 −X、+90° 指向 −Z（倾角为 0° 或 180° 时方位不起作用）。柔边是锥边向内的角度比例，柔边幂对 smoothstep 取幂；平台高度按相同规则归一，保持锥内总能量。圆锥过滤同时作用于场景直接受光、离散光点和平均散射。离散光点在 CPU 阶段先跳过不与圆锥相交的 1 m 晶胞，只生成/更新相交晶胞；活动槽在大面积变窄时会重排到连续低索引，使 GPU 绘制的实例数同步下降，着色器再按逐粒子权重剔除；平均散射在每个采样点先算锥权重，锥外跳过 LUT 与点光遮挡查询，仍计算消光。默认半角 180°、柔边 0，行为与没有光锥相同。</div></details>
           <details class="noteFold"><summary>实验页说明</summary><div class="note">当前是独立验证页：没有月光，场景的主照明只有这盏暖白点光源。3D LUT 以光源方向高度角为第三维，每层基本沿用现有 901 × 451 角度网格，层间按 1° 步进插值。本版表是水平片晶取向、天顶展宽 1.5°（并混入 10% 不规则灰体），来源光源高度 0–89°；烘焙时的太阳不是点，而是直径 0.532° 的圆盘。水平片晶上下镜像对称，所以灯在晶体下方时把入射方向和出射方向一起关于水平面镜像，仍查同一组 0–89° 层；灯高 2 m、晶体到 300 m 不需要额外的下半球表。所有晶体共享同一张散射核；光源强度、距离平方反比、可见性和颜色由灯光逐盏相乘。光点和平均散射都采样从灯位实时渲染的立方体深度图（每个方向面 1024²，低画质 512²）；深度图使用完整场景网格，所以灯柱会被真实的屋顶、山墙、围栏和地形轮廓截断，不再使用粗略包围盒。灯位不动时不重绘，拖动灯位时下一帧刷新。场景表面的点光直接受光仍没有接入这套阴影。连续平均层另用一张 226 × 113 的低角度分辨率核；体积积分按到灯方向的散射角自适应取样，靠近最近灯方向的采样自动加密，因此灯调到 8 m 时不会靠堆高全局步数来消条纹。</div></details>
         </div>
       </details>
@@ -545,6 +556,7 @@ const SCENE_PRESETS = {
     focus:12, fstop:5.0, fov:55, exposure:0, bloom:15,
     camX:0, camY:1.72, camZ:11.2, camYaw:0, camPitch:7, projection:0,
     lampX:0, lampY:2.0, lampZ:-6.5, lampPower:1.0,
+    coneHalf:180, coneTilt:0, coneAz:0, coneSoft:0, coneSoftPow:1.0,
   },
 };
 const S = Object.assign({ scene:'lamp', view:'both', quality:'auto', paused:false }, SCENE_PRESETS.lamp);
@@ -626,7 +638,7 @@ if(S.scene && SCENE_PRESETS[S.scene]){
   }
 }
 if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
-for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearFar','crystalDensity','mieHaze','defect','nearBrightness','farBrightness','sizeShape','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','pulseTint','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection','crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax','hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax','lampX','lampY','lampZ','lampPower']){
+for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearFar','crystalDensity','mieHaze','defect','nearBrightness','farBrightness','sizeShape','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','pulseTint','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection','crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax','hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax','lampX','lampY','lampZ','lampPower','coneHalf','coneTilt','coneAz','coneSoft','coneSoftPow']){
   if(QS.get(k) !== null && Number.isFinite(Number(QS.get(k)))) S[k] = Number(QS.get(k));
 }
 for(const k in CAM_LIMITS) S[k] = clamp(S[k], CAM_LIMITS[k][0], CAM_LIMITS[k][1]);
@@ -644,6 +656,11 @@ S.windGust = clamp(S.windGust, 0, 100);
 S.windVeer = clamp(S.windVeer, 0, 90);
 S.windPeriod = clamp(S.windPeriod, 3, 60);
 S.driftRandom = clamp(S.driftRandom, 0, 2);
+S.coneHalf = clamp(S.coneHalf, 0.1, 180);
+S.coneTilt = clamp(S.coneTilt, 0, 180);
+S.coneAz = clamp(S.coneAz, -180, 180);
+S.coneSoft = clamp(S.coneSoft, 0, 1);
+S.coneSoftPow = clamp(S.coneSoftPow, 0.25, 8);
 function sampleLut(data, theta, phi, out, outOff){
   const x = clamp(phi / PI * PH - 0.5, 0, PH - 1);
   const y = clamp(theta / PI * TH - 0.5, 0, TH - 1);
@@ -864,6 +881,11 @@ const RANGE_BINDINGS = [
   ['lampY', 'lampY', v => v.toFixed(1) + ' m'],
   ['lampZ', 'lampZ', v => v.toFixed(1) + ' m'],
   ['lampPower', 'lampPower', v => v.toFixed(2) + '×'],
+  ['coneHalf', 'coneHalf', v => v >= 179.95 ? '180° · 全向' : v.toFixed(1) + '°'],
+  ['coneTilt', 'coneTilt', v => Math.round(v) + '°'],
+  ['coneAz', 'coneAz', v => Math.round(v) + '°'],
+  ['coneSoft', 'coneSoft', v => Math.round(v * 100) + '%'],
+  ['coneSoftPow', 'coneSoftPow', v => v.toFixed(2)],
   ['windSpeed', 'windSpeed', v => v.toFixed(2) + ' m/s'],
   ['windDir', 'windDir', v => Math.round(v) + '°'],
   ['windGust', 'windGust', v => Math.round(v) + '%'],
@@ -1744,6 +1766,43 @@ const nearHitSpan = [0, 0], nearRayDir = [0, 0, 0];
 function particleAdvection(){
   return [windDispX, windFallDispY, windDispZ];
 }
+const coneSoftIntCache = new Map();
+function coneSoftIntegral(p){
+  if(Math.abs(p - 1) < 1e-6) return 0.5;
+  const N = 64;
+  let s = 2; // f(0) + f(1) for p > 0
+  for(let i = 1; i < N; i++){
+    const u = i / N, sm = u*u*(3 - 2*u);
+    s += (i & 1 ? 4 : 2) * Math.pow(sm, p);
+  }
+  return s / (3*N);
+}
+function coneSoftAmp(soft, p){
+  if(!(soft > 0)) return 1;
+  p = clamp(p, 0.25, 8);
+  if(Math.abs(p - 1) < 1e-6) return 1 / (1 - 0.5*soft);
+  const key = p.toFixed(4);
+  let integral = coneSoftIntCache.get(key);
+  if(integral === undefined){
+    integral = coneSoftIntegral(p);
+    coneSoftIntCache.set(key, integral);
+  }
+  return 1 / ((1 - soft) + soft*integral);
+}
+function lampConeState(){
+  const half = clamp(S.coneHalf, 0.1, 180) * DEG;
+  const tilt = clamp(S.coneTilt, 0, 180) * DEG;
+  const az = clamp(S.coneAz, -180, 180) * DEG;
+  const soft = clamp(S.coneSoft, 0, 1);
+  const power = clamp(S.coneSoftPow, 0.25, 8);
+  const axis = [-Math.sin(tilt)*Math.cos(az), -Math.cos(tilt), -Math.sin(tilt)*Math.sin(az)];
+  return {
+    axis, lamp: [S.lampX, S.lampY, S.lampZ], half, cosHalf: Math.cos(half), soft, power,
+    amp: coneSoftAmp(soft, power),
+    enabled: half < Math.PI - 1e-4 || soft > 0,
+    cull: half < Math.PI - 1e-4,
+  };
+}
 function particleCellKey(ix,iy,iz){
   return ix + ',' + iy + ',' + iz;
 }
@@ -1788,7 +1847,19 @@ function aabbOutsidePlanes(planes, lx, ly, lz, hx, hy, hz){
   }
   return false;
 }
-function particleVisibleCells(cam, disp, box){
+function boundsMayHitCone(lx,ly,lz,hx,hy,hz,cone){
+  if(!cone.cull) return true;
+  const cx = 0.5*(lx+hx), cy = 0.5*(ly+hy), cz = 0.5*(lz+hz);
+  const radius = 0.5*Math.hypot(hx-lx, hy-ly, hz-lz);
+  const vx = cx - cone.lamp[0], vy = cy - cone.lamp[1], vz = cz - cone.lamp[2];
+  const d = Math.hypot(vx,vy,vz);
+  if(d <= radius + 1e-6) return true;
+  const cosAng = (vx*cone.axis[0] + vy*cone.axis[1] + vz*cone.axis[2]) / d;
+  const ang = Math.acos(clamp(cosAng,-1,1));
+  const angularRadius = Math.asin(Math.min(1, radius/d));
+  return ang - angularRadius <= cone.half + 1e-5;
+}
+function particleVisibleCells(cam, disp, box, cone = lampConeState()){
   const c = PARTICLE_CELL_SIZE, margin = PARTICLE_CELL_MARGIN;
   const blockCells = PARTICLE_CELL_BLOCK, blockSize = c * blockCells;
   const R = S.nearFar + margin;
@@ -1820,6 +1891,7 @@ function particleVisibleCells(cam, disp, box){
     const px1 = qx1 + disp[0] + margin, py1 = qy1 + disp[1] + margin, pz1 = qz1 + disp[2] + margin;
     if(px1 < box[0][0] || px0 > box[1][0] || py1 < box[0][1] || py0 > box[1][1] ||
        pz1 < box[0][2] || pz0 > box[1][2]) continue;
+    if(!boundsMayHitCone(px0,py0,pz0,px1,py1,pz1,cone)) continue;
     if(aabbOutsidePlanes(planes, qx0-margin, qy0-margin, qz0-margin, qx1+margin, qy1+margin, qz1+margin)) continue;
     const cx0 = bx*blockCells, cx1 = cx0+blockCells-1;
     const cy0 = by*blockCells, cy1 = cy0+blockCells-1;
@@ -1838,6 +1910,7 @@ function particleVisibleCells(cam, disp, box){
       const cpx1 = cqx1 + disp[0] + margin, cpy1 = cqy1 + disp[1] + margin, cpz1 = cqz1 + disp[2] + margin;
       if(cpx1 < box[0][0] || cpx0 > box[1][0] || cpy1 < box[0][1] || cpy0 > box[1][1] ||
          cpz1 < box[0][2] || cpz0 > box[1][2]) continue;
+      if(!boundsMayHitCone(cpx0,cpy0,cpz0,cpx1,cpy1,cpz1,cone)) continue;
       if(aabbOutsidePlanes(planes, cqx0-margin, cqy0-margin, cqz0-margin, cqx1+margin, cqy1+margin, cqz1+margin)) continue;
       out.push({ key: particleCellKey(ix,iy,iz), ix, iy, iz });
     }
@@ -1886,7 +1959,7 @@ function addParticleCell(cell, n, maxSlots){
 // Count crystals in C∩near-field∩the wider FOV field. The world cells above
 // provide the sample set; this quadrature only supplies the expected count for
 // diagnostics and the capped-sample brightness weight.
-function updateActiveParticles(cam, disp = particleAdvection()){
+function updateActiveParticles(cam, disp = particleAdvection(), cone = lampConeState()){
   const box = crystalBoxBounds();
   const aspect = cam.aspect, tanHalf = cam.tanHalf;
   const f = cam.f, r = cam.r, u = cam.u, eye = cam.eye;
@@ -1925,7 +1998,7 @@ function updateActiveParticles(cam, disp = particleAdvection()){
   }
   if(n === 0){ activeParticles = 0; particleDrawCount = 0; particleSampleWeight = 1; return; }
   const maxSlots = Math.max(0, Math.floor(NP_MAX / n));
-  const visible = particleVisibleCells(cam, disp, box);
+  const visible = particleVisibleCells(cam, disp, box, cone);
   const visibleCount = visible.length;
   if(visibleCount > maxSlots){
     for(const c of visible) c.priority = particleCellPriority(c.ix,c.iy,c.iz);
@@ -1933,13 +2006,22 @@ function updateActiveParticles(cam, disp = particleAdvection()){
     visible.length = maxSlots;
   }
   ensureParticleCapacity(visible.length * n);
-  const selected = new Set();
-  for(const c of visible) selected.add(c.key);
-  for(const [key, cell] of particleCells){
-    if(!selected.has(key)) retireParticleCell(key, cell, n);
-  }
-  for(const c of visible){
-    if(!particleCells.has(c.key)) addParticleCell(c, n, maxSlots);
+  // A narrow cone (or just a large turn) can leave a large pool of holes.
+  // Repack to low slot indices so GPU still only draws the active pitch range.
+  const shouldCompact = particleCells.size > 0 &&
+    nextParticleSlot > Math.max(1, visible.length) * 1.5 + 8;
+  if(shouldCompact){
+    resetParticleGrid();
+    for(const c of visible) addParticleCell(c, n, maxSlots);
+  }else{
+    const selected = new Set();
+    for(const c of visible) selected.add(c.key);
+    for(const [key, cell] of particleCells){
+      if(!selected.has(key)) retireParticleCell(key, cell, n);
+    }
+    for(const c of visible){
+      if(!particleCells.has(c.key)) addParticleCell(c, n, maxSlots);
+    }
   }
   if(particleCells.size === 0){
     nextParticleSlot = 0; freeParticleSlots.length = 0; dirtyParticleSlots.clear();
@@ -2036,6 +2118,14 @@ function bindPointShadow(program, unit = 5){
   u1i(program, 'uPointShadow', unit);
   u1f(program, 'uPointShadowNear', POINT_SHADOW_NEAR);
   u1f(program, 'uPointShadowFar', POINT_SHADOW_FAR);
+}
+function bindLightCone(program, cone){
+  u1f(program, 'uConeEnabled', cone.enabled ? 1 : 0);
+  u3f(program, 'uConeAxis', cone.axis);
+  u1f(program, 'uConeCos', cone.cosHalf);
+  u1f(program, 'uConeSoft', cone.soft);
+  u1f(program, 'uConePow', cone.power);
+  u1f(program, 'uConeAmp', cone.amp);
 }
 
 const GLSL_NOISE = `
@@ -2140,6 +2230,25 @@ float pointLightVisibility(vec3 p, vec3 lampPos){
   float depthRef=uPointShadowFar*(d-uPointShadowNear)/((uPointShadowFar-uPointShadowNear)*d);
   float occluder=texture(uPointShadow,normalize(v)).r;
   return occluder < depthRef - 0.00004 ? 0.0 : 1.0;
+}
+`;
+const GLSL_LIGHT_CONE = `
+uniform float uConeEnabled;
+uniform vec3 uConeAxis;
+uniform float uConeCos,uConeSoft,uConePow,uConeAmp;
+float lightConeWeight(vec3 p, vec3 lampPos){
+  if(uConeEnabled<=0.5) return 1.0;
+  vec3 v=p-lampPos;
+  float d=length(v);
+  if(d<1e-5) return 1.0;
+  float c=dot(v,uConeAxis)/d;
+  if(c<uConeCos) return 0.0;
+  float t=(1.0-c)/max(1.0-uConeCos,1e-5);
+  if(uConeSoft<=0.0) return uConeAmp;
+  if(t<=1.0-uConeSoft) return uConeAmp;
+  float u=clamp((1.0-t)/uConeSoft,0.0,1.0);
+  float sm=u*u*(3.0-2.0*u);
+  return uConeAmp*pow(sm,uConePow);
 }
 `;
 const FS_VS = `#version 300 es
@@ -2251,6 +2360,7 @@ out vec4 outColor;
 ${GLSL_NOISE}
 ${GLSL_SHADOW}
 ${GLSL_MOUNTAIN_SHADOW}
+${GLSL_LIGHT_CONE}
 float trailCenterX(float z){ return 0.58*sin((z+5.0)*0.17)+0.22*sin(z*0.47+1.2); }
 float trailMask(vec2 p, out float footprint){
   float dx=p.x-trailCenterX(p.y);
@@ -2474,7 +2584,8 @@ void main(){
   float pointR2=max(dot(toPoint,toPoint),0.12);
   vec3 Lp=toPoint*inversesqrt(pointR2);
   float pointNdl=max(dot(N,Lp),0.0);
-  float pointAtt=uPointPower/pointR2;
+  float pointCone=lightConeWeight(vWorld,uPointPos);
+  float pointAtt=uPointPower/pointR2*pointCone;
   col+=albedo*uPointColor*pointNdl*pointAtt;
   if(vMat<2.5){
     vec3 Hp=normalize(V+Lp);
@@ -2534,6 +2645,7 @@ ${GLSL_SHADOW}
 ${GLSL_MOUNTAIN_SHADOW}
 ${GLSL_LUT3D}
 ${GLSL_LIGHT_VISIBILITY}
+${GLSL_LIGHT_CONE}
 vec3 pointScatterPhase(vec3 p,vec3 o){
   vec3 k=normalize(p-uLampPos);
   float alt=asin(clamp(-k.y,-1.0,1.0))*57.2957795131;
@@ -2637,12 +2749,21 @@ void main(){
       // Per-pixel jitter stays on density only.
       vec3 p1=uCamPos+rd*t1;
       vec3 p2=uCamPos+rd*t2;
-      float r1=max(dot(uLampPos-p1,uLampPos-p1),0.25);
-      float r2=max(dot(uLampPos-p2,uLampPos-p2),0.25);
-      float lvis=pointLightVisibility(0.5*(p1+p2),uLampPos);
-      vec3 ph1=pointScatterPhase(p1,-rd)/r1;
-      vec3 ph2=pointScatterPhase(p2,-rd)/r2;
-      tauScatter+=n*n2*uLampPower*quad*lvis*(w1*ph1+w2*ph2);
+      float cw1=lightConeWeight(p1,uLampPos);
+      float cw2=lightConeWeight(p2,uLampPos);
+      if(cw1>0.0 || cw2>0.0){
+        float lvis=pointLightVisibility(0.5*(p1+p2),uLampPos);
+        vec3 phSum=vec3(0.0);
+        if(cw1>0.0){
+          float r1=max(dot(uLampPos-p1,uLampPos-p1),0.25);
+          phSum+=w1*cw1*pointScatterPhase(p1,-rd)/r1;
+        }
+        if(cw2>0.0){
+          float r2=max(dot(uLampPos-p2,uLampPos-p2),0.25);
+          phSum+=w2*cw2*pointScatterPhase(p2,-rd)/r2;
+        }
+        tauScatter+=n*n2*uLampPower*quad*lvis*phSum;
+      }
       tauExtinct+=n*n2*(tB-tA);
     }
     // This gain only scales the far scattered glow. Density still sets the
@@ -2692,6 +2813,7 @@ out vec2 vMotion;
 const vec3 GLINT_LUM=vec3(0.2126,0.7152,0.0722);
 ${GLSL_LUT3D}
 ${GLSL_LIGHT_VISIBILITY}
+${GLSL_LIGHT_CONE}
 vec3 lobeContribution(vec4 sa, vec4 sb, float baseLum){
   float sigBase=sb.x;
   float sig=sigBase*(1.0+0.95*uDefect);
@@ -2763,6 +2885,8 @@ void main(){
   if(any(lessThan(p,uCrystalMin))||any(greaterThan(p,uCrystalMax))){
     gl_Position=vec4(3.0,3.0,3.0,1.0); return;
   }
+  float coneW=lightConeWeight(p,uLampPos);
+  if(coneW<=0.0){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
   vec4 vp=uView*vec4(p,1.0);
   float depth=-vp.z;
   vec4 cp=uProj*vp;
@@ -2796,6 +2920,7 @@ void main(){
   float lampR2=max(dot(uLampPos-p,uLampPos-p),0.25);
   baseLum*=uLampPower/lampR2;
   baseLum*=pointLightVisibility(p,uLampPos);
+  baseLum*=coneW;
   vec3 rd=normalize(p-uCamPos), invRd=1.0/rd;
   vec3 hA=(uHazeMin-uCamPos)*invRd, hB=(uHazeMax-uCamPos)*invRd;
   vec3 hLo=min(hA,hB), hHi=max(hA,hB);
@@ -3664,7 +3789,8 @@ function renderFrame(time){
   const windAdvect = [windDispX*WIND_ADVECT_SCALE,0,windDispZ*WIND_ADVECT_SCALE];
   const particleDisp = particleAdvection();
   const cam = cameraMatrices();
-  updateActiveParticles(cam, particleDisp);
+  const cone = lampConeState();
+  updateActiveParticles(cam, particleDisp, cone);
   const crystalBox = crystalBoxBounds();
   const hazeBox = hazeBoxBounds();
   const fogDensity = MIE_SIGMA * clamp(S.mieHaze,0,200) / 100;
@@ -3734,6 +3860,7 @@ function renderFrame(time){
   // lit geometry
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
   use(P.scene);
+  bindLightCone(P.scene, cone);
   um4(P.scene,'uViewProj',mat4Mul(cam.proj,cam.view));
   u3f(P.scene,'uCamPos',cam.eye); u3f(P.scene,'uSunDir',sun); u3f(P.scene,'uSunColor',atm.sunCol);
   u3f(P.scene,'uSkyAmb',atm.skyAmb); u3f(P.scene,'uGroundAmb',atm.groundAmb);
@@ -3777,6 +3904,7 @@ function renderFrame(time){
   gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
   gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
   use(P.volume);
+  bindLightCone(P.volume, cone);
   bindPointShadow(P.volume);
   u3f(P.volume,'uCamPos',cam.eye); u3f(P.volume,'uCamF',cam.f); u3f(P.volume,'uCamR',cam.r); u3f(P.volume,'uCamU',cam.u);
   u1f(P.volume,'uTanHalf',cam.tanHalf); u1f(P.volume,'uAspect',cam.aspect);
@@ -3820,6 +3948,7 @@ function renderFrame(time){
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
     use(P.particle);
+    bindLightCone(P.particle, cone);
     bindPointShadow(P.particle);
     um4(P.particle,'uView',cam.view); um4(P.particle,'uProj',cam.proj);
     u2f(P.particle,'uViewport',w,h);
@@ -3995,6 +4124,21 @@ function onParamChange(key){
   } else if(key==='farBrightness'){
     S.farBrightness = clamp(S.farBrightness, FAR_BRIGHT_MIN, FAR_BRIGHT_MAX);
     syncRange('farBrightness');
+  } else if(key==='coneHalf'){
+    S.coneHalf = clamp(S.coneHalf, 0.1, 180);
+    syncRange('coneHalf');
+  } else if(key==='coneTilt'){
+    S.coneTilt = clamp(S.coneTilt, 0, 180);
+    syncRange('coneTilt');
+  } else if(key==='coneAz'){
+    S.coneAz = clamp(S.coneAz, -180, 180);
+    syncRange('coneAz');
+  } else if(key==='coneSoft'){
+    S.coneSoft = clamp(S.coneSoft, 0, 1);
+    syncRange('coneSoft');
+  } else if(key==='coneSoftPow'){
+    S.coneSoftPow = clamp(S.coneSoftPow, 0.25, 8);
+    syncRange('coneSoftPow');
   } else if(key==='sizeShape'){
     S.sizeShape = clamp(S.sizeShape, SIZE_SHAPE_MIN, SIZE_SHAPE_MAX);
     syncRange('sizeShape');
