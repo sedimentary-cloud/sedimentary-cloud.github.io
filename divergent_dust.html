@@ -351,7 +351,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>脉冲色偏</span><output id="pulseTintOut"></output></div>
             <input id="pulseTint" type="range" min="0" max="100" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">每颗近晶的尺度 X 服从均值归一的 Gamma(k, 1/k) 分布，发光强度按 X² 加权并归一化，平均近场亮度不随 k 变化。k 越小，大小差异越大、亮晶更稀疏；k 越大越均匀。默认 k=8.00。近晶位置保存在固定的 1 m 世界晶胞中；平移或旋转相机只改变哪些晶胞在视野内，不会带着闪光一起滑。离开视野的晶胞被回收，新进入的晶胞按同一密度重新生成。晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形，方向与角速度来自风、下落和视场；帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">每颗近晶的尺度 X 服从均值归一的 Gamma(k, 1/k) 分布，发光强度按 X² 加权并归一化，平均近场亮度不随 k 变化。k 越小，大小差异越大、亮晶更稀疏；k 越大越均匀。默认 k=8.00。近晶位置保存在固定的 1 m 世界晶胞中；平移或旋转相机只改变哪些晶胞在视野内，不会带着闪光一起滑。离开视野的晶胞被回收，新进入的晶胞按同一密度重新生成。每个缓冲槽的局部位置、大小、漂移随机值和两瓣扫动随机值只生成一次，快速旋转时复用它，只重写晶胞的世界基位置，避免因为旋转不断重建大量随机光点。晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形，方向与角速度来自风、下落和视场；帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -376,7 +376,7 @@ select:hover,select:focus{border-color:var(--line2)}
               <option value="2">等面积鱼眼</option>
             </select></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">相机采用创造模式飞行：W/S 沿视线前后，A/D 水平平移，空格上升，Shift 下降。默认速度 5 m/s，快速双击 W 在 5 与 25 m/s 之间切换；再次双击 W、按 Esc、R 或双击画面复位都会退出疾飞。地图可活动范围是以雪院为中心的圆柱形空域，水平半径 1040 m、最高 160 m，可以飞到群山和山顶；雪面与山体高度共同约束离地净空。三座木屋（包括屋顶、门廊）和两段围栏按实际高度设有不可穿越的空气墙，相机中心与几何表面保留约 0.3 m 的间距，不会穿进房子或围栏。桌面鼠标视角只用指针锁定，鼠标拖动不再转向，复位或捕获失败后也不会回退到拖动；若鼠标已由 Esc 释放，点击画面重新捕获。触屏仍可拖动转向；按 R 或双击画面复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的圆形散景；动态模糊会沿屏幕运动方向把这枚圆形扫成圆头胶囊形。近的更亮、更大，远的更暗、更小。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">相机采用创造模式飞行：W/S 沿视线前后，A/D 水平平移，空格上升，Shift 下降。默认速度 5 m/s，快速双击 W 在 5 与 25 m/s 之间切换；再次双击 W、按 Esc、R 或双击画面复位都会退出疾飞。地图可活动范围是以雪院为中心的圆柱形空域，水平半径 1040 m、最高 160 m，可以飞到群山和山顶；雪面与山体高度共同约束离地净空。三座木屋（包括屋顶、门廊）和两段围栏按实际高度设有不可穿越的空气墙，相机中心与几何表面保留约 0.3 m 的间距，不会穿进房子或围栏。桌面鼠标视角只用指针锁定，鼠标拖动不再转向，复位或捕获失败后也不会回退到拖动；若鼠标已由 Esc 释放，点击画面重新捕获。触屏仍可拖动转向；按 R 或双击画面复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；合焦光点按约 0.05° 的固定角尺寸换算成像素，55° FOV / 800 px 高时约 0.68 px，大 FOV 下会随有效焦距变小（最低约 0.24 px）。闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的圆形散景；动态模糊会沿屏幕运动方向把这枚圆形扫成圆头胶囊形。近的更亮、更大，远的更暗、更小。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -1553,10 +1553,14 @@ const PARTICLE_CELL_MARGIN = 0.35;
 const FALL_FACTOR_MEAN = 0.51; // old per-crystal mean; normalised so S.fallSpeed is in m/s
 const NEAR_MIN_DIST = 0.75;
 const BASE_GLINT = 300.0, GLINT_ZREF = 10.0, NEAR_PHASE_GAIN = 2.3;
+// The old fixed 0.68 px in-focus glint was defined at 55° FOV on an 800 px high
+// view. Treat it as a fixed angular size so the dot shrinks with wider FOV.
+const GLINT_SIGMA_RAD = 0.68 / (0.5 * 800 / Math.tan(55 * DEG / 2));
 // Crystals/m^3 -> extinction/m. Reference density 69 reproduces the old farDust
 // calibration (farDensity 7%) without a separate far-density slider.
 const CRYSTAL_SIGMA = (0.0003 * 7 / 100) / 69;
 let lobeBuffersReady = false;
+const nearRng = mulberry32(0x51F7E2D3);
 const cdfRng = mulberry32(0xA13F55C1);
 const pulseRng = mulberry32(0x9E3779B9);
 let particleData = null;
@@ -1568,6 +1572,9 @@ let nextParticleSlot = 0;
 let particleCellCount = 0;
 let particleDrawCount = 0;
 const dirtyParticleSlots = new Set();
+const dirtyLobeSlots = new Set();
+let lobeReady = new Uint8Array(0);
+let particleLocal = new Float32Array(0);
 let activeParticles = 0;
 let expectedCrystalCount = 0;
 let requiredSampleCount = 0;
@@ -1613,10 +1620,7 @@ function refreshCrystalSizes(){
   if(!particleData) return;
   sizeRng = mulberry32(SIZE_RNG_SEED);
   sizeGaussSpare = null;
-  for(const cell of particleCells.values()){
-    const base = cell.slot * particleCellCount;
-    for(let j = 0; j < particleCellCount; j++) particleData[(base + j) * 7 + 4] = nextSizeBrightness();
-  }
+  for(let i = 0; i < particleCap; i++) particleData[i * 7 + 4] = nextSizeBrightness();
   if(lobeBuffersReady) uploadParticleData();
 }
 function scheduleCrystalSizeRefresh(){
@@ -1650,7 +1654,23 @@ function ensureParticleCapacity(need){
   if(particleData) np.set(particleData);
   const nl = Array.from({ length:K_LOBES }, () => new Float32Array(cap * 8));
   for(let k = 0; k < K_LOBES; k++) if(lobeData[k]) nl[k].set(lobeData[k]);
+  const nr = new Uint8Array(cap);
+  if(lobeReady) nr.set(lobeReady);
+  const nloc = new Float32Array(cap * 3);
+  if(particleLocal) nloc.set(particleLocal);
+  for(let i = particleCap; i < cap; i++){
+    const o = i * 7, lo = i * 3;
+    nloc[lo] = nearRng() * PARTICLE_CELL_SIZE;
+    nloc[lo+1] = nearRng() * PARTICLE_CELL_SIZE;
+    nloc[lo+2] = nearRng() * PARTICLE_CELL_SIZE;
+    np[o+3] = (0.24 + 0.40*(0.35 + 0.65*nearRng())) / FALL_FACTOR_MEAN;
+    np[o+4] = nextSizeBrightness();
+    np[o+5] = nearRng()*2 - 1;
+    np[o+6] = nearRng()*2 - 1;
+  }
   particleData = np; lobeData = nl;
+  lobeReady = nr;
+  particleLocal = nloc;
   particleCap = cap;
   if(lobeBuffersReady) uploadParticleBuffers();
 }
@@ -1658,7 +1678,10 @@ function refreshAllLobes(){
   if(!particleData) return;
   for(const cell of particleCells.values()){
     const base = cell.slot * particleCellCount;
-    for(let j = 0; j < particleCellCount; j++) for(let k = 0; k < K_LOBES; k++) fillLobe(base + j, k);
+    for(let j = 0; j < particleCellCount; j++){
+      for(let k = 0; k < K_LOBES; k++) fillLobe(base + j, k);
+      lobeReady[base + j] = 1;
+    }
   }
   if(lobeBuffersReady) uploadParticleBuffers();
 }
@@ -1724,11 +1747,6 @@ function particleAdvection(){
 function particleCellKey(ix,iy,iz){
   return ix + ',' + iy + ',' + iz;
 }
-function particleCellSeed(ix,iy,iz){
-  let h = (0x9e3779b1 ^ Math.imul(ix|0, 0x85ebca6b) ^ Math.imul(iy|0, 0xc2b2ae35) ^ Math.imul(iz|0, 0x27d4eb2f)) >>> 0;
-  h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12;
-  return (h >>> 0);
-}
 function particleCellPriority(ix,iy,iz){
   let h = (0x165667b1 ^ Math.imul(ix|0, 0x9e3779b1) ^ Math.imul(iy|0, 0x85ebca6b) ^ Math.imul(iz|0, 0x7f4a7c15)) >>> 0;
   h ^= h >>> 16; h = Math.imul(h, 0x7feb352d); h ^= h >>> 15; h = Math.imul(h, 0x846ca68b); h ^= h >>> 16;
@@ -1738,6 +1756,7 @@ function resetParticleGrid(){
   particleCells.clear();
   freeParticleSlots.length = 0;
   dirtyParticleSlots.clear();
+  dirtyLobeSlots.clear();
   nextParticleSlot = 0;
   particleDrawCount = 0;
   activeParticles = 0;
@@ -1827,7 +1846,10 @@ function particleVisibleCells(cam, disp, box){
 }
 function retireParticleCell(key, cell, n){
   const base = cell.slot * n;
-  for(let j = 0; j < n; j++) particleData[(base+j)*7 + 4] = 0;
+  for(let j = 0; j < n; j++){
+    const o = (base+j)*7 + 3;
+    particleData[o] = -Math.abs(particleData[o]);
+  }
   dirtyParticleSlots.add(cell.slot);
   particleCells.delete(key);
   freeParticleSlots.push(cell.slot);
@@ -1842,19 +1864,22 @@ function addParticleCell(cell, n, maxSlots){
   const base = slot * n;
   if((slot+1)*n > particleCap) ensureParticleCapacity((slot+1)*n);
   const c = PARTICLE_CELL_SIZE;
-  const rng = mulberry32(particleCellSeed(cell.ix,cell.iy,cell.iz));
+  const ox = cell.ix*c, oy = cell.iy*c, oz = cell.iz*c;
+  let lobesCreated = false;
   for(let j = 0; j < n; j++){
-    const o = (base+j)*7;
-    particleData[o]   = cell.ix*c + rng()*c;
-    particleData[o+1] = cell.iy*c + rng()*c;
-    particleData[o+2] = cell.iz*c + rng()*c;
-    particleData[o+3] = (0.24 + 0.40*(0.35 + 0.65*rng())) / FALL_FACTOR_MEAN;
-    particleData[o+4] = nextSizeBrightness();
-    particleData[o+5] = rng()*2 - 1;
-    particleData[o+6] = rng()*2 - 1;
+    const row = base+j, o = row*7, lo = row*3;
+    particleData[o]   = ox + particleLocal[lo];
+    particleData[o+1] = oy + particleLocal[lo+1];
+    particleData[o+2] = oz + particleLocal[lo+2];
+    particleData[o+3] = Math.max(1e-4, Math.abs(particleData[o+3]));
+    if(!lobeReady[base+j]){
+      for(let k = 0; k < K_LOBES; k++) fillLobe(row, k);
+      lobeReady[row] = 1;
+      lobesCreated = true;
+    }
   }
-  for(let k = 0; k < K_LOBES; k++) for(let j = 0; j < n; j++) fillLobe(base+j, k);
   dirtyParticleSlots.add(slot);
+  if(lobesCreated) dirtyLobeSlots.add(slot);
   particleCells.set(cell.key, { slot, ix:cell.ix, iy:cell.iy, iz:cell.iz });
   return true;
 }
@@ -2655,12 +2680,12 @@ uniform mat4 uView,uProj;
 uniform vec2 uViewport;
 uniform vec3 uCamPos,uCamR,uCamU,uCamF,uWindWorld,uWindWorldDisp,uLampPos,uLampColor;
 uniform vec3 uCrystalMin,uCrystalMax,uHazeMin,uHazeMax;
-uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime,uLampPower;
+uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uGlintSigmaRad,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime,uLampPower;
 uniform float uPulseFrequency,uPulseStrength,uPulseDuration,uPulseTint;
 uniform float uFogDensity;
 out vec2 vLocal;
 out vec3 vWorld;
-out float vFlux,vCoc;
+out float vFlux,vCoc,vSigmaPx;
 out vec3 vLobeGain0,vLobeGain1;
 out vec3 vPhase;
 out vec2 vMotion;
@@ -2723,7 +2748,7 @@ vec3 lobeContribution(vec4 sa, vec4 sb, float baseLum){
   return pg*(energy*resp);
 }
 void main(){
-  if(aScale<=0.0){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
+  if(aScale<=0.0 || aLocal.w<=0.0){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
   vec3 p=aLocal.xyz+uWindWorldDisp;
   // Keep the per-crystal drift randomisation, but bounded: the visible crystal
   // field is a world-space cell grid, so an unbounded per-crystal wind offset
@@ -2795,13 +2820,15 @@ void main(){
   float fPx=0.5*uViewport.y*uProj[1][1];
   float cocPx=(uLensFocal/max(uFStop,0.5))*fPx*abs(depth-uFocus)/(depth*max(uFocus-uLensFocal,0.03));
   cocPx=min(cocPx,84.0);
+  float sigPx=max(0.24, fPx*uGlintSigmaRad);
   float motionLen=length(motionPx);
-  float sigmaAlong=sqrt(0.68*0.68+motionLen*motionLen/12.0);
+  float sigmaAlong=sqrt(sigPx*sigPx+motionLen*motionLen/12.0);
   float halfPx=min(max(0.5*cocPx+3.0+0.5*motionLen,3.5*sigmaAlong),160.0);
   vec2 corner=vec2(float(gl_VertexID&1)*2.0-1.0,float((gl_VertexID>>1)&1)*2.0-1.0);
   cp.xy+=corner*(halfPx*2.0/uViewport)*cp.w;
   gl_Position=cp;
   vLocal=corner*halfPx; vWorld=p; vFlux=baseLum; vCoc=cocPx;
+  vSigmaPx=sigPx;
   vLobeGain0=lobeGain0; vLobeGain1=lobeGain1;
   vPhase=phaseCol;
   vMotion=motionPx;
@@ -2812,6 +2839,7 @@ precision highp float;
 in vec2 vLocal;
 in vec3 vWorld;
 in float vFlux,vCoc;
+in float vSigmaPx;
 in vec3 vLobeGain0,vLobeGain1;
 in vec3 vPhase;
 in vec2 vMotion;
@@ -2845,7 +2873,7 @@ void main(){
   vec2 mdir=motionLen>1e-5?vMotion/motionLen:vec2(1.0,0.0);
   vec2 mperp=vec2(-mdir.y,mdir.x);
   float along=dot(vLocal,mdir), perp=dot(vLocal,mperp);
-  float sig=0.68;
+  float sig=max(vSigmaPx,0.05);
   float sigAlong=sqrt(sig*sig+motionLen*motionLen/12.0);
   float bmix=smoothstep(0.9,2.2,vCoc);
   float weight=0.0;
@@ -3051,23 +3079,29 @@ function uploadLobeRange(k, start, count){
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
 }
 function flushParticleSlotUploads(){
-  if(!lobeBuffersReady || dirtyParticleSlots.size === 0) return;
+  if(!lobeBuffersReady) return;
   const n = particleCellCount;
-  if(n <= 0){ dirtyParticleSlots.clear(); return; }
-  const slots = Array.from(dirtyParticleSlots).sort((a,b) => a-b);
-  let start = slots[0], prev = slots[0];
-  const flushRun = () => {
-    const base = start * n, count = (prev - start + 1) * n;
-    uploadParticleRange(base, count);
-    for(let k = 0; k < K_LOBES; k++) uploadLobeRange(k, base, count);
+  if(n <= 0){ dirtyParticleSlots.clear(); dirtyLobeSlots.clear(); return; }
+  const flushSet = (dirty, fn) => {
+    if(dirty.size === 0) return;
+    const slots = Array.from(dirty).sort((a,b) => a-b);
+    let start = slots[0], prev = slots[0];
+    const flushRun = () => { fn(start * n, (prev - start + 1) * n); };
+    for(let i = 1; i < slots.length; i++){
+      const s = slots[i];
+      if(s !== prev + 1){ flushRun(); start = s; }
+      prev = s;
+    }
+    flushRun();
   };
-  for(let i = 1; i < slots.length; i++){
-    const s = slots[i];
-    if(s !== prev + 1){ flushRun(); start = s; }
-    prev = s;
+  if(dirtyParticleSlots.size > 0){
+    flushSet(dirtyParticleSlots, (base,count) => uploadParticleRange(base,count));
   }
-  flushRun();
+  if(dirtyLobeSlots.size > 0){
+    for(let k = 0; k < K_LOBES; k++) flushSet(dirtyLobeSlots, (base,count) => uploadLobeRange(k,base,count));
+  }
   dirtyParticleSlots.clear();
+  dirtyLobeSlots.clear();
 }
 function uploadParticleBuffers(){
   uploadParticleData();
@@ -3799,7 +3833,7 @@ function renderFrame(time){
     u3f(P.particle,'uLampPos',lampPos); u3f(P.particle,'uLampColor',lampCol); u1f(P.particle,'uLampPower',lampGlintPower);
     u1f(P.particle,'uTime',time); u1f(P.particle,'uFocus',S.focus); u1f(P.particle,'uFStop',S.fstop);
     u1f(P.particle,'uLensFocal',LENS_FOCAL_M); u1f(P.particle,'uDefect',S.defect);
-    u1f(P.particle,'uGlintBase',BASE_GLINT); u1f(P.particle,'uGlintGain',glintGainPerCrystal()); u1f(P.particle,'uZRef',GLINT_ZREF);
+    u1f(P.particle,'uGlintBase',BASE_GLINT); u1f(P.particle,'uGlintGain',glintGainPerCrystal()); u1f(P.particle,'uGlintSigmaRad',GLINT_SIGMA_RAD); u1f(P.particle,'uZRef',GLINT_ZREF);
     u1f(P.particle,'uSweepRandom',S.glintSweepRandom); u1f(P.particle,'uDriftRandom',S.driftRandom);
     u1f(P.particle,'uExposureTime',(S.paused?0:lastMotionDt)*clamp(S.motionBlur,0,360)/360);
     u1f(P.particle,'uPulseFrequency',clamp(S.pulseFrequency,0,5));
