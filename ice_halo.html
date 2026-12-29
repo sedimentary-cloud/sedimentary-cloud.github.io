@@ -58,6 +58,8 @@ body.pgomMode #view,body.pgomMode #view2d{display:none!important}
 body.pgomMode #pgomView{display:block}
 body.pgomMode #hud{display:none}
 body.lookDrag #view,body.lookDrag #view2d{cursor:grabbing}
+#pgomView.lookable{cursor:grab}
+body.lookDrag #pgomView.lookable{cursor:grabbing}
 #hud{position:absolute;left:14px;top:14px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;
   background:rgba(10,16,22,.72);color:var(--dim);font:11px/1.4 ui-monospace,monospace;white-space:pre;pointer-events:none}
 #err{position:absolute;left:14px;right:14px;top:54px;bottom:14px;display:none;z-index:5;background:rgba(40,8,10,.94);
@@ -102,6 +104,14 @@ h2 .hint{color:var(--dim);letter-spacing:0;text-transform:none;font-weight:400;f
 .hint{font-size:11px;color:var(--dim);line-height:1.5}
 .note{color:#6e8296;font-size:11px;line-height:1.55;margin-top:8px}
 .note b{color:#9fb2c5;font-weight:600}
+.noteFold{margin-top:7px}
+.noteFold>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:6px;
+  font-size:11px;line-height:1.5;color:var(--dim);user-select:none}
+.noteFold>summary::-webkit-details-marker{display:none}
+.noteFold>summary::before{content:'▸';font-size:9px;color:var(--dim)}
+.noteFold[open]>summary::before{content:'▾'}
+.noteFold>summary:hover{color:var(--accent-soft)}
+.noteFold>.note{margin-top:4px}
 .sep{height:1px;background:var(--line);margin:10px 0}
 /* 行 / 输入 / 按钮 */
 .row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin:5px 0 0}
@@ -132,7 +142,7 @@ button:disabled:hover{background:var(--btn-bg)}
 .btnBlock{display:block;width:100%;margin:5px 0 0}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .btns.near{margin:6px 0 2px}
-button:focus-visible,select:focus-visible,input:focus-visible,.linkBtn:focus-visible,.sec>summary:focus-visible,.sub>summary:focus-visible{
+button:focus-visible,select:focus-visible,input:focus-visible,.linkBtn:focus-visible,.sec>summary:focus-visible,.sub>summary:focus-visible,.noteFold>summary:focus-visible{
   outline:2px solid var(--accent-soft);outline-offset:2px}
 /* 标题行小按钮 */
 .linkBtn{flex:none;color:var(--link-fg);font:11px ui-monospace,monospace;text-decoration:none;
@@ -180,8 +190,6 @@ button:focus-visible,select:focus-visible,input:focus-visible,.linkBtn:focus-vis
 .renderActions{display:flex;gap:8px;align-items:stretch}
 .renderActions button.primary{flex:1;min-width:0}
 .renderActions .savePng{flex:0 0 auto}
-  #btnFloat{display:none}
-  body.pgomMode #btnFloat{display:inline-block}
 /* 竖屏 / 窄屏：侧栏改为底部面板，上方保留舞台 */
 @media (max-aspect-ratio: 1/1), (max-width: 760px), (max-height: 560px){
   #app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 46dvh;height:100dvh}
@@ -222,6 +230,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,.linkBtn:focus-vis
   box-shadow:inset 0 0 0 1px rgba(63,208,192,.35)}
 .workspaceTab:hover{color:var(--text)}
 body.pgomMode #secTrace,body.pgomMode #secCamera,body.pgomMode #secRender,body.pgomMode #secAbout{display:none!important}
+body.pgomMode #stat{display:none}
 body:not(.pgomMode) #secPgom{display:none!important}
 body.pgomMode #rowSunDia,body.pgomMode #sDia,body.pgomMode #specPrev,body.pgomMode #srcSpecNote,body.pgomMode #crystalPrev{display:none!important}
 body.pgomMode .geoOnly{display:none!important}
@@ -350,15 +359,15 @@ body.pgomMode .pgShare{display:block}
       </details>
 
       <details class="sec" id="secRender">
-        <summary>渲染 <span class="hint" id="hintRender">自动曝光 · 262k / 帧</span></summary>
+        <summary>渲染 <span class="hint" id="hintRender">自动曝光 · 1.0M / 帧</span></summary>
         <div class="secBody">
           <div class="card">
             <div class="cardT">曝光与采样</div>
             <div class="row"><label for="autoExp">自动曝光</label><span class="val"><input type="checkbox" id="autoExp" checked></span></div>
             <div class="row"><label for="sExp">曝光偏移</label><span class="val" id="vExp">0.0 EV</span></div>
             <input type="range" id="sExp" min="-8" max="8" step="0.5" value="0">
-            <div class="row"><label for="sBatch">每帧光线</label><span class="val" id="vBatch">262k</span></div>
-            <input type="range" id="sBatch" min="14" max="21" step="1" value="18">
+            <div class="row"><label for="sBatch">每帧光线</label><span class="val" id="vBatch">1.0M</span></div>
+            <input type="range" id="sBatch" min="14" max="21" step="1" value="20">
           </div>
           <div class="note">画面逐帧累积，暂停后保留结果；任一参数变化都会自动清空并重新累积。</div>
           <details class="sub" id="secAdvanced">
@@ -519,7 +528,7 @@ body.pgomMode .pgShare{display:block}
                   <input type="range" id="pgFov" min="20" max="170" step="1" value="120" aria-label="光谱投影的视场角">
                   <div class="row"><label for="pgSkyEV">光谱图曝光补偿</label><span class="val" id="pgVSkyEV">+0.00 EV</span></div>
                   <input type="range" id="pgSkyEV" min="-5" max="5" step="0.25" value="0" aria-label="光谱投影的曝光补偿">
-                  <div class="pgSubTitle">观测方向（与几何相机共享视角状态）</div>
+                  <div class="pgSubTitle">观测方向（拖动左侧画面转视角，双击回正）</div>
                   <div class="row"><label for="pgCamAz">相机方位角</label><span class="val" id="pgVCamAz">0.0°</span></div>
                   <input type="range" id="pgCamAz" min="-180" max="180" step="1" value="0" aria-label="相机方位角（与几何模式共享）">
                   <div class="row"><label for="pgCamAlt">相机高度角</label><span class="val" id="pgVCamAlt">20.0°</span></div>
@@ -553,7 +562,6 @@ body.pgomMode .pgShare{display:block}
                 <input type="range" id="pgDyn" min="20" max="100" step="5" value="60" aria-label="对数强度色标动态范围">
               </div>
               <div class="note">强度图的 θ 从入射方向起算，φ 是同一入射散射坐标系内的方位角（不随相机变化）；纵向采样数按窗口宽高比自动取整。强度图显示 10·log₁₀(I/I<sub>max</sub>)；固定取向可用相位图，取向平均模式只计算非偏振强度。取向平均时，每个取向样本先与各波长强度加权求和，再按权重归一；不把不同取向或波长的复振幅直接相加。窄屏下远场图保留可读字号，可横向/纵向滚动查看。</div>
-              <div class="note">导出浮点：点击「导出浮点」会把当前 PGOM 远场结果存为单个 PGF32 文件——8 字节魔数「PGF32v1\0」、小端 uint32 头部长度、UTF-8 JSON 元数据，随后按元数据 arrays 的顺序拼接小端 float32 数组。元数据列出网格、视角、光谱、每个数组的形状与 floatOffset；WebGPU 后端的结果会标为 backend:"webgpu"，并包含 WebGPU 归约出的 rgb 数组。导出的是当前已算出的结果，不会重新采样。</div>
             </div>
           </details>
 
@@ -603,7 +611,6 @@ body.pgomMode .pgShare{display:block}
       <div class="renderActions">
         <button id="btnRun" type="button" class="primary" title="开始或暂停逐帧累积">开始渲染</button>
         <button id="btnShot" type="button" class="savePng" title="将当前画面保存为 PNG">保存 PNG</button>
-        <button id="btnFloat" type="button" class="savePng" title="将当前 PGOM 远场结果导出为 PGF32 浮点数组文件">导出浮点</button>
       </div>
     </div>
   </aside>
@@ -3168,7 +3175,7 @@ const state = {
   crystals: [ Object.assign({id:1, name:'随机', weight:1, preset:'random'}, ORIENT_PRESETS.random) ],
   selCrystal: 0,
   type: 0, h1: 0.3, h3: 0.3, wedge: 28, wmin: 1e-4,
-  lens: 0, fov: 120, camAlt: 20, camAz: 0, exp: 0, batchLog2: 18, temp: 6500,
+  lens: 0, fov: 120, camAlt: 20, camAz: 0, exp: 0, batchLog2: 20, temp: 6500,
   running: false, samples: 0, seed: (Math.random()*1e9)|0, scaleTotal: 0, autoExp: true, autoEV: 18, ground: true,   // 初始值≈标定值，启动时不必从 16 爬上来
 };
 const A = Math.sqrt(3)/4; // 面距（与 C++ 的 face_distance=1 同单位）
@@ -4491,6 +4498,29 @@ function updateSectionHints(){
   setHint('secCamera', `视场 ${state.fov.toFixed(0)}° · ${W}²`);
   setHint('secRender', `${state.autoExp ? '自动曝光' : '锁定曝光'} · ${fmtBatch(state.batchLog2)} / 帧`);
 }
+// 长说明默认折叠；短提示和会动态更新的状态文字保持直接可见。
+function foldLongHelpText(){
+  const nodes=[...document.querySelectorAll('aside .note, aside .pgScope, aside .pgLead')];
+  for(const el of nodes){
+    if(el.closest('details.noteFold') || el.hidden) continue;
+    const text=(el.textContent||'').replace(/\s+/g,' ').trim();
+    if(text.length<80) continue;
+    let label='说明';
+    if(el.classList.contains('pgScope')) label='物理光学模式说明';
+    else if(el.classList.contains('pgLead')) label='PGOM-lite 简介';
+    else {
+      const b=el.querySelector('b');
+      const t=b?b.textContent.trim().replace(/[：:。]+$/,''):'';
+      if(t && t.length<=16) label=t;
+    }
+    const fold=document.createElement('details');
+    fold.className='noteFold';
+    const summary=document.createElement('summary');
+    summary.textContent=label;
+    el.parentNode.insertBefore(fold,el);
+    fold.append(summary,el);
+  }
+}
 function hasSamplesForUI(){
   if(cpuMode) return cpuState.workers.some(r=>r.rays > 0);
   return state.samples > 0;
@@ -4861,13 +4891,23 @@ let drag=null, dragTimer=0;
 function resetViewToSun(){
   const set=(id,v)=>{ const el=$(id); if(!el) return; el.value=v; el.dispatchEvent(new Event('input',{bubbles:true})); };
   set('sCamAz', 0); set('sFov', 120); set('sCamAlt', state.alt);
+  const pgFov=$('pgFov');
+  if(window.__pgomActive && pgFov && +pgFov.value!==120){
+    pgFov.value='120';
+    pgFov.dispatchEvent(new Event('input',{bubbles:true}));
+    pgFov.dispatchEvent(new Event('change',{bubbles:true}));
+  }
   if(restartTimer){ clearTimeout(restartTimer); restartTimer=0; }
   invalidate(0);
+  if(window.__pgomActive && window.__pgomUi && typeof window.__pgomUi.onViewDragEnd==='function')
+    window.__pgomUi.onViewDragEnd();
 }
 (function bindLookDrag(){
- for(const cv of [canvas, cpuCanvas]){
+ const pgLook=$('pgomView');
+ for(const cv of [canvas, cpuCanvas, pgLook].filter(Boolean)){
   cv.addEventListener('pointerdown', e=>{
     if(e.pointerType==='mouse' && e.button!==0) return;
+    if(cv===pgLook && !cv.classList.contains('lookable')) return;
     drag={ id:e.pointerId, x:e.clientX, y:e.clientY, moved:false };
     try{ cv.setPointerCapture(e.pointerId); }catch(_){}
     document.body.classList.add('lookDrag');
@@ -4878,7 +4918,11 @@ function resetViewToSun(){
     const moved=drag.moved; drag=null;
     document.body.classList.remove('lookDrag');
     if(dragTimer){ clearTimeout(dragTimer); dragTimer=0; }
-    if(moved) invalidate(0);
+    if(moved){
+      invalidate(0);
+      if(window.__pgomActive && window.__pgomUi && typeof window.__pgomUi.onViewDragEnd==='function')
+        window.__pgomUi.onViewDragEnd();
+    }
   });
   cv.addEventListener('pointercancel', ()=>{
     drag=null; document.body.classList.remove('lookDrag');
@@ -4897,9 +4941,14 @@ function resetViewToSun(){
     if(sa){ sa.value=alt.toFixed(1); } if(va){ va.textContent=alt.toFixed(1)+'°'; }
     if(sz){ sz.value=az.toFixed(0); }  if(vz){ vz.textContent=az.toFixed(0)+'°'; }
     updateSectionHints();
-    if(!dragTimer) dragTimer = setTimeout(()=>{ dragTimer=0; restartRender(); }, 110);
+    if(window.__pgomActive && window.__pgomUi && typeof window.__pgomUi.onHostChanged==='function'){
+      if(!dragTimer) dragTimer = setTimeout(()=>{ dragTimer=0; if(window.__pgomActive && window.__pgomUi) window.__pgomUi.onHostChanged(); }, 40);
+    } else if(!dragTimer) dragTimer = setTimeout(()=>{ dragTimer=0; restartRender(); }, 110);
   });
-  cv.addEventListener('dblclick', ()=>resetViewToSun());
+  cv.addEventListener('dblclick', ()=>{
+    if(cv===pgLook && !cv.classList.contains('lookable')) return;
+    resetViewToSun();
+  });
  }
 })();
 
@@ -4983,6 +5032,7 @@ if(!GL_OK || qs.get('cpu') === '1'){
 }
 syncRunUI();
 updateSectionHints();
+foldLongHelpText();
 </script>
 </body>
 <script id="pgomGpu">
@@ -5424,6 +5474,12 @@ function displayViewMode(){
 function hasSpectralMap(res){
   return !!(res && (Array.isArray(res.bands) || (Array.isArray(res.rgb) && res.rgb.length===3)));
 }
+function setLookable(on){
+  const cv=E('pgomView');
+  if(!cv) return;
+  cv.classList.toggle('lookable',!!on);
+  cv.title=on?'拖动转视角，双击回正':'';
+}
 function usingGpu(){
   const ck=E('pgGpu');
   return !!(ck && ck.checked && ui.gpuSupported && window.__pgomGpu);
@@ -5631,7 +5687,6 @@ function updateOpenLabel(){
 function setStatus(html, plain){
   const el=E('pgomStats');
   if(plain) el.textContent=html; else el.innerHTML=html;
-  if(ui.active) E('stat').innerHTML=el.innerHTML;
 }
 function showProgress(html){ setStatus(html); }
 function statusForResult(res){
@@ -5680,7 +5735,7 @@ function syncBar(){
 }
 
 function validate(p){
-  const bad=(m)=>{ ui.error=m; setStatus('参数错误：'+m,true); if(ui.active) E('stat').textContent='PGOM 参数错误：'+m; return false; };
+  const bad=(m)=>{ ui.error=m; setStatus('参数错误：'+m,true); return false; };
   if(!(Number.isFinite(p.D)&&p.D>0)) return bad('D 必须为正数');
   if(p.orientationSource==='fixed' && !(Number.isFinite(p.aspect)&&p.aspect>0)) return bad('L/D 必须为正数');
   if(p.orientationSource==='fixed' && p.type===1){
@@ -5735,7 +5790,6 @@ function handleComputeError(id,title,msg){
   terminateWorker();
   drawMessage(title,ui.error);
   setStatus(title+'：'+ui.error,true);
-  if(ui.active) E('stat').textContent=title+'：'+ui.error;
   syncBar(); updateOpenLabel(); updateHint();
 }
 function spawnPgomWorker(id,onMessage,onError){
@@ -6182,6 +6236,7 @@ function bit(v){ return (Math.abs(v)>=1e-8 ? v.toFixed(1) : v.toExponential(1)).
 
 function drawMessage(title,lines){
   const cv=E('pgomView'), ctx=cv.getContext('2d');
+  setLookable(false);
   const S=700;
   cv.width=S; cv.height=S;
   // Transient progress/error wording lives in the sidebar status, not on the
@@ -6691,6 +6746,7 @@ function renderCurvePure(res){
 }
 
 function renderResult(res){
+  setLookable(res.view==='sky' && hasSpectralMap(res));
   if(res.view==='sky' && hasSpectralMap(res)){ renderSkyPure(res,displayViewMode()); return; }
   if(res.kind==='orientationAverage1D'){ renderCurvePure(res); return; }
   const cv=E('pgomView'), ctx=cv.getContext('2d');
@@ -6852,82 +6908,6 @@ function renderResult(res){
   const polTxt=isAvg?'非偏振平均':((res.polAngle==null)?'非偏振':('线偏振 '+res.polAngle+'°'));
   ctx.fillStyle='#7f98ac'; ctx.font='11px "Microsoft YaHei",sans-serif';
   ctx.fillText(polTxt,barX-2,barY+barH+92);
-}
-
-function exportFloat(){
-  if(!ui.result){ E('stat').textContent='PGOM 尚无结果 · 先点击计算'; return; }
-  const res=ui.result;
-  const W=res.width|0, H=res.height|0, N=W*H;
-  const f32=a=>a instanceof Float32Array?a:new Float32Array(a);
-  if(!res.data || res.data.length!==N){ E('stat').textContent='PGOM 浮点结果缺少主数组'; return; }
-  const parts=[], arrays=[]; let foff=0;
-  const add=(name,arr,shape,extra)=>{
-    const a=f32(arr);
-    arrays.push(Object.assign({name,floatOffset:foff,shape},extra||{}));
-    parts.push(a); foff+=a.length;
-  };
-  add('scalar',res.data,[H,W],{role:'primary far-field scalar',quantity:res.quantity||'intensity'});
-  if(res.aux && res.aux.length===N) add('aux',res.aux,[H,W],{role:'auxiliary intensity'});
-  if(Array.isArray(res.rgb) && res.rgb.length===3 && res.rgb.every(a=>a && a.length===N)){
-    ['r','g','b'].forEach((ch,i)=>add('rgb_'+ch,res.rgb[i],[H,W],{channel:ch,role:'linear sRGB spectral projection channel'}));
-  }
-  if(Array.isArray(res.bands) && res.bands.length){
-    const spec=Array.isArray(res.spectral)?res.spectral:[];
-    res.bands.forEach((a,i)=>{
-      if(a && a.length===N){
-        const sp=spec[i]||{};
-        add('band_'+String(i).padStart(2,'0'),a,[H,W],{role:'per-wavelength intensity, non-coherent average',
-          wavelengthUm:Number.isFinite(sp.lambdaUm)?sp.lambdaUm:null,
-          spectralWeight:Number.isFinite(sp.weight)?sp.weight:null});
-      }
-    });
-  }
-  const cameraSampled=!!res.cameraSampled;
-  const displaySky=res.view==='sky' && hasSpectralMap(res);
-  const meta={
-    format:'PGF32v1', dtype:'float32', byteOrder:'littleEndian',
-    generator:'ice_halo.html PGOM-lite', createdAt:new Date().toISOString(),
-    magic:'PGF32v1\0', header:'UTF-8 JSON', headerLengthBytes:'uint32 LE at byte 8',
-    dataStartBytes:'12 + headerLengthBytes',
-    payload:'little-endian float32 arrays concatenated in arrays[] order starting at dataStartBytes; array start = dataStartBytes + floatOffset*4',
-    stale:!!ui.stale,
-    grid:{width:W,height:H,
-      rowOrder:cameraSampled?'camera projection pixel order (row-major)':'row-major; row 0 = thetaMin, column 0 = phiMin',
-      cameraSampled, thetaMin:res.thetaMin==null?null:res.thetaMin, thetaMax:res.thetaMax==null?null:res.thetaMax,
-      phiMin:res.phiMin==null?null:res.phiMin, phiMax:res.phiMax==null?null:res.phiMax,
-      projection:res.projection||null, fov:res.fov==null?null:res.fov,
-      camAlt:res.camAlt==null?null:res.camAlt, camAz:res.camAz==null?null:res.camAz},
-    result:{kind:res.kind||null, view:res.view||null, skyProjection:displaySky, quantity:res.quantity||null,
-      polAngle:res.polAngle==null?null:res.polAngle, backend:res.backend||'cpu', isotropic:!!res.isotropic,
-      mirrorSymmetry:!!res.mirrorSymmetry},
-    source:{sunAltDeg:res.sunAltDeg==null?null:res.sunAltDeg, sourceTempK:res.sourceTempK==null?null:res.sourceTempK,
-      D:res.D==null?null:res.D, DMin:res.DMin==null?null:res.DMin, DMax:res.DMax==null?null:res.DMax,
-      aspect:res.aspect==null?null:res.aspect, L:res.L==null?null:res.L, shapeType:res.shapeType==null?null:res.shapeType,
-      upper:res.upper==null?null:res.upper, lower:res.lower==null?null:res.lower, wedge:res.wedge==null?null:res.wedge,
-      theta:res.theta==null?null:res.theta, phi:res.phi==null?null:res.phi, roll:res.roll==null?null:res.roll,
-      k0:res.k0==null?null:res.k0, nIce:res.nIce==null?null:res.nIce},
-    spectrum:Array.isArray(res.spectral)?res.spectral.map(sp=>({lambdaUm:sp.lambdaUm,weight:sp.weight})):null,
-    stats:res.stats||null,
-    arrays
-  };
-  let headerBytes;
-  try{ headerBytes=new TextEncoder().encode(JSON.stringify(meta)); }
-  catch(err){ E('stat').textContent='PGOM 浮点元数据序列化失败'; return; }
-  const prefix=new Uint8Array(12);
-  prefix.set([80,71,70,51,50,118,49,0],0); // "PGF32v1\0"
-  new DataView(prefix.buffer).setUint32(8,headerBytes.length,true);
-  const blob=new Blob([prefix,headerBytes,...parts],{type:'application/octet-stream'});
-  const avg=res.kind==='orientationAverage'||res.kind==='orientationAverage1D';
-  const lam=(res.k0>0?2*Math.PI/res.k0*1000:0);
-  const mode=displaySky?'sky':(avg?(res.kind==='orientationAverage1D'?'iso_avg':'ori_avg'):'fixed');
-  const modeFull=avg?(mode+((res.stats&&res.stats.wavelengthCount>1)?'_wave':'')):mode;
-  const dTag=(res.DMin!=null&&res.DMax!=null&&Math.abs(res.DMax-res.DMin)>1e-6)
-    ?`${res.DMin.toFixed(0)}-${res.DMax.toFixed(0)}`:((res.D!=null?res.D.toFixed(0):'0'));
-  const file=`ice_halo_pgom_${modeFull}${cameraSampled?'_cam':''}_D${dTag}_${W}x${H}${res.backend==='webgpu'?'_gpu':''}.pgf32`;
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(blob); a.download=file; a.click();
-  setTimeout(()=>URL.revokeObjectURL(a.href),3000);
-  E('stat').textContent=`已导出浮点 · ${file} · ${arrays.length} 个数组`;
 }
 
 // ── DDSCT/2 scatter-table export (geometry + PGOM-lite → diamond_dust) ──────
@@ -7273,7 +7253,7 @@ function preparePgomTableRun(){
 }
 
 function savePng(){
-  if(!ui.result){ E('stat').textContent='PGOM 尚无结果 · 先点击计算'; return; }
+  if(!ui.result){ setStatus('PGOM 尚无结果 · 先点击计算',true); return; }
   const res=ui.result, avg=res.kind==='orientationAverage'||res.kind==='orientationAverage1D';
   const sky=displayViewMode().sky && hasSpectralMap(res);
   const lam=(res.k0>0 ? 2*Math.PI/res.k0*1000 : 0);
@@ -7328,7 +7308,6 @@ E('pgQuantity').addEventListener('change',()=>{
     E('pgPol').value='30';
   }
 });
-E('btnFloat').addEventListener('click',exportFloat);
 if(E('btnGeoTable')) E('btnGeoTable').addEventListener('click',()=>{ exportGeoScatterTable(); });
 if(E('btnPgTableExport')) E('btnPgTableExport').addEventListener('click',()=>{ exportPgomScatterTable(); });
 if(E('btnPgTablePrep')) E('btnPgTablePrep').addEventListener('click',preparePgomTableRun);
@@ -7385,14 +7364,21 @@ function onHostChanged(){
   syncHostCamControls();
 }
 
+function onViewDragEnd(){
+  if(!ui.active || ui.computing) return;
+  const r=ui.result;
+  if(r && r.view==='sky' && r.cameraSampled && ui.stale) startRun();
+}
+
 ui.enter=enter; ui.exit=exit; ui.startRun=startRun; ui.cancelRun=cancelRun;
 ui.readParams=readParams; ui.syncBar=syncBar; ui.renderResult=renderResult;
-ui.onPrimary=onPrimary; ui.savePng=savePng; ui.exportFloat=exportFloat; ui.drawMessage=drawMessage;
+ui.onPrimary=onPrimary; ui.savePng=savePng; ui.drawMessage=drawMessage;
 ui.buildGeoScatterTable=buildGeoScatterTable; ui.buildPgomScatterTable=buildPgomScatterTable;
 ui.exportGeoScatterTable=exportGeoScatterTable; ui.exportPgomScatterTable=exportPgomScatterTable;
 ui.preparePgomTableRun=preparePgomTableRun;
 ui.isBusy=()=>ui.computing;
 ui.onHostChanged=onHostChanged;
+ui.onViewDragEnd=onViewDragEnd;
 ui.ready=true;
 window.__pgomRun=()=>{ ui.startRun(); };
 
