@@ -254,7 +254,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>灯光强度</span><output id="lampPowerOut"></output></div>
             <input id="lampPower" type="range" min="0" max="4" step="0.05"></label>
           </div>
-          <details class="noteFold"><summary>实验页说明</summary><div class="note">当前是独立验证页：没有月光，场景的主照明只有这盏暖白点光源。3D LUT 以光源方向高度角为第三维，每层基本沿用现有 901 × 451 角度网格，层间按 1° 步进插值。本版表是水平片晶取向、天顶展宽 1.5°（并混入 10% 不规则灰体），来源光源高度 0–89°；烘焙时的太阳不是点，而是直径 0.532° 的圆盘。水平片晶上下镜像对称，所以灯在晶体下方时把入射方向和出射方向一起关于水平面镜像，仍查同一组 0–89° 层；灯高 2 m、晶体到 300 m 不需要额外的下半球表。所有晶体共享同一张散射核；光源强度、距离平方反比、可见性和颜色由灯光逐盏相乘。光点和平均散射都用三座木屋的紧密 AABB 做灯到晶体的遮挡，所以灯柱会被屋顶和墙体截断；栅栏、树木和地形不参与这层遮挡，场景表面的点光直接受光也还没有阴影。连续平均层另用一张 226 × 113 的低角度分辨率核；体积积分按到灯方向的散射角自适应取样，靠近最近灯方向的采样自动加密，因此灯调到 8 m 时不会靠堆高全局步数来消条纹。</div></details>
+          <details class="noteFold"><summary>实验页说明</summary><div class="note">当前是独立验证页：没有月光，场景的主照明只有这盏暖白点光源。3D LUT 以光源方向高度角为第三维，每层基本沿用现有 901 × 451 角度网格，层间按 1° 步进插值。本版表是水平片晶取向、天顶展宽 1.5°（并混入 10% 不规则灰体），来源光源高度 0–89°；烘焙时的太阳不是点，而是直径 0.532° 的圆盘。水平片晶上下镜像对称，所以灯在晶体下方时把入射方向和出射方向一起关于水平面镜像，仍查同一组 0–89° 层；灯高 2 m、晶体到 300 m 不需要额外的下半球表。所有晶体共享同一张散射核；光源强度、距离平方反比、可见性和颜色由灯光逐盏相乘。光点和平均散射都采样从灯位实时渲染的立方体深度图（每个方向面 1024²，低画质 512²）；深度图使用完整场景网格，所以灯柱会被真实的屋顶、山墙、围栏和地形轮廓截断，不再使用粗略包围盒。灯位不动时不重绘，拖动灯位时下一帧刷新。场景表面的点光直接受光仍没有接入这套阴影。连续平均层另用一张 226 × 113 的低角度分辨率核；体积积分按到灯方向的散射角自适应取样，靠近最近灯方向的采样自动加密，因此灯调到 8 m 时不会靠堆高全局步数来消条纹。</div></details>
         </div>
       </details>
 <details class="sec" open style="display:none">
@@ -293,7 +293,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl" style="display:none"><div class="ctrlTop"><span>Mie 霾浓度</span><output id="mieHazeOut"></output></div>
             <input id="mieHaze" type="range" min="0" max="200" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">「平均散射」是沿整条视线的连续体积积分，现在从相机前方就参与，不再等到远场才出现；实心表面挡住后方的积分。离散光点只到「光点远界」为止，并在到达远界前约 16% 的距离内平滑淡出，因此平均场通过边界时连续、光点也不会突然跳没。「光点亮度」调离散闪光，「平均散射」缩放整个连续体积层。冰晶数量由密度与交集体积决定，超过 100 万样本时保留上限并用采样权重表示。点光源的强度、灯色和 1/r² 由灯光本身计算；LUT 是每层积分的相函数，不同光源只要晶体取向分布相同就共用同一张表。光点与平均散射已按三座木屋 AABB 接收灯到晶体的遮挡；本原型仍未接入 Mie 霾，栅栏/树木/地形和场景表面的点光阴影也还没做。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">「平均散射」是沿整条视线的连续体积积分，现在从相机前方就参与，不再等到远场才出现；实心表面挡住后方的积分。离散光点只到「光点远界」为止，并在到达远界前约 16% 的距离内平滑淡出，因此平均场通过边界时连续、光点也不会突然跳没。「光点亮度」调离散闪光，「平均散射」缩放整个连续体积层。冰晶数量由密度与交集体积决定，超过 100 万样本时保留上限并用采样权重表示。点光源的强度、灯色和 1/r² 由灯光本身计算；LUT 是每层积分的相函数，不同光源只要晶体取向分布相同就共用同一张表。光点与平均散射共用从灯位渲染的场景立方体深度图（完整网格，不是包围盒）；本原型仍未接入 Mie 霾，场景表面的点光直接受光阴影也还没做。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -989,14 +989,6 @@ const CAMERA_BLOCKERS = (() => {
     z0:b.z0-CAMERA_RADIUS, z1:b.z1+CAMERA_RADIUS,
   }));
 })();
-// Coarse cabin occluders for the point-light dust visibility. The first three
-// camera blockers are the three cabins inflated by CAMERA_RADIUS; shrink them
-// back to the tight house/roof boxes. Fences and terrain are intentionally not
-// included in this first dust-shadow approximation.
-const LIGHT_BOXES = CAMERA_BLOCKERS.slice(0, 3).map(b => ({
-  min: [b.x0 + CAMERA_RADIUS, b.y0 + CAMERA_RADIUS, b.z0 + CAMERA_RADIUS],
-  max: [b.x1 - CAMERA_RADIUS, b.y1 - CAMERA_RADIUS, b.z1 - CAMERA_RADIUS],
-}));
 const LAMPS = [
   [-8.83, 2.34,  2.43],   // right of the left cabin's door
   [10.21, 2.34,  1.63],   // right of the right cabin's door
@@ -1850,11 +1842,11 @@ function bindLut3D(unit, program, coarseUnit = unit + 1){
   u1f(program, 'uLutAltStep', LUT3D_META.altStepDeg);
   u1f(program, 'uLutAltCount', LUT3D_META.altCount);
 }
-function bindLightBoxes(program){
-  for(let i = 0; i < LIGHT_BOXES.length; i++){
-    u3f(program, 'uLightMin' + i, LIGHT_BOXES[i].min);
-    u3f(program, 'uLightMax' + i, LIGHT_BOXES[i].max);
-  }
+function bindPointShadow(program, unit = 5){
+  bindTex(unit, RT.pointShadowTex, gl.TEXTURE_CUBE_MAP);
+  u1i(program, 'uPointShadow', unit);
+  u1f(program, 'uPointShadowNear', POINT_SHADOW_NEAR);
+  u1f(program, 'uPointShadowFar', POINT_SHADOW_FAR);
 }
 
 const GLSL_NOISE = `
@@ -1948,26 +1940,17 @@ vec3 lut3dCoarseSample(float theta,float phi,float altDeg){
 }
 `;
 const GLSL_LIGHT_VISIBILITY = `
-uniform vec3 uLightMin0,uLightMax0,uLightMin1,uLightMax1,uLightMin2,uLightMax2;
-float lightBoxFactor(float tmax, vec3 ro, vec3 invd, vec3 bmin, vec3 bmax){
-  vec3 t0=(bmin-ro)*invd, t1=(bmax-ro)*invd;
-  vec3 lo=min(t0,t1), hi=max(t0,t1);
-  float tin=max(lo.x,max(lo.y,lo.z));
-  float tout=min(hi.x,min(hi.y,hi.z));
-  return (tout>=max(tin,0.0) && tin<tmax) ? 0.0 : 1.0;
-}
+uniform highp samplerCube uPointShadow;
+uniform float uPointShadowNear,uPointShadowFar;
 float pointLightVisibility(vec3 p, vec3 lampPos){
-  vec3 d=lampPos-p;
-  float len=length(d);
-  vec3 invd=1.0/d;
-  if(abs(d.x)<1e-7) invd.x=d.x<0.0?-1e7:1e7;
-  if(abs(d.y)<1e-7) invd.y=d.y<0.0?-1e7:1e7;
-  if(abs(d.z)<1e-7) invd.z=d.z<0.0?-1e7:1e7;
-  float vis=1.0;
-  vis*=lightBoxFactor(len,p,invd,uLightMin0,uLightMax0);
-  vis*=lightBoxFactor(len,p,invd,uLightMin1,uLightMax1);
-  vis*=lightBoxFactor(len,p,invd,uLightMin2,uLightMax2);
-  return vis;
+  vec3 v=p-lampPos;
+  // Cube faces each use a 90 degree perspective. The eye-space depth along the
+  // selected face is the vector's largest axis component.
+  float d=max(abs(v.x),max(abs(v.y),abs(v.z)));
+  if(d<=uPointShadowNear || d>=uPointShadowFar) return 1.0;
+  float depthRef=uPointShadowFar*(d-uPointShadowNear)/((uPointShadowFar-uPointShadowNear)*d);
+  float occluder=texture(uPointShadow,normalize(v)).r;
+  return occluder < depthRef - 0.00004 ? 0.0 : 1.0;
 }
 `;
 const FS_VS = `#version 300 es
@@ -2700,8 +2683,7 @@ vec3 softLimitGlint(vec3 col){
   return col;
 }
 void main(){
-  // Point-light visibility is not shadow-mapped in this first prototype.
-  float vis=1.0;
+  // Point-light visibility is already multiplied into vFlux in the vertex stage.
   vec3 pcol=vPhase;
   float pl=max(dot(pcol,vec3(0.2126,0.7152,0.0722)),1e-8);
   vec3 chroma=clamp(pcol/pl,vec3(0.26),vec3(3.8));
@@ -2710,7 +2692,7 @@ void main(){
   // Same soft display compression as the far slab, evaluated at the view
   // angle. This makes the near sparks statistically follow the 3D LUT too.
   float phase=log(1.0+pl*2.2)*0.72*uNearPhaseGain;
-  float fluxSc=vis*vFlux*phase;
+  float fluxSc=vFlux*phase;
   vec3 fluxBase=vec3(fluxSc)*chroma;
   float motionLen=length(vMotion);
   vec2 mdir=motionLen>1e-5?vMotion/motionLen:vec2(1.0,0.0);
@@ -2963,16 +2945,27 @@ const RT = {
   bloomA:null, bloomB:null, bloomFa:null, bloomFb:null,
   shadowTex:null, shadowFBO:null, shadowRb:null, shadowSize:0,
   shadowFarTex:null, shadowFarFBO:null, shadowFarRb:null, shadowFarSize:0,
+  pointShadowTex:null, pointShadowFBO:null, pointShadowSize:0, pointShadowDirty:true,
 };
-let QUALITY = { dprCap:1.5, shadow:2048, volScale:0.5, volSteps:18 };
+const POINT_SHADOW_NEAR = 0.08, POINT_SHADOW_FAR = 1300;
+let pointShadowLamp = null;
+const POINT_SHADOW_FACES = [
+  { dir: [ 1, 0, 0], up: [ 0,-1, 0] }, // +X
+  { dir: [-1, 0, 0], up: [ 0,-1, 0] }, // -X
+  { dir: [ 0, 1, 0], up: [ 0, 0, 1] }, // +Y
+  { dir: [ 0,-1, 0], up: [ 0, 0,-1] }, // -Y
+  { dir: [ 0, 0, 1], up: [ 0,-1, 0] }, // +Z
+  { dir: [ 0, 0,-1], up: [ 0,-1, 0] }, // -Z
+];
+let QUALITY = { dprCap:1.5, shadow:2048, pointShadow:1024, volScale:0.5, volSteps:18 };
 function readQuality(){
   const auto = S.quality === 'auto';
   const coarse = matchMedia('(pointer:coarse)').matches || innerWidth < 820;
   const low = S.quality === 'low' || (auto && coarse);
   const high = S.quality === 'high';
-  QUALITY = low ? { dprCap:1.0, shadow:1024, volScale:0.38, volSteps:32 }
-                : high ? { dprCap:1.75, shadow:2048, volScale:0.58, volSteps:96 }
-                       : { dprCap:1.5, shadow:2048, volScale:0.5, volSteps:64 };
+  QUALITY = low ? { dprCap:1.0, shadow:1024, pointShadow:512, volScale:0.38, volSteps:32 }
+                : high ? { dprCap:1.75, shadow:2048, pointShadow:1024, volScale:0.58, volSteps:96 }
+                       : { dprCap:1.5, shadow:2048, pointShadow:1024, volScale:0.5, volSteps:64 };
   return low;
 }
 readQuality();
@@ -3036,14 +3029,72 @@ function makeShadowTarget(n, texKey, fboKey, rbKey){
   const status=gl.checkFramebufferStatus(gl.FRAMEBUFFER);
   if(status!==gl.FRAMEBUFFER_COMPLETE) throw new Error('Shadow FBO incomplete ('+fboKey+'): 0x'+status.toString(16));
 }
+function makePointShadowTarget(n){
+  if(RT.pointShadowTex) gl.deleteTexture(RT.pointShadowTex);
+  if(RT.pointShadowFBO) gl.deleteFramebuffer(RT.pointShadowFBO);
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex);
+  for(let i = 0; i < 6; i++){
+    gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, gl.DEPTH_COMPONENT24, n, n, 0,
+      gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+  }
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+  gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
+  RT.pointShadowTex = tex;
+  RT.pointShadowFBO = gl.createFramebuffer();
+  RT.pointShadowSize = n;
+  RT.pointShadowDirty = true;
+  pointShadowLamp = null;
+}
 function rebuildShadow(){
   const n = QUALITY.shadow;
   makeShadowTarget(n, 'shadowTex', 'shadowFBO', 'shadowRb');
   makeShadowTarget(n, 'shadowFarTex', 'shadowFarFBO', 'shadowFarRb');
+  makePointShadowTarget(QUALITY.pointShadow);
   RT.shadowSize = RT.shadowFarSize = n;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 rebuildShadow();
+
+function updatePointShadow(lampPos){
+  if(!RT.pointShadowTex || !RT.pointShadowFBO) return;
+  if(!RT.pointShadowDirty && pointShadowLamp && lampPos[0] === pointShadowLamp[0] &&
+     lampPos[1] === pointShadowLamp[1] && lampPos[2] === pointShadowLamp[2]) return;
+  const n = RT.pointShadowSize;
+  const proj = mat4Perspective(90 * DEG, 1, POINT_SHADOW_NEAR, POINT_SHADOW_FAR);
+  // Detach the cube from its sampling unit before rendering into it.
+  gl.activeTexture(gl.TEXTURE5);
+  gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, RT.pointShadowFBO);
+  gl.viewport(0, 0, n, n);
+  gl.disable(gl.BLEND);
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
+  gl.colorMask(false, false, false, false);
+  use(P.shadow);
+  gl.bindVertexArray(sceneVao);
+  for(let i = 0; i < 6; i++){
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT,
+      gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, RT.pointShadowTex, 0);
+    gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    if(status !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Point shadow FBO incomplete: 0x' + status.toString(16));
+    gl.clearDepth(1);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    const f = POINT_SHADOW_FACES[i];
+    const target = add3(lampPos, f.dir);
+    const vp = mat4Mul(proj, mat4LookAt(lampPos, target, f.up));
+    um4(P.shadow, 'uLightVP', vp);
+    gl.drawArrays(gl.TRIANGLES, 0, MESH_VERTEX_COUNT);
+  }
+  gl.bindVertexArray(null);
+  gl.colorMask(true, true, true, true);
+  pointShadowLamp = lampPos.slice();
+  RT.pointShadowDirty = false;
+}
 
 // LUT texture: sampled at runtime instead of tracing anything.
 const lutTex = gl.createTexture();
@@ -3435,6 +3486,11 @@ function renderFrame(time){
   gl.bindVertexArray(null);
   gl.colorMask(true,true,true,true);
 
+  // 1c) point-light cube depth: only refreshed when the lamp moves. The dust
+  // layers sample the actual scene mesh, so the light shaft is clipped by the
+  // sloped roofs, gables, fences and terrain rather than coarse AABBs.
+  updatePointShadow(lampPos);
+
   // 2) opaque HDR scene --------------------------------------------------------
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.sceneFBO);
   gl.viewport(0,0,w,h);
@@ -3503,7 +3559,7 @@ function renderFrame(time){
   gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
   gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
   use(P.volume);
-  bindLightBoxes(P.volume);
+  bindPointShadow(P.volume);
   u3f(P.volume,'uCamPos',cam.eye); u3f(P.volume,'uCamF',cam.f); u3f(P.volume,'uCamR',cam.r); u3f(P.volume,'uCamU',cam.u);
   u1f(P.volume,'uTanHalf',cam.tanHalf); u1f(P.volume,'uAspect',cam.aspect);
   u1f(P.volume,'uNear',CAM_NEAR); u1f(P.volume,'uFar',CAM_FAR);
@@ -3546,7 +3602,7 @@ function renderFrame(time){
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
     use(P.particle);
-    bindLightBoxes(P.particle);
+    bindPointShadow(P.particle);
     um4(P.particle,'uView',cam.view); um4(P.particle,'uProj',cam.proj);
     u2f(P.particle,'uViewport',w,h);
     u3f(P.particle,'uCamPos',cam.eye); u3f(P.particle,'uCamR',cam.r); u3f(P.particle,'uCamU',cam.u); u3f(P.particle,'uCamF',cam.f);
