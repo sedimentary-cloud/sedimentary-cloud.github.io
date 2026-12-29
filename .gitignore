@@ -10,6 +10,11 @@ tools/
 out/
 *.log
 
+# Raw / gzip divergent 3D-LUT bytes are local build inputs; the prototype HTML
+# embeds the compressed tables itself.
+/divergent_dust_lut*.bin
+/divergent_dust_lut*.bin.gz
+
 # 临时导入目录
 .import-tmp/
 
