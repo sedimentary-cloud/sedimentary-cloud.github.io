@@ -254,7 +254,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>灯光强度</span><output id="lampPowerOut"></output></div>
             <input id="lampPower" type="range" min="0" max="4" step="0.05"></label>
           </div>
-          <details class="noteFold"><summary>实验页说明</summary><div class="note">当前是独立验证页：没有月光，场景的主照明只有这盏暖白点光源。3D LUT 以光源方向高度角为第三维，每层基本沿用现有 901 × 451 角度网格，层间按 1° 步进插值。本版表是水平片晶取向、天顶展宽 1.5°（并混入 10% 不规则灰体），来源光源高度 0–89°。水平片晶上下镜像对称，所以灯在晶体下方时把入射方向和出射方向一起关于水平面镜像，仍查同一组 0–89° 层；灯高 2 m、晶体到 300 m 不需要额外的下半球表。所有晶体共享同一张散射核；光源强度、距离平方反比、可见性和颜色由灯光逐盏相乘。点光源暂时没有接到阴影图，冰晶闪光和远尘不做灯光遮挡；远尘另用一张 226 × 113 的低角度分辨率核并在每条视线上做两点高斯求积，避免全分辨率核被体采样混叠。</div></details>
+          <details class="noteFold"><summary>实验页说明</summary><div class="note">当前是独立验证页：没有月光，场景的主照明只有这盏暖白点光源。3D LUT 以光源方向高度角为第三维，每层基本沿用现有 901 × 451 角度网格，层间按 1° 步进插值。本版表是水平片晶取向、天顶展宽 1.5°（并混入 10% 不规则灰体），来源光源高度 0–89°。水平片晶上下镜像对称，所以灯在晶体下方时把入射方向和出射方向一起关于水平面镜像，仍查同一组 0–89° 层；灯高 2 m、晶体到 300 m 不需要额外的下半球表。所有晶体共享同一张散射核；光源强度、距离平方反比、可见性和颜色由灯光逐盏相乘。点光源暂时没有接到阴影图，光点和平均层都没有灯光遮挡；连续平均层另用一张 226 × 113 的低角度分辨率核，并在每条视线上做两点高斯求积，避免全分辨率核被体采样混叠。</div></details>
         </div>
       </details>
 <details class="sec" open style="display:none">
@@ -279,21 +279,21 @@ select:hover,select:focus{border-color:var(--line2)}
         </div>
       </details>
 <details class="sec" open>
-        <summary>远近与大气 <span class="tiny">密度 / 亮度 / 霾</span></summary>
+        <summary>散射层 <span class="tiny">平均 / 光点 / 密度</span></summary>
         <div class="secBody">
           <div class="ctrlGrid">
-          <label class="ctrl"><div class="ctrlTop"><span>远近分界</span><output id="nearFarOut"></output></div>
+          <label class="ctrl"><div class="ctrlTop"><span>光点远界</span><output id="nearFarOut"></output></div>
             <input id="nearFar" type="range" min="6" max="60" step="1"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>近场亮度</span><output id="nearBrightnessOut"></output></div>
+          <label class="ctrl"><div class="ctrlTop"><span>光点亮度</span><output id="nearBrightnessOut"></output></div>
             <input id="nearBrightness" type="range" min="-2" max="0.3010299957" step="0.001"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>远场亮度</span><output id="farBrightnessOut"></output></div>
+          <label class="ctrl"><div class="ctrlTop"><span>平均散射</span><output id="farBrightnessOut"></output></div>
             <input id="farBrightness" type="range" min="0" max="4" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>冰晶密度</span><output id="crystalDensityOut"></output></div>
             <input id="crystalDensity" type="range" min="0" max="200" step="0.5"></label>
           <label class="ctrl" style="display:none"><div class="ctrlTop"><span>Mie 霾浓度</span><output id="mieHazeOut"></output></div>
             <input id="mieHaze" type="range" min="0" max="200" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">「远近分界」以内按逐晶光点渲染，以外只做同一种晶体的远场体积平均；两层的密度口径一致。冰晶数量由密度和交集体积决定，超过 100 万样本时保留上限并用采样权重表示。近场亮度调逐晶亮度倍率，远场亮度只缩放远尘辉光。点光源的强度、灯色和 1/r² 由灯光本身计算；LUT 是每层积分归一的相函数，不同光源只要晶体取向分布相同就共用同一张表。本原型暂未接入 Mie 霾和点光源阴影，远尘也没有按建筑遮挡；这些是后续并入主场景前要补的部分。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">「平均散射」是沿整条视线的连续体积积分，现在从相机前方就参与，不再等到远场才出现；实心表面挡住后方的积分。离散光点只到「光点远界」为止，并在到达远界前约 16% 的距离内平滑淡出，因此平均场通过边界时连续、光点也不会突然跳没。「光点亮度」调离散闪光，「平均散射」缩放整个连续体积层。冰晶数量由密度与交集体积决定，超过 100 万样本时保留上限并用采样权重表示。点光源的强度、灯色和 1/r² 由灯光本身计算；LUT 是每层积分的相函数，不同光源只要晶体取向分布相同就共用同一张表。本原型暂未接入 Mie 霾和点光源阴影，平均散射没有按建筑遮挡。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -325,7 +325,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <input class="boxNum" id="hazeZMin" type="number" min="-1200" max="1200" step="1" inputmode="decimal" autocomplete="off" aria-label="霾盒 Z 最小（米）">
           <input class="boxNum" id="hazeZMax" type="number" min="-1200" max="1200" step="1" inputmode="decimal" autocomplete="off" aria-label="霾盒 Z 最大（米）">
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">冰晶盒是固定在场景世界坐标里的轴对齐盒，不随相机移动或旋转。近场逐晶层取「冰晶盒 ∩ 相机视锥 ∩ 0.75 m–远近分界」；远近分界以外的冰晶盒部分只进入远场体积平均。冰晶数量由密度与交集体积决定，超过 100 万样本时保留上限并用采样权重表示剩余贡献。灯在晶体下方时使用水平片晶的上下镜像对称查表，所以灯高和晶体盒上界现在彼此独立；原页面的 Mie 霾盒在本原型中没有接入点光源，已隐藏。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">冰晶盒是固定在场景世界坐标里的轴对齐盒，不随相机移动或旋转。平均散射层沿相机视线取「视锥 ∩ 冰晶盒 ∩ 0.30 m 到实体表面/盒出口」的整段；逐晶光点层取其中 0.75 m 到「光点远界」的段，靠远界前平滑淡出。冰晶数量由密度与交集体积决定，超过 100 万样本时保留上限并用采样权重表示剩余贡献。灯在晶体下方时使用水平片晶的上下镜像对称查表，所以灯高和晶体盒上界现在彼此独立；原页面的 Mie 霾盒在本原型中没有接入点光源，已隐藏。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -407,8 +407,8 @@ select:hover,select:focus{border-color:var(--line2)}
           <div class="ctrlTop" style="margin-top:7px"><span>显示</span><span class="tiny" style="color:var(--dim);font-size:10px">分层观察</span></div>
           <div class="chips" id="viewChips">
             <button class="chip on" data-view="both">合成</button>
-            <button class="chip" data-view="far">只看远场</button>
-            <button class="chip" data-view="near">只看近晶</button>
+            <button class="chip" data-view="far">只看平均散射</button>
+            <button class="chip" data-view="near">只看光点</button>
           </div>
           <label class="selectCtrl"><span>画质</span>
             <select id="quality">
@@ -416,7 +416,7 @@ select:hover,select:focus{border-color:var(--line2)}
               <option value="high">高（更细的尘与光晕）</option>
               <option value="low">低（省电 / 移动端）</option>
             </select></label>
-          <details class="noteFold"><summary>效果说明</summary><div class="note">效果偏视觉化：单次散射、无粒间多次散射，也没有严格的波动光学衍射；近灯处的高动态范围做了柔和压缩。3D LUT 用 90 个光源天顶角层描述有限距离点光的入射方向，近晶从全分辨率层采样，远尘从低角度分辨率层采样。近晶只生成在视锥内，亮度按 1/r²（到灯）与 1/z²（到相机）缩放；合焦是圆点，失焦是圆形光斑，动态模糊沿运动方向形成圆头胶囊。</div></details>
+          <details class="noteFold"><summary>效果说明</summary><div class="note">效果偏视觉化：单次散射、无粒间多次散射，也没有严格的波动光学衍射；近灯处的高动态范围做了柔和压缩。3D LUT 用 90 个光源高度角层描述有限距离点光的入射方向；连续平均散射从低角度分辨率层采样，离散光点从全分辨率层采样。平均层贯穿全程；光点层是额外的波动成分，只生成在视锥内，亮度按 1/r²（到灯）与 1/z²（到相机）缩放。合焦是圆点，失焦是圆形光斑，动态模糊沿运动方向形成圆头胶囊。</div></details>
         </div>
       </details>
     </div>
@@ -2349,8 +2349,9 @@ void main(){
   float depth=texture(uSceneDepth,vUv).r;
   float viewZ=2.0*uNear*uFar/(uFar+uNear-(depth*2.0-1.0)*(uFar-uNear));
   float fwd=max(dot(rd,uCamF),1e-4);
-  // The near/far boundary is a hard hand-off. Far dust integrates the crystal
-  // box only beyond it; haze intersects its own world-space box.
+  // Mean scattering is a continuous volume layer from the camera into the
+  // crystal box. The near/far control only chooses where the discrete glint
+  // representation fades out; it must not cut a hole in the average field.
   float tEnd=viewZ/fwd;
   vec3 invRd=1.0/rd;
   if(abs(rd.x)<1e-7)invRd.x=1e7;
@@ -2360,7 +2361,7 @@ void main(){
   vec3 cLo=min(cA,cB), cHi=max(cA,cB);
   float cEnter=max(max(cLo.x,cLo.y),cLo.z), cExit=min(min(cHi.x,cHi.y),cHi.z);
   if(any(greaterThan(uCrystalMin,uCrystalMax))){ cEnter=1e9; cExit=-1e9; }
-  float tStart=max(max(0.30,uNearBoundary),cEnter);
+  float tStart=max(0.30,cEnter);
   float tStop=min(tEnd,cExit);
   float skyMask=step(0.99999,depth);
 
