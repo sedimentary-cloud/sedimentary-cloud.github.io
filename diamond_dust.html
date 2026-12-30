@@ -266,21 +266,21 @@ select:hover,select:focus{border-color:var(--line2)}
         </div>
       </details>
 <details class="sec" open>
-        <summary>远近与大气 <span class="tiny">密度 / 亮度 / 霾</span></summary>
+        <summary>平均散射与光点 <span class="tiny">密度 / 亮度 / 光点远界</span></summary>
         <div class="secBody">
           <div class="ctrlGrid">
-          <label class="ctrl"><div class="ctrlTop"><span>远近分界</span><output id="nearFarOut"></output></div>
+          <label class="ctrl"><div class="ctrlTop"><span>光点远界</span><output id="nearFarOut"></output></div>
             <input id="nearFar" type="range" min="6" max="60" step="1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>近场亮度</span><output id="nearBrightnessOut"></output></div>
             <input id="nearBrightness" type="range" min="-2" max="0.3010299957" step="0.001"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>远场亮度</span><output id="farBrightnessOut"></output></div>
+          <label class="ctrl"><div class="ctrlTop"><span>平均散射亮度</span><output id="farBrightnessOut"></output></div>
             <input id="farBrightness" type="range" min="0" max="4" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>冰晶密度</span><output id="crystalDensityOut"></output></div>
             <input id="crystalDensity" type="range" min="0" max="200" step="0.5"></label>
           <label class="ctrl"><div class="ctrlTop"><span>Mie 霾浓度</span><output id="mieHazeOut"></output></div>
             <input id="mieHaze" type="range" min="0" max="200" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">「远近分界」是硬性逐晶截止：只有它以内、位于冰晶盒内且被相机视锥看到的部分才逐颗显示；盒外、视锥外和更远处都不会形成单独的逐晶光点，其中仍在冰晶盒内的远处部分只进入远场体积平均。「冰晶密度」同时决定逐晶数量与远尘散射；逐晶数由「密度 × 冰晶盒∩视锥∩近场的体积」得到，不再固定。超过 100 万样本上限后保留上限并增加每颗的采样权重，亮度仍随实际交集体积变化。「近场亮度」是单颗冰晶的亮度倍率，不随数量反向调整；「远场亮度」只缩放远尘散射出的日晕亮度，不改变冰晶密度、空间分布或消光。两者一起调节远场与近场的相对亮度。远场没有独立尘量，与逐晶层共用冰晶密度和散射截面。远山和雪面使用远景山影，背光处的近晶闪光与远场散射也会一起变暗。「Mie 霾浓度」也改变背景天空，0% 更清透偏深蓝，100% 为当前渐变，200% 更偏灰白；Mie 基准消光系数为 0.0010/m。冰晶和霾的空间范围都在下方的「区域盒子」中设置。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">同一片钻石尘分成两层叠加：「平均散射亮度」控制从相机前 0.3 m 起、沿每条视线一直到冰晶盒出口或实体表面的连续平均散射，用较低角分辨率的粗表做体积采样；离散光点从 0.75 m 开始，使用全分辨率表，并在「光点远界」前的最后约 16% 距离平滑淡到零。改变「光点远界」不会截断平均散射，两层共用冰晶密度、日光和遮挡；它切换的是表示方式，不是降低晶体密度。离散层把晶体保存在固定于世界坐标的 1 m 晶胞中，每个晶胞按当前密度放固定数量；相机只选择可见晶胞，风与下落整场位移，额外的单颗随机漂移有界。「近场亮度」缩放离散闪光，「平均散射亮度」缩放连续层，两者共同决定总亮度。超过 100 万颗时按可见晶胞数比例加权剩余贡献，不把总亮度固定。「Mie 霾浓度」也改变背景天空，0% 更清透偏深蓝，100% 为当前渐变，200% 更偏灰白；Mie 基准消光系数为 0.0010/m。冰晶和霾的空间范围都在下方的「区域盒子」中设置。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -312,11 +312,11 @@ select:hover,select:focus{border-color:var(--line2)}
           <input class="boxNum" id="hazeZMin" type="number" min="-1200" max="1200" step="1" inputmode="decimal" autocomplete="off" aria-label="霾盒 Z 最小（米）">
           <input class="boxNum" id="hazeZMax" type="number" min="-1200" max="1200" step="1" inputmode="decimal" autocomplete="off" aria-label="霾盒 Z 最大（米）">
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">「冰晶盒 / 霾盒」都是固定在场景世界坐标里的轴对齐盒，不随相机移动或旋转；每个盒只包含三个轴上最小≤坐标≤最大的点。冰晶盒决定所有冰晶可能存在的位置，相机视锥决定哪些能被看到：近场逐晶层取「冰晶盒 ∩ 相机视锥 ∩ 0.75 m–远近分界」的交集；冰晶盒与视锥没有交集时不会生成逐晶光点，只切到很小一块时数量也按真实交集体积减少。远近分界以外的冰晶盒部分只做远场体积平均，所以远处不会出现独立闪光。数目由「冰晶密度 × 交集体积」得到；超过 100 万样本上限后保留上限并以采样权重表示剩余贡献，不把总亮度固定下来。霾盒独立影响消光与散射：体积中的霾和远尘分别沿视线与各自盒子求交，只积分实际相交的区段；位于逐晶光点前方的霾会按该段透过率削弱光点，背景天空的霾色也按视线穿过霾盒的路径长度缩放。两个盒互不裁剪；若某个轴的最小值大于最大值，该盒为空，对应层不贡献。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">「冰晶盒 / 霾盒」都是固定在场景世界坐标里的轴对齐盒，不随相机移动或旋转；每个盒只包含三个轴上最小≤坐标≤最大的点。平均散射从相机前 0.3 m 起沿视线穿过整个冰晶盒直到盒出口或实体表面，不受「光点远界」影响。离散光点由视场与 0.75 m–光点远界范围内、与冰晶盒相交的固定 1 m 晶胞提供；晶胞内按当前密度放固定数量的晶体，相机只选择可见晶胞。晶胞与视场没有交集时不会生成逐晶光点；超过 100 万颗时按可见晶胞数比例加权剩余贡献，不把总亮度固定下来。霾盒独立影响消光与散射：体积中的霾和平均散射分别沿视线与各自盒子求交，只积分实际相交的区段；位于离散光点前方的霾会按该段透过率削弱光点，背景天空的霾色也按视线穿过霾盒的路径长度缩放。两个盒互不裁剪；若某个轴的最小值大于最大值，该盒为空，对应层不贡献。</div></details>
         </div>
       </details>
 <details class="sec">
-        <summary>近晶闪烁 <span class="tiny">晶面 / 尺度 / 色散 / 脉冲 / 拖影</span></summary>
+        <summary>近晶闪烁 <span class="tiny">1 m 世界晶胞 / 晶面 / 尺度 / 脉冲 / 拖影</span></summary>
         <div class="secBody">
           <div class="ctrlGrid">
           <label class="ctrl"><div class="ctrlTop"><span>晶面误差</span><output id="defectOut"></output></div>
@@ -338,7 +338,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>脉冲色偏</span><output id="pulseTintOut"></output></div>
             <input id="pulseTint" type="range" min="0" max="100" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">每颗近晶的尺度 X 服从均值归一的 Gamma(k, 1/k) 分布，发光强度按 X² 加权并归一化，平均近场亮度不随 k 变化。k 越小，大小差异越大、亮晶更稀疏；k 越大越均匀。默认 k=2.00。晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形，方向与角速度来自风、下落和视场；帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">每颗近晶的尺度 X 服从均值归一的 Gamma(k, 1/k) 分布，发光强度按 X² 加权并归一化，平均光点亮度不随 k 变化。k 越小，大小差异越大、亮晶更稀疏；k 越大越均匀。默认 k=2.00。晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响平均散射 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形，方向与角速度来自风、下落和视场；帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -385,7 +385,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>漂移随机性</span><output id="driftRandomOut"></output></div>
             <input id="driftRandom" type="range" min="0" max="2" step="0.05"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">风速、风向是基准值；风速起伏、风向摆动和变化周期控制一个全局统一的时变风场。风速起伏是相对基准的百分比，风向摆动是相对基准的度数，变化周期是阵风的大致周期（秒）；0% 或 0° 可关闭对应变化。所有近晶共享同一条平滑基准风，再由「漂移随机性」叠加每颗冰晶固定的方向/速度差异（不随时间变化）；远尘体积噪声也跟随这条时变基准风漂移。近晶场比可见视场略宽，画面边缘保留连续闪光。风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗冰晶约有 ±25% 起伏）。漂移随机性 1× 时风向 ±18°、风速 ±25%、下落速度 ±25%；0× 为统一风场与统一下落，2× 随机范围加倍。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">风速、风向是基准值；风速起伏、风向摆动和变化周期控制一个全局统一的时变风场。风速起伏是相对基准的百分比，风向摆动是相对基准的度数，变化周期是阵风的大致周期（秒）；0% 或 0° 可关闭对应变化。所有近晶共享同一条平滑基准风与整场下落位移，近晶的世界晶胞不随相机移动；「漂移随机性」再为每颗晶体叠加一个有界的相对方向/幅度和垂直摆动，因此不会无限漂出所属晶胞。平均散射噪声也跟随这条时变基准风漂移。近晶场比可见视场略宽，画面边缘保留连续闪光。风向 0° 向右，90° 吹向镜头；下落速度以 m/s 计（平均速度，单颗晶体有界摆动）。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -394,8 +394,8 @@ select:hover,select:focus{border-color:var(--line2)}
           <div class="ctrlTop" style="margin-top:7px"><span>显示</span><span class="tiny" style="color:var(--dim);font-size:10px">分层观察</span></div>
           <div class="chips" id="viewChips">
             <button class="chip on" data-view="both">合成</button>
-            <button class="chip" data-view="far">只看远场</button>
-            <button class="chip" data-view="near">只看近晶</button>
+            <button class="chip" data-view="far">只看平均散射</button>
+            <button class="chip" data-view="near">只看离散光点</button>
           </div>
           <label class="selectCtrl"><span>画质</span>
             <select id="quality">
@@ -403,7 +403,7 @@ select:hover,select:focus{border-color:var(--line2)}
               <option value="high">高（更细的尘与光晕）</option>
               <option value="low">低（省电 / 移动端）</option>
             </select></label>
-          <details class="noteFold"><summary>效果说明</summary><div class="note">效果偏视觉化：单次散射、无粒间多次散射，也没有严格的波动光学衍射；远场亮度做了柔和压缩，避免太阳附近过曝。近晶只生成在视锥内，亮度按 1/z² 与光圈面积缩放，并做高光压缩以保留颜色；合焦是圆点，失焦是圆形光斑，动态模糊沿运动方向形成圆头胶囊。</div></details>
+          <details class="noteFold"><summary>效果说明</summary><div class="note">效果偏视觉化：单次散射、无粒间多次散射，也没有严格的波动光学衍射；平均散射亮度做了柔和压缩，避免太阳附近过曝。离散光点来自视场内的固定世界晶胞，亮度按 1/z² 与光圈面积缩放，并做高光压缩以保留颜色；合焦是圆点，失焦是圆形光斑，动态模糊沿运动方向形成圆头胶囊。</div></details>
         </div>
       </details>
     </div>
@@ -426,8 +426,8 @@ select:hover,select:focus{border-color:var(--line2)}
 // The page never traces a crystal at runtime. The tables below are 2D angular
 // geometric-optics Monte Carlo distributions GPU-baked from ice_halo's WebGL2
 // trace/histogram path (5000M rays per table, converted by tools/geo-pgf-to-diamond-dust.mjs).
-// They drive both the near glint field and the far dust integrated through a
-// shallow atmospheric slab.
+// The full table drives the discrete glint layer; a lower-angle-resolution
+// copy drives the continuous average scattering integrated along each ray.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const $ = id => document.getElementById(id);
@@ -577,7 +577,8 @@ const LUT = LUTMETA.tables.map(arr => arr.map(obj => {
       }
     }
   }
-  return { altDeg:obj.altDeg, data, cdf:null, cdfTotal:0, thetaBins:TH, phiBins:PH };
+  return { altDeg:obj.altDeg, data, cdf:null, cdfTotal:0, thetaBins:TH, phiBins:PH,
+    coarse:null, coarseThetaBins:0, coarsePhiBins:0 };
 }));
 // The baked tables are geometric Monte Carlo histograms. A light separable
 // [1,2,1]/4 smoothing pass takes the grain out while leaving the halo, sun dogs
@@ -1523,18 +1524,17 @@ const MESH = buildSceneMesh();
 const MESH_VERTEX_COUNT = MESH.length / 13;
 
 
-// ── Near crystals: FOV glint field clipped by the world-space crystal box ────
-// Only crystals visible in the current frustum are represented. Their depths
-// are volume-sampled from the intersection of the absolute crystal band with
-// the near side of the 30 m-style hard hand-off. The expected count comes from
-// crystalDensity times that visible volume; above NP_MAX the sample carries a
-// weight instead of having its total brightness silently renormalised. Each
-// lobe sweeps a small angle in the camera tangent plane, so a crystal flashes
-// briefly as the lobe crosses the line of sight. The LUT is used as the 2D
-// angular brightness/colour map at the particle's current view angle. The NDC
-// field is wider than the visible frustum so edge glints keep their coverage.
+// ── Near crystals: persistent world-space cells inside the current view ─────
+// Crystals live in fixed 1 m cells. Cells are created when they enter the
+// wider view field and destroyed when they leave it, so moving or rotating the
+// camera reveals static world crystals rather than sliding a screen-space
+// field. Global wind/fall advection is shared by the whole field; the small
+// per-crystal drift variation is a bounded relative offset.
 const FIELD_NDC = 1.20;
 const NP_MAX = 1000000, K_LOBES = 2;
+const PARTICLE_CELL_SIZE = 1.0;
+const PARTICLE_CELL_BLOCK = 4;
+const PARTICLE_CELL_MARGIN = 0.35;
 const FALL_FACTOR_MEAN = 0.51; // old per-crystal mean; normalised so S.fallSpeed is in m/s
 const NEAR_MIN_DIST = 0.75;
 const BASE_GLINT = 300.0, GLINT_ZREF = 10.0, NEAR_PHASE_GAIN = 2.3;
@@ -1548,12 +1548,20 @@ const pulseRng = mulberry32(0x9E3779B9);
 let particleData = null;
 let lobeData = [];
 let particleCap = 0;
+let particleCells = new Map();
+let freeParticleSlots = [];
+let nextParticleSlot = 0;
+let particleCellCount = 0;
+let particleDrawCount = 0;
+const dirtyParticleSlots = new Set();
+const dirtyLobeSlots = new Set();
+let lobeReady = new Uint8Array(0);
+let particleLocal = new Float32Array(0);
 let activeParticles = 0;
 let expectedCrystalCount = 0;
 let requiredSampleCount = 0;
 let hitFraction = 0;
 let particleSampleWeight = 1;
-let nearRayWeightNorm = 1;
 const SIZE_SHAPE_MIN = 0.5, SIZE_SHAPE_MAX = 8.0;
 const SIZE_RNG_SEED = 0x5EED51E5;
 let sizeRng = mulberry32(SIZE_RNG_SEED), sizeGaussSpare = null;
@@ -1626,27 +1634,37 @@ function ensureParticleCapacity(need){
   cap = Math.min(NP_MAX, cap);
   const np = new Float32Array(cap * 7);
   if(particleData) np.set(particleData);
+  const nl = Array.from({ length:K_LOBES }, () => new Float32Array(cap * 8));
+  for(let k = 0; k < K_LOBES; k++) if(lobeData[k]) nl[k].set(lobeData[k]);
+  const nr = new Uint8Array(cap);
+  if(lobeReady) nr.set(lobeReady);
+  const nloc = new Float32Array(cap * 3);
+  if(particleLocal) nloc.set(particleLocal);
   for(let i = particleCap; i < cap; i++){
-    const o = i * 7;
-    np[o] = (nearRng() * 2 - 1) * FIELD_NDC;
-    np[o+1] = (nearRng() * 2 - 1) * FIELD_NDC;
-    np[o+2] = nearRng();
+    const o = i * 7, lo = i * 3;
+    nloc[lo] = nearRng() * PARTICLE_CELL_SIZE;
+    nloc[lo+1] = nearRng() * PARTICLE_CELL_SIZE;
+    nloc[lo+2] = nearRng() * PARTICLE_CELL_SIZE;
     np[o+3] = (0.24 + 0.40 * (0.35 + 0.65 * nearRng())) / FALL_FACTOR_MEAN;
     np[o+4] = nextSizeBrightness();
     np[o+5] = nearRng() * 2 - 1;   // per-crystal wind-direction jitter (scaled by driftRandom)
     np[o+6] = nearRng() * 2 - 1;   // per-crystal wind-speed jitter (scaled by driftRandom)
   }
-  const nl = Array.from({ length:K_LOBES }, () => new Float32Array(cap * 8));
-  for(let k = 0; k < K_LOBES; k++) if(lobeData[k]) nl[k].set(lobeData[k]);
-  particleData = np; lobeData = nl;
-  for(let i = particleCap; i < cap; i++) for(let k = 0; k < K_LOBES; k++) fillLobe(i, k);
+  particleData = np; lobeData = nl; lobeReady = nr; particleLocal = nloc;
   particleCap = cap;
   if(lobeBuffersReady) uploadParticleBuffers();
 }
 function refreshAllLobes(){
   if(!particleData) return;
-  for(let i = 0; i < particleCap; i++) for(let k = 0; k < K_LOBES; k++) fillLobe(i, k);
-  if(lobeBuffersReady) uploadParticleBuffers();
+  for(const cell of particleCells.values()){
+    const base = cell.slot * particleCellCount;
+    for(let j = 0; j < particleCellCount; j++){
+      for(let k = 0; k < K_LOBES; k++) fillLobe(base + j, k);
+      lobeReady[base + j] = 1;
+    }
+    dirtyLobeSlots.add(cell.slot);
+  }
+  flushParticleSlotUploads();
 }
 function crystalBoxBounds(){
   return [
@@ -1704,12 +1722,159 @@ function gaussLegendre(n){
 }
 const NEAR_QUAD = gaussLegendre(48);
 const nearHitSpan = [0, 0], nearRayDir = [0, 0, 0];
-// Count crystals in C∩near-field∩the wider FOV field. The ray integral gives
-// both the physical volume and the fraction of uniformly drawn NDC rays that
-// actually hit C. Candidate samples are proposed uniformly (as the existing
-// screen-space glint field does), so the number proposed is the visible count
-// divided by that hit fraction; the shader rejects misses.
-function updateActiveParticles(cam){
+function particleAdvection(){
+  return [windDispX, windFallDispY, windDispZ];
+}
+function particleCellKey(ix,iy,iz){
+  return ix + ',' + iy + ',' + iz;
+}
+function particleCellPriority(ix,iy,iz){
+  let h = (0x165667b1 ^ Math.imul(ix|0, 0x9e3779b1) ^ Math.imul(iy|0, 0x85ebca6b) ^ Math.imul(iz|0, 0x7f4a7c15)) >>> 0;
+  h ^= h >>> 16; h = Math.imul(h, 0x7feb352d); h ^= h >>> 15; h = Math.imul(h, 0x846ca68b); h ^= h >>> 16;
+  return (h >>> 0);
+}
+function resetParticleGrid(){
+  particleCells.clear();
+  freeParticleSlots.length = 0;
+  dirtyParticleSlots.clear();
+  dirtyLobeSlots.clear();
+  nextParticleSlot = 0;
+  particleDrawCount = 0;
+  activeParticles = 0;
+}
+function frustumPlanesFromVP(m){
+  const r0 = [m[0],m[4],m[8],m[12]];
+  const r1 = [m[1],m[5],m[9],m[13]];
+  const r2 = [m[2],m[6],m[10],m[14]];
+  const r3 = [m[3],m[7],m[11],m[15]];
+  const raw = [
+    [r0[0]+r3[0], r0[1]+r3[1], r0[2]+r3[2], r0[3]+r3[3]], // x + w >= 0
+    [r3[0]-r0[0], r3[1]-r0[1], r3[2]-r0[2], r3[3]-r0[3]], // w - x >= 0
+    [r1[0]+r3[0], r1[1]+r3[1], r1[2]+r3[2], r1[3]+r3[3]], // y + w >= 0
+    [r3[0]-r1[0], r3[1]-r1[1], r3[2]-r1[2], r3[3]-r1[3]], // w - y >= 0
+    [r2[0]+r3[0], r2[1]+r3[1], r2[2]+r3[2], r2[3]+r3[3]], // z + w >= 0
+    [r3[0]-r2[0], r3[1]-r2[1], r3[2]-r2[2], r3[3]-r2[3]], // w - z >= 0
+  ];
+  return raw.map(p => {
+    const l = Math.hypot(p[0],p[1],p[2]) || 1;
+    return [p[0]/l, p[1]/l, p[2]/l, p[3]/l];
+  });
+}
+function aabbOutsidePlanes(planes, lx, ly, lz, hx, hy, hz){
+  for(const p of planes){
+    const x = p[0] >= 0 ? hx : lx;
+    const y = p[1] >= 0 ? hy : ly;
+    const z = p[2] >= 0 ? hz : lz;
+    if(p[0]*x + p[1]*y + p[2]*z + p[3] < 0) return true;
+  }
+  return false;
+}
+function particleVisibleCells(cam, disp, box){
+  const c = PARTICLE_CELL_SIZE, margin = PARTICLE_CELL_MARGIN;
+  const blockCells = PARTICLE_CELL_BLOCK, blockSize = c * blockCells;
+  const R = S.nearFar + margin;
+  const eyeQ = [cam.eye[0]-disp[0], cam.eye[1]-disp[1], cam.eye[2]-disp[2]];
+  const fieldFov = 2 * Math.atan(cam.tanHalf * FIELD_NDC);
+  const proj = mat4Perspective(fieldFov, cam.aspect, 0.01, Math.max(S.nearFar, 0.1));
+  const z = [-cam.f[0], -cam.f[1], -cam.f[2]];
+  const view = new Float32Array([
+    cam.r[0], cam.u[0], z[0], 0,
+    cam.r[1], cam.u[1], z[1], 0,
+    cam.r[2], cam.u[2], z[2], 0,
+    -dot3(cam.r, eyeQ), -dot3(cam.u, eyeQ), -dot3(z, eyeQ), 1,
+  ]);
+  const planes = frustumPlanesFromVP(mat4Mul(proj, view));
+  const bx0 = Math.floor((eyeQ[0]-R)/blockSize)-1, bx1 = Math.floor((eyeQ[0]+R)/blockSize)+1;
+  const by0 = Math.floor((eyeQ[1]-R)/blockSize)-1, by1 = Math.floor((eyeQ[1]+R)/blockSize)+1;
+  const bz0 = Math.floor((eyeQ[2]-R)/blockSize)-1, bz1 = Math.floor((eyeQ[2]+R)/blockSize)+1;
+  const out = [];
+  // Coarse 4 m blocks reject the empty space first; only blocks near the
+  // frustum/subtended sphere pay for their 4^3 inner cells.
+  for(let bz = bz0; bz <= bz1; bz++) for(let by = by0; by <= by1; by++) for(let bx = bx0; bx <= bx1; bx++){
+    const qx0 = bx*blockSize, qy0 = by*blockSize, qz0 = bz*blockSize;
+    const qx1 = qx0 + blockSize, qy1 = qy0 + blockSize, qz1 = qz0 + blockSize;
+    const dx = eyeQ[0] < qx0 ? qx0-eyeQ[0] : (eyeQ[0] > qx1 ? eyeQ[0]-qx1 : 0);
+    const dy = eyeQ[1] < qy0 ? qy0-eyeQ[1] : (eyeQ[1] > qy1 ? eyeQ[1]-qy1 : 0);
+    const dz = eyeQ[2] < qz0 ? qz0-eyeQ[2] : (eyeQ[2] > qz1 ? eyeQ[2]-qz1 : 0);
+    if(dx*dx + dy*dy + dz*dz > R*R) continue;
+    const px0 = qx0 + disp[0] - margin, py0 = qy0 + disp[1] - margin, pz0 = qz0 + disp[2] - margin;
+    const px1 = qx1 + disp[0] + margin, py1 = qy1 + disp[1] + margin, pz1 = qz1 + disp[2] + margin;
+    if(px1 < box[0][0] || px0 > box[1][0] || py1 < box[0][1] || py0 > box[1][1] ||
+       pz1 < box[0][2] || pz0 > box[1][2]) continue;
+    if(aabbOutsidePlanes(planes, qx0-margin, qy0-margin, qz0-margin, qx1+margin, qy1+margin, qz1+margin)) continue;
+    const cx0 = bx*blockCells, cx1 = cx0+blockCells-1;
+    const cy0 = by*blockCells, cy1 = cy0+blockCells-1;
+    const cz0 = bz*blockCells, cz1 = cz0+blockCells-1;
+    for(let iz = cz0; iz <= cz1; iz++) for(let iy = cy0; iy <= cy1; iy++) for(let ix = cx0; ix <= cx1; ix++){
+      const cqx0 = ix*c, cqy0 = iy*c, cqz0 = iz*c;
+      const cqx1 = cqx0+c, cqy1 = cqy0+c, cqz1 = cqz0+c;
+      // A cell can contribute if it comes within the near-field sphere. Use the
+      // closest point of the cell AABB; the outer radius includes the bounded
+      // per-crystal relative drift margin.
+      const cdx = eyeQ[0] < cqx0 ? cqx0-eyeQ[0] : (eyeQ[0] > cqx1 ? eyeQ[0]-cqx1 : 0);
+      const cdy = eyeQ[1] < cqy0 ? cqy0-eyeQ[1] : (eyeQ[1] > cqy1 ? eyeQ[1]-cqy1 : 0);
+      const cdz = eyeQ[2] < cqz0 ? cqz0-eyeQ[2] : (eyeQ[2] > cqz1 ? eyeQ[2]-cqz1 : 0);
+      if(cdx*cdx + cdy*cdy + cdz*cdz > R*R) continue;
+      const cpx0 = cqx0 + disp[0] - margin, cpy0 = cqy0 + disp[1] - margin, cpz0 = cqz0 + disp[2] - margin;
+      const cpx1 = cqx1 + disp[0] + margin, cpy1 = cqy1 + disp[1] + margin, cpz1 = cqz1 + disp[2] + margin;
+      if(cpx1 < box[0][0] || cpx0 > box[1][0] || cpy1 < box[0][1] || cpy0 > box[1][1] ||
+         cpz1 < box[0][2] || cpz0 > box[1][2]) continue;
+      if(aabbOutsidePlanes(planes, cqx0-margin, cqy0-margin, cqz0-margin, cqx1+margin, cqy1+margin, cqz1+margin)) continue;
+      out.push({ key: particleCellKey(ix,iy,iz), ix, iy, iz });
+    }
+  }
+  return out;
+}
+function retireParticleCell(key, cell, n){
+  const base = cell.slot * n;
+  for(let j = 0; j < n; j++){
+    const o = (base+j)*7 + 3;
+    particleData[o] = -Math.abs(particleData[o]);
+  }
+  dirtyParticleSlots.add(cell.slot);
+  particleCells.delete(key);
+  freeParticleSlots.push(cell.slot);
+}
+function addParticleCell(cell, n, maxSlots, saved){
+  let slot;
+  if(freeParticleSlots.length) slot = freeParticleSlots.pop();
+  else {
+    if(nextParticleSlot >= maxSlots) return false;
+    slot = nextParticleSlot++;
+  }
+  const base = slot * n;
+  if((slot+1)*n > particleCap) ensureParticleCapacity((slot+1)*n);
+  const c = PARTICLE_CELL_SIZE;
+  const ox = cell.ix*c, oy = cell.iy*c, oz = cell.iz*c;
+  let lobesCreated = false;
+  if(saved){
+    // A compaction moved this still-visible cell to another pitch slot. Move
+    // its exact crystal rows/lobes/local offsets with it so the world-space
+    // particle positions do not jump inside the cell.
+    particleData.set(saved.particle, base * 7);
+    particleLocal.set(saved.local, base * 3);
+    lobeReady.set(saved.ready, base);
+    for(let k = 0; k < K_LOBES; k++) lobeData[k].set(saved.lobes[k], base * 8);
+  } else {
+    for(let j = 0; j < n; j++){
+      const row = base+j, o = row*7, lo = row*3;
+      particleData[o]   = ox + particleLocal[lo];
+      particleData[o+1] = oy + particleLocal[lo+1];
+      particleData[o+2] = oz + particleLocal[lo+2];
+      particleData[o+3] = Math.max(1e-4, Math.abs(particleData[o+3]));
+      if(!lobeReady[base+j]){
+        for(let k = 0; k < K_LOBES; k++) fillLobe(row, k);
+        lobeReady[row] = 1;
+        lobesCreated = true;
+      }
+    }
+  }
+  dirtyParticleSlots.add(slot);
+  if(lobesCreated || saved) dirtyLobeSlots.add(slot);
+  particleCells.set(cell.key, { slot, ix:cell.ix, iy:cell.iy, iz:cell.iz });
+  return true;
+}
+function updateActiveParticles(cam, disp = particleAdvection()){
   const box = crystalBoxBounds();
   const aspect = cam.aspect, tanHalf = cam.tanHalf;
   const f = cam.f, r = cam.r, u = cam.u, eye = cam.eye;
@@ -1737,17 +1902,65 @@ function updateActiveParticles(cam){
     }
   }
   hitFraction = hitArea / area;
-  // Monte Carlo importance normalization for uniform volume sampling. A ray
-  // proposal is uniform in NDC and depth, while real samples must carry equal
-  // world-volume density even when a crystal-box boundary cuts some rays short.
-  nearRayWeightNorm = hitArea > 0 ? volume / hitArea : 1;
   expectedCrystalCount = S.crystalDensity * volume;
-  requiredSampleCount = (expectedCrystalCount > 0 && hitFraction > 0)
-    ? expectedCrystalCount / hitFraction : 0;
-  activeParticles = Math.min(NP_MAX, Math.max(0, Math.round(requiredSampleCount)));
-  particleSampleWeight = (requiredSampleCount > NP_MAX && activeParticles > 0)
-    ? requiredSampleCount / activeParticles : 1;
-  ensureParticleCapacity(activeParticles);
+  requiredSampleCount = Math.max(0, expectedCrystalCount);
+  const n = S.crystalDensity > 0
+    ? Math.max(1, Math.round(S.crystalDensity * PARTICLE_CELL_SIZE * PARTICLE_CELL_SIZE * PARTICLE_CELL_SIZE))
+    : 0;
+  if(n !== particleCellCount){
+    resetParticleGrid();
+    particleCellCount = n;
+  }
+  if(n === 0){ activeParticles = 0; particleDrawCount = 0; particleSampleWeight = 1; return; }
+  const maxSlots = Math.max(0, Math.floor(NP_MAX / n));
+  const visible = particleVisibleCells(cam, disp, box);
+  const visibleCount = visible.length;
+  if(visibleCount > maxSlots){
+    for(const c of visible) c.priority = particleCellPriority(c.ix,c.iy,c.iz);
+    visible.sort((a,b) => a.priority - b.priority);
+    visible.length = maxSlots;
+  }
+  ensureParticleCapacity(visible.length * n);
+  // A large camera turn can leave many retired slot holes. Repack to low slot
+  // indices so the GPU still draws only the active pitch range.
+  const shouldCompact = particleCells.size > 0 &&
+    nextParticleSlot > Math.max(1, visible.length) * 1.5 + 8;
+  if(shouldCompact){
+    // Snapshot payloads before resetting the grid, then restore them into the
+    // new low slot run; cells that were already visible keep every row.
+    const saved = new Map();
+    for(const c of visible){
+      const old = particleCells.get(c.key);
+      if(!old) continue;
+      const base = old.slot * n;
+      saved.set(c.key, {
+        particle: particleData.slice(base * 7, (base + n) * 7),
+        local: particleLocal.slice(base * 3, (base + n) * 3),
+        ready: lobeReady.slice(base, base + n),
+        lobes: lobeData.map(a => a.slice(base * 8, (base + n) * 8)),
+      });
+    }
+    resetParticleGrid();
+    for(const c of visible) addParticleCell(c, n, maxSlots, saved.get(c.key));
+  }else{
+    const selected = new Set();
+    for(const c of visible) selected.add(c.key);
+    for(const [key, cell] of particleCells){
+      if(!selected.has(key)) retireParticleCell(key, cell, n);
+    }
+    for(const c of visible){
+      if(!particleCells.has(c.key)) addParticleCell(c, n, maxSlots);
+    }
+  }
+  if(particleCells.size === 0){
+    nextParticleSlot = 0; freeParticleSlots.length = 0; dirtyParticleSlots.clear();
+  } else flushParticleSlotUploads();
+  activeParticles = particleCells.size * n;
+  particleDrawCount = Math.min(particleCap, nextParticleSlot * n);
+  // The priority subset is a uniform sample of visible cells. Use the cell-count
+  // ratio so only the dropped cells lose energy, not every selected crystal.
+  particleSampleWeight = (visibleCount > maxSlots && visible.length > 0)
+    ? visibleCount / visible.length : 1;
 }
 // Create a small initial pool before the GPU buffers are allocated. The first
 // render after cameraMatrices() exists fills in the real shot-dependent count.
@@ -2239,7 +2452,7 @@ uniform mat4 uMountainLightVP;
 uniform float uMountainShadowTexel;
 uniform vec3 uCamPos,uCamF,uCamR,uCamU,uSunDir,uSunColor,uFogAway,uFogSun,uWindAdvect;
 uniform vec3 uCrystalMin,uCrystalMax,uHazeMin,uHazeMax;
-uniform float uTanHalf,uAspect,uNear,uFar,uDustSigma,uFarBrightness,uFogDensity,uTime,uNearBoundary;
+uniform float uTanHalf,uAspect,uNear,uFar,uDustSigma,uFarBrightness,uFogDensity,uTime;
 uniform int uVolSteps;
 out vec4 outColor;
 ${GLSL_NOISE}
@@ -2251,8 +2464,8 @@ void main(){
   float depth=texture(uSceneDepth,vUv).r;
   float viewZ=2.0*uNear*uFar/(uFar+uNear-(depth*2.0-1.0)*(uFar-uNear));
   float fwd=max(dot(rd,uCamF),1e-4);
-  // The near/far boundary is a hard hand-off. Far dust integrates the crystal
-  // box only beyond it; haze intersects its own world-space box.
+  // Average scattering covers the whole crystal volume; "光点远界" only limits
+  // the discrete glint layer. Haze intersects its own world-space box.
   float tEnd=viewZ/fwd;
   vec3 invRd=1.0/rd;
   if(abs(rd.x)<1e-7)invRd.x=1e7;
@@ -2262,7 +2475,7 @@ void main(){
   vec3 cLo=min(cA,cB), cHi=max(cA,cB);
   float cEnter=max(max(cLo.x,cLo.y),cLo.z), cExit=min(min(cHi.x,cHi.y),cHi.z);
   if(any(greaterThan(uCrystalMin,uCrystalMax))){ cEnter=1e9; cExit=-1e9; }
-  float tStart=max(max(0.30,uNearBoundary),cEnter);
+  float tStart=max(0.30,cEnter);
   float tStop=min(tEnd,cExit);
   float skyMask=step(0.99999,depth);
 
@@ -2293,7 +2506,8 @@ void main(){
     float phi=abs(atan(dot(o,e2),dot(o,e1)));
     vec3 rawPhase=texture(uLut,vec2(phi/PI,theta/PI)).rgb;
     vec3 phase=log(1.0+rawPhase*2.2)*0.72;
-    // Geometric sample spacing covers the short near-far transition densely.
+    // Geometric sample spacing covers the near part of the long optical path
+    // densely while still extending to the crystal-box exit or solid surface.
     float logSpan=log(tStop/tStart);
     float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
     float tauScatter=0.0, tauExtinct=0.0;
@@ -2310,8 +2524,8 @@ void main(){
       tauScatter+=n*n2*vis*ds;
       tauExtinct+=n*n2*ds;
     }
-    // This gain only scales the far scattered glow. Density still sets the
-    // extinction so the near/far brightness ratio can change independently.
+    // This gain scales the whole average-scattering layer. Density still sets
+    // extinction so the discrete/average brightness ratio can change separately.
     col+=uSunColor*phase*(tauScatter*uDustSigma*uFarBrightness);
     dustT=exp(-tauExtinct*uDustSigma);
   }
@@ -2345,7 +2559,7 @@ uniform mat4 uView,uProj;
 uniform vec2 uViewport;
 uniform vec3 uCamPos,uCamR,uCamU,uCamF,uSunDir,uFrameK,uFrameE1,uFrameE2,uWindWorld,uWindWorldDisp;
 uniform vec3 uCrystalMin,uCrystalMax,uHazeMin,uHazeMax;
-uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uRayWeightNorm,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime;
+uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime;
 uniform float uPulseFrequency,uPulseStrength,uPulseDuration,uPulseTint;
 uniform float uFogDensity;
 out vec2 vLocal;
@@ -2411,61 +2625,39 @@ vec3 lobeContribution(vec4 sa, vec4 sb, float baseLum){
   return pg*(energy*resp);
 }
 void main(){
-  float R=max(uNearBoundary,NEAR_MIN+1.0);
-  float u=clamp(aLocal.z,0.0,1.0);
-  // Nominal depth only drives the tangent-plane drift rate. The actual depth
-  // comes from the world-space crystal-box interval below.
-  float dNominal=pow(NEAR_MIN*NEAR_MIN*NEAR_MIN+u*(R*R*R-NEAR_MIN*NEAR_MIN*NEAR_MIN),1.0/3.0);
-  // Per-crystal wind direction/speed jitter around the global wind, and the
-  // existing fall-speed spread compressed/expanded around its mean by driftRandom.
+  if(aScale<=0.0 || aLocal.w<=0.0){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
+  vec3 p=aLocal.xyz+uWindWorldDisp;
+  // Global wind/fall is a whole-field advection. Keep only a bounded relative
+  // eddy per crystal here so particles stay inside their fixed world cells.
   float jitAng=aWindJit.x*uDriftRandom*0.3141592654;
   float jitMag=1.0+aWindJit.y*uDriftRandom*0.25;
+  float driftPhase=dot(aLocal.xyz,vec3(0.37,0.41,0.29));
   float windSpd=length(uWindWorld.xz);
-  float windAng=(windSpd>1e-5?atan(uWindWorld.z,uWindWorld.x):0.0)+jitAng;
-  vec3 windP=vec3(cos(windAng)*windSpd*jitMag,0.0,sin(windAng)*windSpd*jitMag);
-  float dispSpd=length(uWindWorldDisp.xz);
-  float dispAng=(dispSpd>1e-5?atan(uWindWorldDisp.z,uWindWorldDisp.x):0.0)+jitAng;
-  vec3 windDispP=vec3(cos(dispAng)*dispSpd*jitMag,0.0,sin(dispAng)*dispSpd*jitMag);
-  float fallFactor=1.0+(aLocal.w-1.0)*uDriftRandom;
-  // Camera-tangent drift wraps in the wider NDC field, beyond the visible frame.
-  vec2 drift=vec2(dot(windP,uCamR),dot(windP,uCamU)-uFallSpeed*fallFactor);
-  vec2 driftDisp=vec2(dot(windDispP,uCamR),dot(windDispP,uCamU)-uFallSpeed*fallFactor*uTime);
-  vec2 invScale=1.0/(max(dNominal*uTanHalf,0.20)*vec2(uAspect,1.0));
-  vec2 ndcVel=drift*invScale;
-  vec2 ndc=aLocal.xy + driftDisp*invScale;
-  ndc=mod(ndc+uFieldNdc,2.0*uFieldNdc)-uFieldNdc;
-  vec2 motionPx=ndcVel*uExposureTime*uViewport*0.5;
-  vec3 ray=normalize(uCamF+uCamR*ndc.x*uTanHalf*uAspect+uCamU*ndc.y*uTanHalf);
-  vec3 invRd=1.0/ray;
-  if(abs(ray.x)<1e-7)invRd.x=1e7;
-  if(abs(ray.y)<1e-7)invRd.y=1e7;
-  if(abs(ray.z)<1e-7)invRd.z=1e7;
-  vec3 cA=(uCrystalMin-uCamPos)*invRd, cB=(uCrystalMax-uCamPos)*invRd;
-  vec3 cLo=min(cA,cB), cHi=max(cA,cB);
-  float c0=max(NEAR_MIN,max(max(cLo.x,cLo.y),cLo.z));
-  float c1=min(uNearBoundary,min(min(cHi.x,cHi.y),cHi.z));
-  if(any(greaterThan(uCrystalMin,uCrystalMax)) || c1<=c0){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
-  float d=pow(c0*c0*c0+u*(c1*c1*c1-c0*c0*c0),1.0/3.0);
-  vec3 p=uCamPos+ray*d;
+  float windAng=windSpd>1e-5?atan(uWindWorld.z,uWindWorld.x):0.0;
+  p.xz+=vec2(cos(windAng+jitAng),sin(windAng+jitAng))*(jitMag-1.0)*0.45*sin(uTime*0.63+driftPhase);
+  p.y+=(aLocal.w-1.0)*uDriftRandom*0.25*sin(uTime*0.47+driftPhase*1.37);
+  if(any(lessThan(p,uCrystalMin))||any(greaterThan(p,uCrystalMax))){
+    gl_Position=vec4(3.0,3.0,3.0,1.0); return;
+  }
   vec4 vp=uView*vec4(p,1.0);
   float depth=-vp.z;
-  // Sample the same folded (theta, phi) frame as the far-dust LUT: uFrameK=-sun,
-  // o=-ray is the exit propagation, e1=projected zenith, e2=cross(k,e1).
-  vec3 o=-ray;
+  vec4 cp=uProj*vp;
+  if(cp.w<=1e-5){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
+  vec2 ndc=cp.xy/cp.w;
+  float R=max(uNearBoundary,NEAR_MIN+1.0);
+  float d=length(p-uCamPos);
+  float fade=(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.x)))*(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.y)))
+            *smoothstep(0.0,0.35,d-NEAR_MIN)*smoothstep(0.0,0.16*R,R-d);
+  if(fade<=0.002 || depth<0.25){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
+  vec3 rd=normalize(p-uCamPos), invRd=1.0/rd;
+  // Sample the same folded (theta, phi) frame as the average scattering LUT:
+  // uFrameK=-sun, o=-rd is the exit propagation, e1=projected zenith.
+  vec3 o=-rd;
   float ct=clamp(dot(o,uFrameK),-1.0,1.0);
   float thv=acos(ct);
   float phv=atan(dot(o,uFrameE2),dot(o,uFrameE1));
-  float fade=(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.x)))*(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.y)))
-            *smoothstep(0.0,0.35,d-NEAR_MIN)*smoothstep(0.0,0.16*R,R-d);
   float ap=2.8/max(uFStop,0.7);
-  // Proposal rays are uniform in NDC and uniform in volume along the ray.
-  // Dividing by the NDC hit area and multiplying by the solid-angle Jacobian
-  // makes the resulting particles uniform in world volume for any box cut.
-  float rayVol=(c1*c1*c1-c0*c0*c0)/3.0;
-  float sxN=ndc.x*uTanHalf*uAspect, syN=ndc.y*uTanHalf;
-  float jacN=uTanHalf*uTanHalf*uAspect/pow(1.0+sxN*sxN+syN*syN,1.5);
-  float rayWeight=jacN*rayVol/max(uRayWeightNorm,1e-9);
-  float baseLum=uGlintBase*uGlintGain*aScale*rayWeight*ap*ap*(uZRef*uZRef)/(d*d)*fade;
+  float baseLum=uGlintBase*uGlintGain*aScale*ap*ap*(uZRef*uZRef)/(d*d)*fade;
   vec3 hA=(uHazeMin-uCamPos)*invRd, hB=(uHazeMax-uCamPos)*invRd;
   vec3 hLo=min(hA,hB), hHi=max(hA,hB);
   float hEnter=max(max(hLo.x,hLo.y),hLo.z), hExit=min(min(hHi.x,hHi.y),hHi.z);
@@ -2476,14 +2668,16 @@ void main(){
   // avoids an expensive transcendental on every instanced vertex.
   float hazeTau=hazePath*uFogDensity;
   baseLum*=1.0-hazeTau*(1.0-hazeTau*(0.5-hazeTau*0.16666667));
-  if(fade<=0.002 || depth<0.25){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
   // Both lobes share the same world position, depth, sprite quad and LUT
   // direction. Evaluate their different sweeps/pulses once per crystal and
   // carry both radiance vectors through the single quad.
   vec3 lobeGain0=lobeContribution(aSweepA0,aSweepB0,baseLum);
   vec3 lobeGain1=lobeContribution(aSweepA1,aSweepB1,baseLum);
   if(dot(lobeGain0+lobeGain1,vec3(1.0))<=1e-9){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
-  vec4 cp=uProj*vp;
+  // Screen-space motion from the global wind + fall advection.
+  vec3 worldVel=uWindWorld+vec3(0.0,-uFallSpeed,0.0);
+  vec2 ndcVel=vec2(dot(worldVel,uCamR)/(depth*uTanHalf*uAspect),dot(worldVel,uCamU)/(depth*uTanHalf));
+  vec2 motionPx=ndcVel*uExposureTime*uViewport*0.5;
   float fPx=0.5*uViewport.y*uProj[1][1];
   float cocPx=(uLensFocal/max(uFStop,0.5))*fPx*abs(depth-uFocus)/(depth*max(uFocus-uLensFocal,0.03));
   cocPx=min(cocPx,84.0);
@@ -2702,6 +2896,45 @@ function uploadParticleData(){
   gl.bufferData(gl.ARRAY_BUFFER, particleData, gl.DYNAMIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
 }
+function uploadParticleRange(start, count){
+  if(!particleData || start < 0 || count <= 0) return;
+  const a = start * 7, b = Math.min(particleCap, start + count) * 7;
+  if(b <= a) return;
+  gl.bindBuffer(gl.ARRAY_BUFFER, particleVbo);
+  gl.bufferSubData(gl.ARRAY_BUFFER, a * 4, particleData.subarray(a, b));
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+}
+function uploadLobeRange(k, start, count){
+  if(!lobeData[k] || start < 0 || count <= 0) return;
+  const a = start * 8, b = Math.min(particleCap, start + count) * 8;
+  if(b <= a) return;
+  gl.bindBuffer(gl.ARRAY_BUFFER, lobeVbos[k]);
+  gl.bufferSubData(gl.ARRAY_BUFFER, a * 4, lobeData[k].subarray(a, b));
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+}
+function flushParticleSlotUploads(){
+  if(!lobeBuffersReady) return;
+  const n = particleCellCount;
+  if(n <= 0){ dirtyParticleSlots.clear(); dirtyLobeSlots.clear(); return; }
+  const flushSet = (dirty, fn) => {
+    if(dirty.size === 0) return;
+    const slots = Array.from(dirty).sort((a,b) => a-b);
+    let start = slots[0], prev = slots[0];
+    const flushRun = () => { fn(start * n, (prev - start + 1) * n); };
+    for(let i = 1; i < slots.length; i++){
+      const s = slots[i];
+      if(s !== prev + 1){ flushRun(); start = s; }
+      prev = s;
+    }
+    flushRun();
+  };
+  if(dirtyParticleSlots.size > 0)
+    flushSet(dirtyParticleSlots, (base,count) => uploadParticleRange(base,count));
+  if(dirtyLobeSlots.size > 0)
+    for(let k = 0; k < K_LOBES; k++) flushSet(dirtyLobeSlots, (base,count) => uploadLobeRange(k,base,count));
+  dirtyParticleSlots.clear();
+  dirtyLobeSlots.clear();
+}
 function uploadParticleBuffers(){
   uploadParticleData();
   for(let k = 0; k < K_LOBES; k++){
@@ -2849,7 +3082,48 @@ gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-let lutRGBA = null;
+const lutCoarseTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, lutCoarseTex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+let lutRGBA = null, lutCoarseRGBA = null;
+function buildCoarseLut(src, th, ph){
+  const ct = Math.max(1, Math.ceil(th / 4)), cp = Math.max(1, Math.ceil(ph / 4));
+  const out = new Float32Array(ct * cp * 3);
+  for(let iy = 0; iy < ct; iy++) for(let ix = 0; ix < cp; ix++){
+    let r=0, g=0, b=0;
+    for(let sy = 0; sy < 4; sy++) for(let sx = 0; sx < 4; sx++){
+      const theta = (iy + (sy + 0.5) / 4) / ct * Math.PI;
+      const phi = (ix + (sx + 0.5) / 4) / cp * Math.PI;
+      const x = clamp(phi / Math.PI * ph - 0.5, 0, ph - 1);
+      const y = clamp(theta / Math.PI * th - 0.5, 0, th - 1);
+      const x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.min(ph - 1, x0 + 1), y1 = Math.min(th - 1, y0 + 1);
+      const fx = x - x0, fy = y - y0;
+      const o00 = (y0*ph + x0)*3, o10 = (y0*ph + x1)*3, o01 = (y1*ph + x0)*3, o11 = (y1*ph + x1)*3;
+      for(let c = 0; c < 3; c++){
+        const v = lerp(lerp(src[o00+c], src[o10+c], fx), lerp(src[o01+c], src[o11+c], fx), fy);
+        if(c === 0) r += v; else if(c === 1) g += v; else b += v;
+      }
+    }
+    const o = (iy*cp + ix)*3;
+    out[o] = r / 16; out[o+1] = g / 16; out[o+2] = b / 16;
+  }
+  // Keep the coarse average table at the same unit luminance integral as the
+  // full table, so swapping LUTs does not change the average layer's scale.
+  const dTheta = Math.PI / ct, dPhi = Math.PI / cp;
+  let integral = 0;
+  for(let iy = 0; iy < ct; iy++){
+    const s = Math.sin((iy + 0.5) / ct * Math.PI);
+    for(let ix = 0; ix < cp; ix++){
+      const o = (iy*cp + ix)*3;
+      integral += (0.2126*out[o] + 0.7152*out[o+1] + 0.0722*out[o+2]) * s * dTheta * dPhi * 2;
+    }
+  }
+  if(integral > 0) for(let i = 0; i < out.length; i++) out[i] /= integral;
+  return { data:out, thetaBins:ct, phiBins:cp };
+}
 function uploadActiveLut(){
   // One baked table per preset, at the preset's fixed sun height.
   const table = LUT[lutIdx][0];
@@ -2862,6 +3136,20 @@ function uploadActiveLut(){
   }
   gl.bindTexture(gl.TEXTURE_2D, lutTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, PH, TH, 0, gl.RGBA, gl.FLOAT, lutRGBA);
+  if(!table.coarse || table.coarseThetaBins !== TH || table.coarsePhiBins !== PH ||
+     table.coarse.length !== Math.ceil(TH/4) * Math.ceil(PH/4) * 3){
+    const coarse = buildCoarseLut(activeLut, TH, PH);
+    table.coarse = coarse.data; table.coarseThetaBins = coarse.thetaBins; table.coarsePhiBins = coarse.phiBins;
+  }
+  const cw = table.coarsePhiBins, ch = table.coarseThetaBins;
+  const coarseNeed = cw * ch * 4;
+  if(!lutCoarseRGBA || lutCoarseRGBA.length !== coarseNeed) lutCoarseRGBA = new Float32Array(coarseNeed);
+  for(let i = 0, j = 0; i < cw * ch; i++, j += 4){
+    lutCoarseRGBA[j] = table.coarse[i*3]; lutCoarseRGBA[j+1] = table.coarse[i*3+1];
+    lutCoarseRGBA[j+2] = table.coarse[i*3+2]; lutCoarseRGBA[j+3] = 1;
+  }
+  gl.bindTexture(gl.TEXTURE_2D, lutCoarseTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, cw, ch, 0, gl.RGBA, gl.FLOAT, lutCoarseRGBA);
   drawLutPreview();
 }
 
@@ -2952,8 +3240,8 @@ function sunDirection(){
 // make speed and direction wander without visible short-period repeats. The
 // integral below is kept incrementally so particles move by ∫W dt, not by
 // W(t)*t (which would make the whole field jump whenever the wind changes).
-const WIND_ADVECT_SCALE = 0.32; // near-crystal metres → far-dust noise phase
-let windDispX = 0, windDispZ = 0, windDispT = 0;
+const WIND_ADVECT_SCALE = 0.32; // near-crystal metres → average-dust noise phase
+let windDispX = 0, windDispZ = 0, windDispT = 0, windFallDispY = 0;
 function windAtTime(t){
   const period=Math.max(S.windPeriod,3);
   const w=TAU/period;
@@ -2976,13 +3264,14 @@ function resetWindDisplacement(t){
       prev=cur;
     }
   }
-  windDispX=x; windDispZ=z; windDispT=t;
+  windDispX=x; windDispZ=z; windDispT=t; windFallDispY=-S.fallSpeed*t;
 }
 function advanceWindDisplacement(t0,t1){
   if(!(t1>t0)){ if(t1<t0) resetWindDisplacement(t1); return; }
   const a=windAtTime(t0), b=windAtTime(t1), dt=t1-t0;
   windDispX+=(a[0]+b[0])*0.5*dt;
   windDispZ+=(a[2]+b[2])*0.5*dt;
+  windFallDispY-=S.fallSpeed*dt;
   windDispT=t1;
 }
 function kelvinLinear(T){
@@ -3110,7 +3399,8 @@ function renderFrame(time){
   const windNow = windAtTime(time);
   const windAdvect = [windDispX*WIND_ADVECT_SCALE,0,windDispZ*WIND_ADVECT_SCALE];
   const cam = cameraMatrices();
-  updateActiveParticles(cam);
+  const particleDisp = particleAdvection();
+  updateActiveParticles(cam, particleDisp);
   const crystalBox = crystalBoxBounds();
   const hazeBox = hazeBoxBounds();
   const fogDensity = MIE_SIGMA * clamp(S.mieHaze,0,200) / 100;
@@ -3191,7 +3481,7 @@ function renderFrame(time){
   gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT,gl.NEAREST);
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.postFBO);
 
-  // 3) unified atmosphere: Mie haze + far dust share one continuous optical
+  // 3) unified atmosphere: Mie haze + average crystal scattering share one continuous optical
   //    path. The volume target stores in-scatter in RGB and opacity (1-T) in A;
   //    the composite pass then computes scene*T + in-scatter in one operation.
   const dustOn = S.view !== 'near' && S.crystalDensity > 0.0;
@@ -3211,13 +3501,14 @@ function renderFrame(time){
   u1f(P.volume,'uDustSigma',dustOn ? S.crystalDensity * CRYSTAL_SIGMA : 0);
   u1f(P.volume,'uFarBrightness',S.farBrightness);
   u1f(P.volume,'uFogDensity',fogDensity);
-  u1f(P.volume,'uNearBoundary',S.nearFar);
   u3f(P.volume,'uCrystalMin',crystalBox[0]); u3f(P.volume,'uCrystalMax',crystalBox[1]);
   u3f(P.volume,'uHazeMin',hazeBox[0]); u3f(P.volume,'uHazeMax',hazeBox[1]);
   u1i(P.volume,'uVolSteps',QUALITY.volSteps); u1f(P.volume,'uTime',time);
   bindTex(0,RT.shadowTex); u1i(P.volume,'uShadowMap',0);
   bindTex(1,RT.sceneDepth); u1i(P.volume,'uSceneDepth',1);
-  bindTex(2,lutTex); u1i(P.volume,'uLut',2);
+  // The average-scattering layer reads the angularly decimated table so volume
+  // sampling does not alias sharp glint lobes. The discrete layer stays full-res.
+  bindTex(2,lutCoarseTex); u1i(P.volume,'uLut',2);
   bindTex(3,RT.shadowFarTex); u1i(P.volume,'uMountainShadowMap',3);
   drawFullscreen();
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.postFBO);
@@ -3234,7 +3525,7 @@ function renderFrame(time){
   //    evaluates both and carries two radiance vectors through a single draw.
   //    Each fragment draws a round in-focus dot or a circular aperture disk;
   //    shutter motion sweeps the disk into a round-ended capsule.
-  const nearOn = S.view !== 'far' && activeParticles > 0;
+  const nearOn = S.view !== 'far' && particleDrawCount > 0;
   if(nearOn){
     gl.bindFramebuffer(gl.FRAMEBUFFER, RT.postFBO);
     gl.viewport(0,0,w,h);
@@ -3249,7 +3540,7 @@ function renderFrame(time){
     u3f(P.particle,'uCrystalMin',crystalBox[0]); u3f(P.particle,'uCrystalMax',crystalBox[1]);
     u3f(P.particle,'uHazeMin',hazeBox[0]); u3f(P.particle,'uHazeMax',hazeBox[1]); u1f(P.particle,'uFogDensity',fogDensity);
     u3f(P.particle,'uWindWorld',windNow);
-    u3f(P.particle,'uWindWorldDisp',[windDispX,0,windDispZ]);
+    u3f(P.particle,'uWindWorldDisp',particleDisp);
     u3f(P.particle,'uSunDir',sun);
     const fk=[-sun[0],-sun[1],-sun[2]], up=[0,1,0], dk=dot3(up,fk);
     const fe1=norm3([up[0]-dk*fk[0],up[1]-dk*fk[1],up[2]-dk*fk[2]]);
@@ -3257,7 +3548,7 @@ function renderFrame(time){
     u3f(P.particle,'uFrameK',fk); u3f(P.particle,'uFrameE1',fe1); u3f(P.particle,'uFrameE2',fe2);
     u1f(P.particle,'uTime',time); u1f(P.particle,'uFocus',S.focus); u1f(P.particle,'uFStop',S.fstop);
     u1f(P.particle,'uLensFocal',LENS_FOCAL_M); u1f(P.particle,'uDefect',S.defect);
-    u1f(P.particle,'uGlintBase',BASE_GLINT); u1f(P.particle,'uGlintGain',glintGainPerCrystal()); u1f(P.particle,'uRayWeightNorm',nearRayWeightNorm); u1f(P.particle,'uZRef',GLINT_ZREF);
+    u1f(P.particle,'uGlintBase',BASE_GLINT); u1f(P.particle,'uGlintGain',glintGainPerCrystal()); u1f(P.particle,'uZRef',GLINT_ZREF);
     u1f(P.particle,'uSweepRandom',S.glintSweepRandom); u1f(P.particle,'uDriftRandom',S.driftRandom);
     u1f(P.particle,'uExposureTime',(S.paused?0:lastMotionDt)*clamp(S.motionBlur,0,360)/360);
     u1f(P.particle,'uPulseFrequency',clamp(S.pulseFrequency,0,5));
@@ -3271,7 +3562,7 @@ function renderFrame(time){
     bindTex(1,lutTex); u1i(P.particle,'uLut',1);
     bindTex(2,RT.shadowFarTex); u1i(P.particle,'uMountainShadowMap',2);
     gl.bindVertexArray(particleVao);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, activeParticles);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, particleDrawCount);
     gl.bindVertexArray(null);
     gl.disable(gl.BLEND);
   }
@@ -3638,7 +3929,7 @@ function frame(now){
     $('hudFps').textContent=Math.round(stats.fps);
     if(DIAG){
       const de=$('diag'); de.style.display='block';
-      de.textContent=JSON.stringify({t:+simTime.toFixed(2),frame:stats.frame,fps:Math.round(stats.fps),active:activeParticles,
+      de.textContent=JSON.stringify({t:+simTime.toFixed(2),frame:stats.frame,fps:Math.round(stats.fps),active:activeParticles,draw:particleDrawCount,cells:particleCells.size,
         w:RT.w,h:RT.h,vol:[RT.vw,RT.vh,QUALITY.volSteps],shadow:RT.shadowSize,lut:LUTMETA.presets[lutIdx].id,
         alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,farBrightness:S.farBrightness,sizeShape:S.sizeShape,gain:glintGainPerCrystal(),crystalDensity:S.crystalDensity,crystalBox:[S.crystalXMin,S.crystalXMax,S.crystalYMin,S.crystalYMax,S.crystalZMin,S.crystalZMax],hazeBox:[S.hazeXMin,S.hazeXMax,S.hazeYMin,S.hazeYMax,S.hazeZMin,S.hazeZMax],expected:+expectedCrystalCount.toFixed(2),samples:Math.round(requiredSampleCount),hit:+hitFraction.toFixed(5),weight:+particleSampleWeight.toFixed(5),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,pulseFrequency:S.pulseFrequency,pulseStrength:S.pulseStrength,pulseDuration:S.pulseDuration,pulseTint:S.pulseTint,motionBlur:S.motionBlur,camX:S.camX,camY:S.camY,camZ:S.camZ,glError:gl.getError()});
     }
@@ -3659,15 +3950,19 @@ if(QS.get('view') && ['both','far','near'].includes(QS.get('view'))){ S.view=QS.
 window.__DD__ = {
   get state(){ return S; },
   get stats(){ return stats; },
-  get population(){ return {expected:expectedCrystalCount,required:requiredSampleCount,hit:hitFraction,active:activeParticles,weight:particleSampleWeight,gain:glintGainPerCrystal()}; },
+  get population(){ return {expected:expectedCrystalCount,required:requiredSampleCount,hit:hitFraction,active:activeParticles,draw:particleDrawCount,cells:particleCells.size,weight:particleSampleWeight,gain:glintGainPerCrystal()}; },
   get crystalSizeStats(){
-    const n = Math.min(activeParticles, particleCap);
-    if(!n || !particleData) return {n:0, shape:S.sizeShape};
+    if(!particleData || !particleCells.size) return {n:0, shape:S.sizeShape};
     let sum = 0, sum2 = 0, min = Infinity, max = 0;
-    for(let i = 0; i < n; i++){
-      const w = particleData[i * 7 + 4];
-      sum += w; sum2 += w * w; if(w < min) min = w; if(w > max) max = w;
+    let n = 0;
+    for(const cell of particleCells.values()){
+      const base = cell.slot * particleCellCount;
+      for(let j = 0; j < particleCellCount; j++){
+        const w = particleData[(base + j) * 7 + 4];
+        sum += w; sum2 += w * w; if(w < min) min = w; if(w > max) max = w; n++;
+      }
     }
+    if(!n) return {n:0, shape:S.sizeShape};
     const mean = sum / n;
     return {n, shape:S.sizeShape, mean, cv:Math.sqrt(Math.max(0, sum2 / n - mean * mean)) / Math.max(mean, 1e-12), min, max};
   },
@@ -3697,10 +3992,10 @@ window.__DD__ = {
   render(){ renderFrame(simTime); },
   rebuildLobes(){ refreshAllLobes(); },
   sunDirection, windAtTime, cameraMatrices, atmosphere,
-  get windDisplacement(){ return [windDispX, windDispZ]; },
+  get windDisplacement(){ return [windDispX, windFallDispY, windDispZ]; },
   importDdsct(buffer, fileName){ return installImportedDdsct(buffer, fileName); },
   readDdsct(buffer){ return readDdsctBuffer(buffer); },
-  get lutDims(){ return { thetaBins:TH, phiBins:PH, index:lutIdx, id:S.lutPreset }; },
+  get lutDims(){ const t=LUT[lutIdx][0]; return { thetaBins:TH, phiBins:PH, coarseThetaBins:t.coarseThetaBins, coarsePhiBins:t.coarsePhiBins, index:lutIdx, id:S.lutPreset }; },
 };
 requestAnimationFrame(frame);
 // Browsers may restore form controls after load; let them settle, then re-sync the UI from state.
