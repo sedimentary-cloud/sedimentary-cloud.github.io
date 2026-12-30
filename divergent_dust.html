@@ -276,6 +276,19 @@ select:hover,select:focus{border-color:var(--line2)}
           <details class="noteFold"><summary>实验页说明</summary><div class="note">当前是独立验证页：没有月光，场景的主照明来自同一调光系统中的 1–4 盏暖白点光源（默认 1 盏）。3D LUT 以光源方向高度角为第三维，每层基本沿用现有 901 × 451 角度网格，层间按 1° 步进插值。本版表是水平片晶取向、天顶展宽 1.5°（并混入 10% 不规则灰体），来源光源高度 0–89°；烘焙时的太阳不是点，而是直径 0.532° 的圆盘。水平片晶上下镜像对称，所以灯在晶体下方时把入射方向和出射方向一起关于水平面镜像，仍查同一组 0–89° 层；灯高 2 m、晶体到 300 m 不需要额外的下半球表。所有灯和晶体共享同一张散射核；每盏灯分别按自己的入射方向/高度层查表，再乘强度、距离平方反比、可见性和颜色后相加。光点和平均散射都采样从灯位实时渲染的立方体深度图（每个方向面 1024²，低画质 512²）；深度图使用完整场景网格，所以灯柱会被真实的屋顶、山墙、围栏和地形轮廓截断，不再使用粗略包围盒。灯位不动时不重绘，拖动灯位时下一帧刷新。场景表面的点光直接受光仍没有接入这套阴影。连续平均层另用一张 226 × 113 的低角度分辨率核；体积积分按到灯方向的散射角自适应取样，靠近最近灯方向的采样自动加密，因此灯调到 8 m 时不会靠堆高全局步数来消条纹。</div></details>
         </div>
       </details>
+<details class="sec" open>
+        <summary>3D 散射 LUT <span class="tiny">默认 / 可导入</span></summary>
+        <div class="secBody">
+          <div class="selectCtrl"><span>3D LUT 文件</span>
+            <div class="lutPick">
+              <button id="btnImportLut3d" type="button" class="importBtn" title="导入 DDLUT3D/1 单文件">导入 .ddlut3d</button>
+              <button id="btnResetLut3d" type="button" class="importBtn" title="刷新页面，恢复内嵌默认 3D LUT（当前页面设置也会重置）">恢复内置</button>
+            </div></div>
+          <input id="lut3dFile" type="file" accept=".ddlut3d,.ddlut,.bin,application/octet-stream" hidden>
+          <div class="lutImportMsg" id="lut3dImportState" hidden></div>
+          <details class="noteFold"><summary>DDLUT3D/1 导入格式</summary><div class="note">面向发散散射表，不是调色 LUT。单文件：8 B ASCII 魔数 <b>DDLUT3D\0</b> + uint32LE 头长度 + UTF-8 JSON 头 + RGB8 载荷。载荷顺序是 <b>alt → theta → phi → RGB</b>；q=0 表示精确零，q&gt;0 解码为 <b>exp(lo + (q−1)/254 × (hi−lo))</b>。θ、φ 归一化到 0…π（φ 为折叠后的 |φ|），altDeg = altMinDeg + altIndex × altStepDeg。JSON 头必填 format="DDLUT3D/1", encoding="rgb8log", thetaBins, phiBins, altCount, altMinDeg, altStepDeg, lo[3], hi[3]；name 可选，缺省用文件名。可选 coarseThetaBins + coarsePhiBins，两者同时出现时载荷末尾再跟低阶 RGB8 数组，否则运行时按约 1/4 分辨率在<b>线性域</b>区域平均派生。导入会立即替换当前活动 3D LUT；刷新或「恢复内置」回到内嵌默认表。完整约定和生成示例见 <a href="DDLUT3D-FORMAT.md">DDLUT3D-FORMAT.md</a>。</div></details>
+        </div>
+      </details>
 <details class="sec" open style="display:none">
         <summary>阳光 <span class="tiny">一盏平行光</span></summary>
         <div class="secBody">
@@ -597,8 +610,8 @@ const LUTMETA = (()=>{
     presets:[{id:'divergent',name:'3D LUT',sub:'',altDeg:45}],
     tables:[[{altDeg:45,data:btoa(String.fromCharCode(...bytes)),lo:[0,0,0],hi:[1,1,1]}]] };
 })();
-const LUT3D_META = JSON.parse($('ddLut3d').textContent);
-const LUT3D_STATE = { ready:false, bytes:0, channels:0 };
+let LUT3D_META = JSON.parse($('ddLut3d').textContent);
+const LUT3D_STATE = { ready:false, bytes:0, coarseBytes:0, channels:0, imported:false, coarseDerived:false, source:'embedded', importing:false, name:'', fileName:'' };
 let TH = LUTMETA.thetaBins, PH = LUTMETA.phiBins;
 const LUT_ENCODING_16 = String(LUTMETA.encoding || '').includes('log16');
 const LUT = LUTMETA.tables.map(arr => arr.map(obj => {
@@ -2920,7 +2933,7 @@ vec3 pointScatterPhase(vec3 p,vec3 o,int li){
   // The far field averages many crystals along a ray. A blurred angular LOD
   // suppresses the step/alias moire of sampling a sharp halo; near particles
   // keep the full-resolution table.
-  vec3 rawPhase=lut3dCoarseSample(theta,phi,clamp(alt,0.0,89.0));
+  vec3 rawPhase=lut3dCoarseSample(theta,phi,alt);
   return log(1.0+rawPhase*2.2)*0.72;
 }
 void main(){
@@ -3180,7 +3193,7 @@ void main(){
     vec3 e2=normalize(cross(k,e1));
     float thv=acos(clamp(dot(oL,k),-1.0,1.0));
     float phv=atan(dot(oL,e2),dot(oL,e1));
-    vec3 pcol=lut3dSample(thv,abs(phv),clamp(alt,0.0,89.0))*uLampColor[li];
+    vec3 pcol=lut3dSample(thv,abs(phv),alt)*uLampColor[li];
     float pl=max(dot(pcol,GLINT_LUM),1e-8);
     vec3 chroma=clamp(pcol/pl,vec3(0.26),vec3(3.8));
     chroma=1.0+(chroma-1.0)*uChroma*1.5;
@@ -3741,8 +3754,7 @@ function uploadActiveLut(){
 // runtime rotates the (incident, outgoing) pair back into that frame per
 // crystal. The texture is sampled in the vertex stage for glints and once per
 // volume sample for the mean far-dust field.
-const lut3dTex = gl.createTexture();
-const lut3dCoarseTex = gl.createTexture();
+let lut3dTex = null, lut3dCoarseTex = null;
 let lut3dAsset = null;
 function lut3dDecodeBytes(raw, meta){
   if(!meta.gzip) return raw;
@@ -3762,6 +3774,204 @@ function lut3dBase64FromElement(id){
     for(let j = 0; j < bin.length; j++) out[o++] = bin.charCodeAt(j);
   }
   return out.subarray(0, o);
+}
+const LUT3D_FORMAT = 'DDLUT3D/1';
+const LUT3D_MAGIC = 'DDLUT3D\0';
+const LUT3D_MAX_HEADER_BYTES = 64 * 1024;
+const LUT3D_MAX_PAYLOAD_BYTES = 512 * 1024 * 1024;
+const LUT3D_MAX_FILE_BYTES = 640 * 1024 * 1024;
+const LUT3D_MAX_BINS = 2048;
+const LUT3D_MAX_ALT = 512;
+function lut3dCoarseDimsFor(meta){
+  return {
+    thetaBins: Math.max(2, Math.min(meta.thetaBins, Math.ceil(meta.thetaBins / 4))),
+    phiBins: Math.max(2, Math.min(meta.phiBins, Math.ceil(meta.phiBins / 4))),
+  };
+}
+function deriveCoarseLut3d(full, meta){
+  const A = meta.altCount, T = meta.thetaBins, P = meta.phiBins;
+  const dims = lut3dCoarseDimsFor(meta), CT = dims.thetaBins, CP = dims.phiBins;
+  const span = [meta.hi[0]-meta.lo[0], meta.hi[1]-meta.lo[1], meta.hi[2]-meta.lo[2]];
+  const dec = meta.lo.map((lo, ch) => {
+    const a = new Float64Array(256);
+    for(let q = 1; q <= 255; q++) a[q] = Math.exp(lo + (q-1)/254 * span[ch]);
+    return a;
+  });
+  const ranges = (C, N) => {
+    const out = new Array(C);
+    for(let c = 0; c < C; c++){
+      const a = c*N/C - 0.5, b = (c+1)*N/C - 0.5;
+      let i0 = Math.max(0, Math.ceil(a - 1e-9));
+      let i1 = Math.min(N-1, Math.floor(b + 1e-9));
+      if(i1 < i0){ i0 = Math.max(0, Math.min(N-1, Math.floor((c+0.5)*N/C))); i1 = i0; }
+      out[c] = [i0, i1];
+    }
+    return out;
+  };
+  const tr = ranges(CT, T), pr = ranges(CP, P);
+  const out = new Uint8Array(A*CT*CP*3);
+  const enc = (v, ch) => {
+    if(!(v > 0)) return 0;
+    const lo = meta.lo[ch], hi = meta.hi[ch];
+    const q = Math.round(1 + 254*(Math.log(v)-lo)/(hi-lo));
+    return q < 1 ? 1 : (q > 255 ? 255 : q);
+  };
+  for(let a = 0; a < A; a++){
+    for(let ct = 0; ct < CT; ct++){
+      const t0 = tr[ct][0], t1 = tr[ct][1];
+      for(let cp = 0; cp < CP; cp++){
+        const p0 = pr[cp][0], p1 = pr[cp][1];
+        let sr = 0, sg = 0, sb = 0, cnt = 0;
+        for(let ti = t0; ti <= t1; ti++){
+          let si = ((a*T + ti)*P + p0)*3;
+          for(let pi = p0; pi <= p1; pi++, si += 3){
+            sr += dec[0][full[si]]; sg += dec[1][full[si+1]]; sb += dec[2][full[si+2]]; cnt++;
+          }
+        }
+        const o = ((a*CT + ct)*CP + cp)*3;
+        out[o] = enc(sr/cnt, 0); out[o+1] = enc(sg/cnt, 1); out[o+2] = enc(sb/cnt, 2);
+      }
+    }
+  }
+  return { bytes:out, thetaBins:CT, phiBins:CP };
+}
+function makeLut3dTexture(src, width, height, depth){
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+  gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGB8, width, height, depth,
+    0, gl.RGB, gl.UNSIGNED_BYTE, src);
+  if(gl.getError() !== gl.NO_ERROR){
+    gl.deleteTexture(tex); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    throw new Error('3D LUT 纹理上传失败（尺寸超出 GPU 限制或显存不足）');
+  }
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+  return tex;
+}
+function updateLut3dStatus(){
+  const st = $('lut3dStatus'); if(!st) return;
+  const meta = LUT3D_META, state = LUT3D_STATE;
+  const lutName = String(meta.name || '3D LUT').replace(/ · 3D LUT$/, '');
+  st.textContent = (state.imported ? '导入 · ' : '') + lutName + ' · ' + meta.altCount + ' 层 × ' +
+    meta.thetaBins + ' × ' + meta.phiBins + ' + 低阶 ' + meta.coarseThetaBins + ' × ' + meta.coarsePhiBins +
+    (state.coarseDerived ? '（派生）' : '') + ' · RGB8 ' + ((state.bytes + state.coarseBytes) / 1048576).toFixed(1) + ' MiB';
+}
+function uploadLut3dData(meta, bytes, coarse, opts = {}){
+  const need = meta.thetaBins * meta.phiBins * meta.altCount * 3;
+  const coarseNeed = meta.coarseThetaBins * meta.coarsePhiBins * meta.altCount * 3;
+  if(bytes.byteLength !== need) throw new Error('3D LUT 长度不匹配：' + bytes.byteLength + ' / ' + need);
+  if(coarse.byteLength !== coarseNeed) throw new Error('3D LUT 低阶层长度不匹配：' + coarse.byteLength + ' / ' + coarseNeed);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  while(gl.getError() !== gl.NO_ERROR) {}
+  let nextFull = null, nextCoarse = null;
+  try{
+    nextFull = makeLut3dTexture(bytes, meta.phiBins, meta.thetaBins, meta.altCount);
+    nextCoarse = makeLut3dTexture(coarse, meta.coarsePhiBins, meta.coarseThetaBins, meta.altCount);
+  }catch(err){
+    if(nextFull) gl.deleteTexture(nextFull);
+    if(nextCoarse) gl.deleteTexture(nextCoarse);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    throw err;
+  }
+  if(lut3dTex) gl.deleteTexture(lut3dTex);
+  if(lut3dCoarseTex) gl.deleteTexture(lut3dCoarseTex);
+  lut3dTex = nextFull; lut3dCoarseTex = nextCoarse;
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  LUT3D_META = meta;
+  LUT3D_STATE.ready = true;
+  LUT3D_STATE.bytes = bytes.byteLength;
+  LUT3D_STATE.coarseBytes = coarse.byteLength;
+  LUT3D_STATE.channels = 3;
+  LUT3D_STATE.imported = !!opts.imported;
+  LUT3D_STATE.coarseDerived = !!opts.coarseDerived;
+  LUT3D_STATE.source = opts.source || (opts.imported ? 'imported' : 'embedded');
+  LUT3D_STATE.name = String(meta.name || '3D LUT');
+  LUT3D_STATE.fileName = opts.fileName || '';
+  updateLut3dStatus();
+  return LUT3D_STATE;
+}
+function parseLut3dFile(buffer, fileName){
+  const bytes = new Uint8Array(buffer), dv = new DataView(buffer);
+  if(bytes.byteLength < 12) throw new Error('文件过短，不是 DDLUT3D/1');
+  if(bytes.byteLength > LUT3D_MAX_FILE_BYTES) throw new Error('文件超过 640 MiB 上限');
+  let magic = '';
+  for(let i = 0; i < 8; i++) magic += String.fromCharCode(bytes[i]);
+  if(magic !== LUT3D_MAGIC) throw new Error('魔数不符，不是 DDLUT3D/1 文件');
+  const headerLen = dv.getUint32(8, true);
+  if(headerLen < 2 || headerLen > LUT3D_MAX_HEADER_BYTES || 12 + headerLen > bytes.byteLength)
+    throw new Error('JSON 头长度无效');
+  let h;
+  try{ h = JSON.parse(new TextDecoder().decode(bytes.subarray(12, 12 + headerLen))); }
+  catch(_){ throw new Error('JSON 头不是有效的 UTF-8 JSON'); }
+  if(!h || typeof h !== 'object' || Array.isArray(h)) throw new Error('JSON 头必须是对象');
+  if(h.format !== LUT3D_FORMAT) throw new Error('format 必须是 ' + LUT3D_FORMAT);
+  if(h.encoding !== 'rgb8log') throw new Error('encoding 必须是 rgb8log');
+  const intField = (v, lo, hi, label) => {
+    if(!Number.isInteger(v) || v < lo || v > hi) throw new Error(label + ' 必须是 ' + lo + '–' + hi + ' 的整数');
+    return v;
+  };
+  const thetaBins = intField(h.thetaBins, 2, LUT3D_MAX_BINS, 'thetaBins');
+  const phiBins = intField(h.phiBins, 2, LUT3D_MAX_BINS, 'phiBins');
+  const altCount = intField(h.altCount, 2, LUT3D_MAX_ALT, 'altCount');
+  const altMinDeg = h.altMinDeg, altStepDeg = h.altStepDeg;
+  if(!Number.isFinite(altMinDeg) || !Number.isFinite(altStepDeg) || altStepDeg <= 0)
+    throw new Error('altMinDeg / altStepDeg 无效（altStepDeg 必须 > 0）');
+  const rgbTriplet = (v, label) => {
+    if(!Array.isArray(v) || v.length !== 3 || v.some(x => !Number.isFinite(x)))
+      throw new Error(label + ' 必须是 3 个有限数');
+    return v.map(Number);
+  };
+  const lo = rgbTriplet(h.lo, 'lo'), hi = rgbTriplet(h.hi, 'hi');
+  for(let c = 0; c < 3; c++) if(!(hi[c] > lo[c])) throw new Error('hi[' + c + '] 必须大于 lo[' + c + ']');
+  const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;
+  const maxLayers = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) || 256;
+  if(thetaBins > maxTex || phiBins > maxTex) throw new Error('thetaBins / phiBins 超出 GPU 纹理尺寸上限 ' + maxTex);
+  if(altCount > maxLayers) throw new Error('altCount 超出 GPU 纹理层数上限 ' + maxLayers);
+  const fullNeed = thetaBins * phiBins * altCount * 3;
+  if(fullNeed > LUT3D_MAX_PAYLOAD_BYTES) throw new Error('完整表超过 512 MiB 载荷上限');
+  const coarseThetaBins = h.coarseThetaBins, coarsePhiBins = h.coarsePhiBins;
+  const hasCoarse = coarseThetaBins !== undefined || coarsePhiBins !== undefined;
+  let CP, CT;
+  if(hasCoarse){
+    CP = intField(coarsePhiBins, 2, phiBins, 'coarsePhiBins');
+    CT = intField(coarseThetaBins, 2, thetaBins, 'coarseThetaBins');
+  }else{
+    const dims = lut3dCoarseDimsFor({thetaBins, phiBins});
+    CT = dims.thetaBins; CP = dims.phiBins;
+  }
+  const coarseNeed = hasCoarse ? altCount * CT * CP * 3 : 0;
+  if(coarseNeed > LUT3D_MAX_PAYLOAD_BYTES) throw new Error('低阶载荷超过 512 MiB 上限');
+  const fullStart = 12 + headerLen, fullEnd = fullStart + fullNeed;
+  if(bytes.byteLength !== fullEnd + coarseNeed)
+    throw new Error('文件长度不符：实际 ' + bytes.byteLength + '，期望 ' + (fullEnd + coarseNeed));
+  const full = bytes.subarray(fullStart, fullEnd);
+  const coarse = hasCoarse ? bytes.subarray(fullEnd, fullEnd + coarseNeed) : null;
+  const cleanName = String(h.name || fileName || '导入 3D LUT').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 120);
+  const meta = {
+    name: cleanName || '导入 3D LUT',
+    thetaBins, phiBins, altCount, altMinDeg, altStepDeg, lo, hi,
+    encoding: 'rgb8log', coarseThetaBins: CT, coarsePhiBins: CP,
+    imported: true, source: 'imported', description: typeof h.description === 'string' ? h.description.slice(0, 500) : '',
+  };
+  return { meta, full, coarse, coarseDerived: !hasCoarse, hasCoarse, fileName: String(fileName || '') };
+}
+async function installLut3dImportBuffer(buffer, fileName){
+  const parsed = parseLut3dFile(buffer, fileName);
+  let coarse = parsed.coarse, coarseDerived = parsed.coarseDerived;
+  if(!coarse){
+    const derived = deriveCoarseLut3d(parsed.full, parsed.meta);
+    parsed.meta.coarseThetaBins = derived.thetaBins;
+    parsed.meta.coarsePhiBins = derived.phiBins;
+    coarse = derived.bytes; coarseDerived = true;
+  }
+  return uploadLut3dData(parsed.meta, parsed.full, coarse, {
+    imported: true, coarseDerived, source: 'imported', fileName: parsed.fileName
+  });
 }
 async function loadLut3D(){
   const meta = LUT3D_META;
@@ -3791,37 +4001,7 @@ async function loadLut3D(){
     const coarseDecodedByHttp = /\bgzip\b/i.test(coarseRes.headers.get('content-encoding') || '');
     if(!coarseDecodedByHttp) coarse = new Uint8Array(await lut3dDecodeBytes(coarse, meta));
   }
-  const need = meta.thetaBins * meta.phiBins * meta.altCount * 3;
-  if(bytes.byteLength !== need) throw new Error('3D LUT 长度不匹配：' + bytes.byteLength + ' / ' + need);
-  const coarseNeed = meta.coarseThetaBins * meta.coarsePhiBins * meta.altCount * 3;
-  if(coarse.byteLength !== coarseNeed) throw new Error('3D LUT 低阶层长度不匹配：' + coarse.byteLength + ' / ' + coarseNeed);
-  const uploadArray = (tex, src, width, height) => {
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGB8, width, height, meta.altCount,
-      0, gl.RGB, gl.UNSIGNED_BYTE, src);
-    if(gl.getError() !== gl.NO_ERROR) throw new Error('3D LUT 纹理上传失败');
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
-  };
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  while(gl.getError() !== gl.NO_ERROR) {}
-  uploadArray(lut3dTex, bytes, meta.phiBins, meta.thetaBins);
-  uploadArray(lut3dCoarseTex, coarse, meta.coarsePhiBins, meta.coarseThetaBins);
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-  LUT3D_STATE.ready = true;
-  LUT3D_STATE.bytes = bytes.byteLength;
-  LUT3D_STATE.coarseBytes = coarse.byteLength;
-  LUT3D_STATE.channels = 3;
-  const st = $('lut3dStatus');
-  const lutName = String(meta.name || '3D LUT').replace(/ · 3D LUT$/, '');
-  if(st) st.textContent = lutName + ' · ' + meta.altCount + ' 层 × ' + meta.thetaBins + ' × ' + meta.phiBins +
-    ' + 低阶 ' + meta.coarseThetaBins + ' × ' + meta.coarsePhiBins +
-    ' · RGB8 ' + ((bytes.byteLength + coarse.byteLength) / 1048576).toFixed(1) + ' MiB';
-  return LUT3D_STATE;
+  return uploadLut3dData(meta, bytes, coarse, { imported:false, coarseDerived:false, source:'embedded' });
 }
 
 // ── Camera, sun & atmosphere quantities ──────────────────────────────────────
@@ -4363,6 +4543,53 @@ $('lutFile').addEventListener('change', async ()=>{
   if(file) await handleImportLutFile(file);
   fin.value = '';
 });
+let lut3dImportHideTimer = 0;
+function setLut3dImportMessage(text, isError){
+  const el = $('lut3dImportState'); if(!el) return;
+  clearTimeout(lut3dImportHideTimer);
+  el.textContent = text || '';
+  el.hidden = !text;
+  el.classList.toggle('err', !!isError);
+  if(text && !isError) lut3dImportHideTimer = setTimeout(()=>{ el.hidden = true; }, 11000);
+}
+async function handleImportLut3dFile(file){
+  if(!file || LUT3D_STATE.importing) return;
+  if(!LUT3D_STATE.ready){ setLut3dImportMessage('3D LUT 尚未加载完成，请稍后再试', true); return; }
+  const btn = $('btnImportLut3d');
+  LUT3D_STATE.importing = true;
+  if(btn) btn.disabled = true;
+  setLut3dImportMessage('读取 ' + file.name + ' …', false);
+  try{
+    if(file.size > LUT3D_MAX_FILE_BYTES) throw new Error('文件超过 640 MiB 上限');
+    const buffer = await file.arrayBuffer();
+    setLut3dImportMessage('校验并按需派生低阶表…', false);
+    await new Promise(r => setTimeout(r, 0));
+    await installLut3dImportBuffer(buffer, file.name);
+    const meta = LUT3D_META;
+    const altMax = meta.altMinDeg + meta.altStepDeg * (meta.altCount - 1);
+    setLut3dImportMessage('已导入并替换活动 3D LUT · ' + meta.name + ' · ' + meta.altCount + ' 层 × ' +
+      meta.thetaBins + ' × ' + meta.phiBins + ' · alt ' + meta.altMinDeg.toFixed(1) + '–' + altMax.toFixed(1) + '°' +
+      (LUT3D_STATE.coarseDerived ? ' · 低阶表已派生' : ' · 含低阶表'), false);
+  }catch(err){
+    const msg = String(err && err.message || err);
+    setLut3dImportMessage('导入失败：' + msg + '（原 LUT 未改动）', true);
+    console.error('DDLUT3D import failed:', err);
+  }finally{
+    LUT3D_STATE.importing = false;
+    if(btn) btn.disabled = false;
+  }
+}
+$('btnImportLut3d').addEventListener('click', ()=>{
+  const fin = $('lut3dFile'); fin.value = ''; fin.click();
+});
+$('lut3dFile').addEventListener('change', async ()=>{
+  const fin = $('lut3dFile'), file = fin.files && fin.files[0];
+  if(file) await handleImportLut3dFile(file);
+  fin.value = '';
+});
+$('btnResetLut3d').addEventListener('click', ()=>{
+  if(confirm('重新载入页面并恢复内嵌默认 3D LUT？当前页面的其他未保存设置也会重置。')) location.reload();
+});
 function syncControls(){
   syncAllRanges();
   syncAllNumbers();
@@ -4733,6 +4960,13 @@ window.__DD__ = {
   readDdsct(buffer){ return readDdsctBuffer(buffer); },
   get lutDims(){ return { thetaBins:TH, phiBins:PH, index:lutIdx, id:S.lutPreset }; },
   get lut3d(){ return { ...LUT3D_STATE, meta:LUT3D_META }; },
+  get lut3dFormat(){ return { format:LUT3D_FORMAT, magic:LUT3D_MAGIC, maxBins:LUT3D_MAX_BINS, maxAltCount:LUT3D_MAX_ALT }; },
+  importLut3d(buffer, fileName){
+    const ab = buffer instanceof ArrayBuffer
+      ? buffer
+      : buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+    return installLut3dImportBuffer(ab, fileName || 'debug.ddlut3d');
+  },
 };
 loadLut3D().catch(err=>{
   const el=$('err'); if(el){ el.style.display='block'; el.textContent='3D LUT 加载失败：\n'+String(err && err.message || err); }
