@@ -240,6 +240,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
         <option value="xiwu">西乌旗-20261211</option>
         <option value="jinshan">金山赛科火炬市区视角</option>
         <option value="car100">100m车灯</option>
+        <option value="sphere60">球面白灯 60°</option>
       </select>
     </div>
     <button id="btnOsmTool" class="primary btnBlock" title="解析 .osm.pbf 路网、拖框裁剪，生成「路网路灯 + 城市上射」灯光地图">灯光地图生成器（.osm.pbf → 场景）</button>
@@ -1707,6 +1708,35 @@ function sceneJinshan(){
 
 // 100m车灯：100m 外 3° 白色发散光正对拍摄者；相机眼高 2m、车灯 2.1m，
 // 留 0.1m 高差避开水平面的放置退化（真实世界 10cm 高差在 100m 外只偏 0.057°）。
+// 球面白灯案例：距观察者 15m、高度角 60° 的整球面白光；50m 立方晶层，
+// 默认水平片/柱晶（权重各 1），柱晶长径比 3，开启地面漫反射。
+function sceneSphere60(){
+  const plate=Object.assign({
+    id:1, name:'片状 plate', weight:1, preset:'plate', faceD:null
+  }, ORIENT_PRESETS.plate);
+  const column=Object.assign({
+    id:2, name:'柱状 column · L/D=3', weight:1, preset:'column', faceD:null
+  }, ORIENT_PRESETS.column, { height:3.0 });
+  return {
+    sources: [{
+      id:1, name:'球面白灯 · 15m · 60°',
+      x:15*Math.cos(60*DEG), y:0, z:15*Math.sin(60*DEG),
+      half:180, tilt:0, az:0, temp:6500, spec:spectrumWeights(6500),
+      intensity:20, radius:0.1, points:4, ext:0, on:true,
+    }],
+    sel: 0,
+    crystals: [plate, column],
+    selCrystal: 0,
+    layer: { x0:-25, x1:25, y0:-25, y1:25, z0:0, z1:50, ext:0 },
+    ground: { on:true, alb:0.9, x0:-500, x1:500, y0:-500, y1:500, prob:0.15, depth:4,
+              show3d:true, relErr:false, cap:4096 },
+    bounces: 3,
+    cam: { alt:90, az:0, fov:180, lens:1, res:512, x:0, y:0, z:0 },
+    render: { rays:1000000000, seed:12345, mode:'gpu', mwin:0, frameRays:1000000, evOffset:0, evLock:false },
+    bouncesMin: 0,
+  };
+}
+
 // 冰晶盒覆盖整条光路（轴向长度的 99.9%），晶层不截断镜头视野。
 function sceneCar100(){
   return {
@@ -1746,7 +1776,8 @@ const SCENES = { town:{label:'小镇', build:sceneTown}, lumice:{label:'Lumice �
                  city:{label:'陆家嘴-外滩', build:sceneCity},
                  xiwu:{label:'西乌旗-20261211', build:sceneXiwu},
                  jinshan:{label:'金山赛科火炬市区视角', build:sceneJinshan},
-                 car100:{label:'100m车灯', build:sceneCar100} };
+                 car100:{label:'100m车灯', build:sceneCar100},
+                 sphere60:{label:'球面白灯 60°', build:sceneSphere60} };
 let sceneKey = 'town';
 
 const state = sceneTown();
