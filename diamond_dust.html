@@ -338,7 +338,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>脉冲色偏</span><output id="pulseTintOut"></output></div>
             <input id="pulseTint" type="range" min="0" max="100" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">每颗近晶的尺度 X 服从均值归一的 Gamma(k, 1/k) 分布，发光强度按 X² 加权并归一化，平均光点亮度不随 k 变化。k 越小，大小差异越大、亮晶更稀疏；k 越大越均匀。默认 k=2.00。晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响平均散射 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。圆形光点沿每颗晶体完整瞬时世界速度的屏幕投影被扫成圆头胶囊形；速度含全局风、下落和该晶体有界漂移的时间导数，暂不含相机自身运动。帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">每颗近晶的尺度 X 服从均值归一的 Gamma(k, 1/k) 分布，发光强度按 X² 加权并归一化，平均光点亮度不随 k 变化。k 越小，大小差异越大、亮晶更稀疏；k 越大越均匀。默认 k=2.00。晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响平均散射 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。圆形光点沿每颗晶体相对相机平移的完整瞬时速度的屏幕投影被扫成圆头胶囊形；晶体速度含全局风、下落和该晶体有界漂移的时间导数，再扣除相机世界空间平移速度，并计入透视中的纵深变化；相机转动暂不计入。帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -2557,7 +2557,7 @@ layout(location=5) in vec4 aSweepA1;
 layout(location=6) in vec4 aSweepB1;
 uniform mat4 uView,uProj;
 uniform vec2 uViewport;
-uniform vec3 uCamPos,uCamR,uCamU,uCamF,uSunDir,uFrameK,uFrameE1,uFrameE2,uWindWorld,uWindWorldDisp;
+uniform vec3 uCamPos,uCamR,uCamU,uCamF,uCamVel,uSunDir,uFrameK,uFrameE1,uFrameE2,uWindWorld,uWindWorldDisp;
 uniform vec3 uCrystalMin,uCrystalMax,uHazeMin,uHazeMax;
 uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uWindSpinRate,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime;
 uniform float uPulseFrequency,uPulseStrength,uPulseDuration,uPulseTint;
@@ -2687,7 +2687,14 @@ void main(){
     driftDir*(0.63*cos(driftPhaseH)));
   float driftVelY=driftAmpV*0.47*cos(driftPhaseV);
   vec3 worldVel=uWindWorld+vec3(driftVelXZ.x,-uFallSpeed+driftVelY,driftVelXZ.y);
-  vec2 ndcVel=vec2(dot(worldVel,uCamR)/(depth*uTanHalf*uAspect),dot(worldVel,uCamU)/(depth*uTanHalf));
+  // Motion is the crystal's velocity relative to the camera's translation.
+  // Camera rotation is intentionally not included. Differentiate the full
+  // pinhole projection (including depth change), not just the lateral terms,
+  // so flying forward/back also produces the correct radial motion vector.
+  vec3 relVel=worldVel-uCamVel;
+  vec2 ndcVel=vec2(dot(relVel,uCamR)/(depth*uTanHalf*uAspect),
+                   dot(relVel,uCamU)/(depth*uTanHalf))
+             -ndc*(dot(relVel,uCamF)/depth);
   vec2 motionPx=ndcVel*uExposureTime*uViewport*0.5;
   float fPx=0.5*uViewport.y*uProj[1][1];
   float cocPx=(uLensFocal/max(uFStop,0.5))*fPx*abs(depth-uFocus)/(depth*max(uFocus-uLensFocal,0.03));
@@ -3554,6 +3561,7 @@ function renderFrame(time){
     um4(P.particle,'uView',cam.view); um4(P.particle,'uProj',cam.proj);
     u2f(P.particle,'uViewport',w,h);
     u3f(P.particle,'uCamPos',cam.eye); u3f(P.particle,'uCamR',cam.r); u3f(P.particle,'uCamU',cam.u); u3f(P.particle,'uCamF',cam.f);
+    u3f(P.particle,'uCamVel',cameraWorldVel);
     u1f(P.particle,'uTanHalf',cam.tanHalf); u1f(P.particle,'uAspect',cam.aspect);
     u1f(P.particle,'uNearBoundary',S.nearFar); u1f(P.particle,'uFallSpeed',S.fallSpeed); u1f(P.particle,'uFieldNdc',FIELD_NDC);
     u3f(P.particle,'uCrystalMin',crystalBox[0]); u3f(P.particle,'uCrystalMax',crystalBox[1]);
@@ -3748,6 +3756,7 @@ function applyScenePreset(name){
   const prevSizeShape = S.sizeShape;
   S.scene=name;
   for(const k in p) S[k]=p[k];
+  cameraWorldVel[0] = cameraWorldVel[1] = cameraWorldVel[2] = 0;
   lutIdx=Math.max(0,LUTMETA.presets.findIndex(x=>x.id===S.lutPreset));
   if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
   updateActiveParticles(cameraMatrices());
@@ -3808,6 +3817,7 @@ const heldMove = new Set();
 const MOVE_CODES = new Set(['KeyW','KeyS','KeyA','KeyD','Space','ShiftLeft','ShiftRight']);
 const DOUBLE_TAP_W_MS = 320;
 let fastFlight = false, lastWDown = 0;
+const cameraWorldVel = [0, 0, 0];
 function setFastFlight(on){
   fastFlight = !!on;
   document.body.classList.toggle('fastFlight', fastFlight);
@@ -3822,6 +3832,7 @@ function resetCamera(){
   S.camX = p.camX; S.camY = p.camY; S.camZ = p.camZ;
   heldMove.clear();
   resetFlightBoost();
+  cameraWorldVel[0] = cameraWorldVel[1] = cameraWorldVel[2] = 0;
   requestMouseLook();
 }
 function isTypingTarget(el){
@@ -3831,11 +3842,17 @@ function cameraKeysCaptured(){
   return document.pointerLockElement === canvas || document.activeElement === canvas;
 }
 function updateCameraFlight(dt){
-  if(!heldMove.size || !(dt > 0)) return;
+  if(!heldMove.size || !(dt > 0)){
+    cameraWorldVel[0] = cameraWorldVel[1] = cameraWorldVel[2] = 0;
+    return;
+  }
   const fwd = (heldMove.has('KeyW') ? 1 : 0) - (heldMove.has('KeyS') ? 1 : 0);
   const strafe = (heldMove.has('KeyD') ? 1 : 0) - (heldMove.has('KeyA') ? 1 : 0);
   const lift = (heldMove.has('Space') ? 1 : 0) - ((heldMove.has('ShiftLeft') || heldMove.has('ShiftRight')) ? 1 : 0);
-  if(!fwd && !strafe && !lift) return;
+  if(!fwd && !strafe && !lift){
+    cameraWorldVel[0] = cameraWorldVel[1] = cameraWorldVel[2] = 0;
+    return;
+  }
   const yaw = S.camYaw * DEG, pitch = S.camPitch * DEG;
   const fx = Math.sin(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = -Math.cos(yaw) * Math.cos(pitch);
   const rx = Math.cos(yaw), rz = Math.sin(yaw);
@@ -3845,7 +3862,11 @@ function updateCameraFlight(dt){
   const mag = Math.hypot(dx, dy, dz);
   if(mag > 1){ dx /= mag; dy /= mag; dz /= mag; }
   const step = (fastFlight ? FAST_FLIGHT_SPEED : FLIGHT_SPEED) * dt;
+  const sx = S.camX, sy = S.camY, sz = S.camZ;
   moveCameraBy(dx * step, dy * step, dz * step);
+  cameraWorldVel[0] = (S.camX - sx) / dt;
+  cameraWorldVel[1] = (S.camY - sy) / dt;
+  cameraWorldVel[2] = (S.camZ - sz) / dt;
 }
 let dragOn=false, dragId=-1, dragX=0, dragY=0;
 let pointerLockPending=false;
@@ -3987,6 +4008,7 @@ window.__DD__ = {
     return {n, shape:S.sizeShape, mean, cv:Math.sqrt(Math.max(0, sum2 / n - mean * mean)) / Math.max(mean, 1e-12), min, max};
   },
   get flightSpeed(){ return fastFlight ? FAST_FLIGHT_SPEED : FLIGHT_SPEED; },
+  get cameraWorldVelocity(){ return cameraWorldVel.slice(); },
   get time(){ return simTime; },
   setTime(t){ simTime=Number(t)||0; resetWindDisplacement(simTime); },
   setParam(key,val){
