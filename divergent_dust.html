@@ -360,7 +360,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>闪光扫动随机性</span><output id="glintSweepRandomOut"></output></div>
             <input id="glintSweepRandom" type="range" min="0" max="2" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>动态模糊</span><output id="motionBlurOut"></output></div>
-            <input id="motionBlur" type="range" min="0" max="360" step="5"></label>
+            <input id="motionBlur" type="range" min="0" max="500" step="5"></label>
           <label class="ctrl"><div class="ctrlTop"><span>脉冲频率</span><output id="pulseFrequencyOut"></output></div>
             <input id="pulseFrequency" type="range" min="0" max="5" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>脉冲强度</span><output id="pulseStrengthOut"></output></div>
@@ -370,7 +370,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>脉冲色偏</span><output id="pulseTintOut"></output></div>
             <input id="pulseTint" type="range" min="0" max="100" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">每颗近晶的尺度 X 服从均值归一的 Gamma(k, 1/k) 分布，发光强度按 X² 加权并归一化，平均近场亮度不随 k 变化。k 越小，大小差异越大、亮晶更稀疏；k 越大越均匀。默认 k=8.00。近晶位置保存在固定的 1 m 世界晶胞中；平移或旋转相机只改变哪些晶胞在视野内，不会带着闪光一起滑。离开视野的晶胞被回收，新进入的晶胞按同一密度重新生成。每个缓冲槽的局部位置、大小、漂移随机值和两瓣扫动随机值只生成一次，快速旋转时复用它，只重写晶胞的世界基位置，避免因为旋转不断重建大量随机光点。晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形，方向与角速度来自风、下落和视场；帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">每颗近晶的尺度 X 服从均值归一的 Gamma(k, 1/k) 分布，发光强度按 X² 加权并归一化，平均近场亮度不随 k 变化。k 越小，大小差异越大、亮晶更稀疏；k 越大越均匀。默认 k=8.00。近晶位置保存在固定的 1 m 世界晶胞中；平移或旋转相机只改变哪些晶胞在视野内，不会带着闪光一起滑。离开视野的晶胞被回收，新进入的晶胞按同一密度重新生成。每个缓冲槽的局部位置、大小、漂移随机值和两瓣扫动随机值只生成一次，快速旋转时复用它，只重写晶胞的世界基位置，避免因为旋转不断重建大量随机光点。晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。现在上限和默认值都是 500°（约 1.39 帧曝光），用来模拟夜间长曝光拖影；500° 已高于传统 360° 机械快门，是艺术化的可调范围。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形，方向与角速度来自风、下落和视场；帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -558,11 +558,12 @@ const BOX_DEFAULTS = {
 };
 const ROAD = { x0:-80, x1:80, z0:4.0, z1:8.4, y:0.17 };
 const YARD_POST = { x:0, z:-6.5, top:2.45 };
+const MOTION_BLUR_MAX = 500;
 const SCENE_PRESETS = {
   lamp: {
     sunAlt:45, sunAz:0, sunTemp:9000,
     windSpeed:2.0, windDir:-25, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.28, nearFar:25, crystalDensity:120, mieHaze:0, ...BOX_DEFAULTS,
-    defect:10, nearBrightness:0.06, farBrightness:1.0, sizeShape:8.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    defect:10, nearBrightness:0.06, farBrightness:1.0, sizeShape:8.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:MOTION_BLUR_MAX, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:12, fstop:5.0, fov:55, exposure:0, bloom:15,
     camX:0, camY:1.82, camZ:11.6, camYaw:0, camPitch:6, projection:0,
     lampX:0, lampY:2.0, lampZ:-6.5, lampPower:1.0, lampTemp:3200, lightCount:1,
@@ -670,7 +671,7 @@ S.farBrightness = clamp(S.farBrightness, 0, 4);
 S.sizeShape = clamp(S.sizeShape, 0.5, 8);
 for(const k of ['crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax','hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax']) S[k] = clamp(S[k], -1200, 1200);
 S.projection = clamp(Math.round(S.projection), 0, 2);
-S.motionBlur = clamp(S.motionBlur, 0, 360);
+S.motionBlur = clamp(S.motionBlur, 0, MOTION_BLUR_MAX);
 S.windSpeed = clamp(S.windSpeed, 0, 10);
 S.windGust = clamp(S.windGust, 0, 100);
 S.windVeer = clamp(S.windVeer, 0, 90);
@@ -4233,7 +4234,7 @@ function renderFrame(time){
     u1f(P.particle,'uLensFocal',LENS_FOCAL_M); u1f(P.particle,'uDefect',S.defect);
     u1f(P.particle,'uGlintBase',BASE_GLINT); u1f(P.particle,'uGlintGain',glintGainPerCrystal()); u1f(P.particle,'uGlintSigmaRad',GLINT_SIGMA_RAD); u1f(P.particle,'uZRef',GLINT_ZREF);
     u1f(P.particle,'uSweepRandom',S.glintSweepRandom); u1f(P.particle,'uDriftRandom',S.driftRandom);
-    u1f(P.particle,'uExposureTime',(S.paused?0:lastMotionDt)*clamp(S.motionBlur,0,360)/360);
+    u1f(P.particle,'uExposureTime',(S.paused?0:lastMotionDt)*clamp(S.motionBlur,0,MOTION_BLUR_MAX)/360);
     u1f(P.particle,'uPulseFrequency',clamp(S.pulseFrequency,0,5));
     u1f(P.particle,'uPulseStrength',clamp(S.pulseStrength,0,100));
     u1f(P.particle,'uPulseDuration',clamp(S.pulseDuration,0,250)*0.001);
@@ -4422,6 +4423,9 @@ function onParamChange(key){
   } else if(key==='coneSoftPow'){
     S.coneSoftPow = clamp(S.coneSoftPow, 0.25, 8);
     syncRange('coneSoftPow');
+  } else if(key==='motionBlur'){
+    S.motionBlur = clamp(S.motionBlur, 0, MOTION_BLUR_MAX);
+    syncRange('motionBlur');
   } else if(key==='lampTemp'){
     S.lampTemp = clamp(S.lampTemp, 1500, 10000);
     syncRange('lampTemp');
