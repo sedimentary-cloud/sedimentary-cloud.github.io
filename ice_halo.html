@@ -384,7 +384,7 @@ body.pgomMode .pgShare{display:block}
       </details>
 
       <details class="sec geoOnly" id="secGeoExport">
-        <summary>散射表导出 <span class="hint">DDSCT/2 → Diamond Dust</span></summary>
+        <summary>散射表导出 <span class="hint">DDSCT/2 · DDLUT3D/1</span></summary>
         <div class="secBody">
           <div class="note"><b>导出散射表：</b>用当前冰晶列表、追踪参数和光源，在 GPU 里重新统计一张二维角度表；不会改动画面的逐帧累积。输出为每通道 16 位对数编码的 RGB 表，可直接用 <b>diamond_dust.html</b> 的「导入散射表」读取。</div>
           <div class="grid2">
@@ -396,6 +396,17 @@ body.pgomMode .pgShare{display:block}
           <button id="btnGeoTable" type="button" class="btnBlock">烘焙并导出散射表</button>
           <div class="hint" id="geoTableState">默认 5000 万条光线；高分辨率或高光线数会更慢。</div>
           <div class="note">文件是 <b>DDSCT/2</b>（PGF16v1 容器）：小端 uint16LE 对数编码的 <code>rgb_r / rgb_g / rgb_b</code> 与 <code>scalar</code> 数组，每个数组带独立的 <code>lo / hi</code>。q=0 表示精确零，q=1–65535 覆盖该通道峰值以下的 32 个自然对数单位动态范围。θ 从入射方向（−太阳方向）起算，φ 是钻石尘运行时的折叠方位角 |φ|（0–180°，φ=0 为投影天顶）。分辨率和光线数独立于上面的相机/逐帧设置；导出时会把当前冰晶配置、太阳高度、色温、太阳角直径和最大内反射次数写入头信息。</div>
+          <details class="sub" id="geo3dExport" open>
+            <summary>3D 散射 LUT → Divergent Dust</summary>
+            <div class="note"><b>导出 3D LUT：</b>使用同一套当前冰晶列表、追踪参数、太阳角和光源色温，对每个太阳高度层重新烘焙一张几何光学直方图；输出 <b>DDLUT3D/1</b>，可直接交给 <b>divergent_dust.html</b> 的「3D 散射 LUT」导入。θ/φ 分辨率和批大小沿用上面的设置，光线数按<b>每层</b>独立设置；θ、φ 为 0–180° 的折叠表，φ=0 为投影天顶，alt 层从 0° 开始每层 1°。</div>
+            <div class="grid2">
+              <div><div class="mono2">高度层数（0° 起，1°/层）</div><input type="number" id="geo3dAltCount" min="2" max="90" step="1" value="90"></div>
+              <div><div class="mono2">每层光线数</div><input type="number" id="geo3dRays" min="100000" max="2000000000" step="100000" value="5000000"></div>
+            </div>
+            <button id="btnGeo3dTable" type="button" class="btnBlock">烘焙并导出 3D LUT</button>
+            <div class="hint" id="geo3dTableState">默认 90 层 × 500 万条 = 4.5 亿条光线；高分辨率或高光线数会更慢。</div>
+            <div class="note">3D 文件只有完整 RGB8 表，不附带粗表；导入 Divergent Dust 时会自动在<b>线性域</b>派生出约 1/4 分辨率的低阶层。导出前会按亮度立体角积分把各层散射功率归一化到平均 1，并保留层间相对功率；这是相对相函数表，不是绝对物理辐亮度。格式为 8 B <code>DDLUT3D\0</code> + uint32LE JSON 头长度 + UTF-8 JSON 头 + <code>alt→theta→phi→RGB</code> RGB8 载荷；q=0 为精确零，q&gt;0 使用 <code>exp(lo+(q−1)/254×(hi−lo))</code>。没有角向平滑，低光线数时请增加每层光线数；色温按当前值烘焙，Divergent Dust 的灯色温会再乘一次，通常建议导出时用 6500 K 中性白光。导出使用当前冰晶配置；默认的随机晶体会给出较均匀的远场，若要复现 Divergent Dust 默认的片晶日晕，请在冰晶列表中使用水平片晶预设。规格与生成示例见仓库的 <a href="DDLUT3D-FORMAT.md">DDLUT3D-FORMAT.md</a>。</div>
+          </details>
         </div>
       </details>
 
@@ -7084,6 +7095,148 @@ async function buildGeoScatterTable(opts){
   return {blob:out.blob,header:out.header,width:W,height:H,rays:res.rays,filename};
 }
 
+const DDLUT3D_PROTOCOL='DDLUT3D/1';
+const DDLUT3D_LOG_RANGE=24;
+function ddlut3dFname(altCount,thetaBins,phiBins,rays){
+  const mr=rays>=1e6 ? (rays/1e6).toFixed(1).replace(/\.0$/,'')+'m' : String(rays);
+  return 'ice_halo_geo3d_'+altCount+'x'+thetaBins+'x'+phiBins+'_'+mr+'.ddlut3d';
+}
+function ddlut3dRawUpperBounds(rays){
+  const bandMax=[0,0,0];
+  for(let b=0;b<NBANDS;b++){
+    for(let c=0;c<3;c++){
+      const v=Math.abs(Number(bandData[b*4+c])||0);
+      if(v>bandMax[c]) bandMax[c]=v;
+    }
+  }
+  // Every ray contributes at most one band-weighted exit propagation to a
+  // bin. Eight-times headroom covers Fresnel/path splitting and floating point.
+  return bandMax.map(m=>Math.log(Math.max(rays*Math.max(m,1e-30)*8,1e-30)));
+}
+async function buildGeo3dLut(opts){
+  opts=opts||{};
+  if(!window.__geoBakeTable) throw new Error('当前浏览器/模式没有 WebGL2 几何散射表烘焙接口');
+  if(typeof state==='undefined'||!state) throw new Error('几何光学状态不可用');
+  if(window.__geo3dBusy) throw new Error('3D LUT 烘焙已在进行');
+  const readInt=(id,min,max,def)=>{
+    const v=Number(opts[id]!==undefined?opts[id]:E(id)&&E(id).value);
+    if(!Number.isFinite(v)) return def;
+    return Math.max(min,Math.min(max,Math.floor(v)));
+  };
+  const thetaBins=readInt('thetaBins',16,2048,901);
+  const phiBins=readInt('phiBins',16,2048,451);
+  const altCount=readInt('altCount',2,90,90);
+  const rays=Math.max(1,Math.min(2000000000,Math.floor(Number(opts.rays!==undefined?opts.rays:(E('geo3dRays')&&E('geo3dRays').value))||5000000)));
+  const batchLog2=readInt('batchLog2',14,21,21);
+  const W=phiBins,H=thetaBins,A=altCount,N=W*H,totalBytes=A*N*3;
+  if(totalBytes>512*1024*1024) throw new Error('3D LUT 超过 512 MiB 上限；请减少层数或 θ/φ 分辨率');
+  const wasRunning=!!state.running, originalAlt=state.alt;
+  window.__geo3dBusy=true;
+  state.running=false;
+  if(rafId){ cancelAnimationFrame(rafId); rafId=0; }
+  const bytes=new Uint8Array(totalBytes);
+  const powers=new Float64Array(A);
+  const dTh=Math.PI/H, dPh=Math.PI/W, cell=2*dTh*dPh;
+  const sinT=new Float32Array(H);
+  for(let iy=0;iy<H;iy++) sinT[iy]=Math.sin((iy+0.5)/H*Math.PI);
+  const rawHi=ddlut3dRawUpperBounds(rays);
+  const rawLo=rawHi.map(v=>v-DDLUT3D_LOG_RANGE);
+  let overflow=false;
+  const t0=performance.now();
+  try{
+    for(let a=0;a<A;a++){
+      window.__geo3dProgress={layer:a,layers:A,alt:a,rays,phase:'bake'};
+      state.alt=a;
+      const res=await window.__geoBakeTable({rays,thetaBins,phiBins,batchLog2});
+      if(!res||res.width!==W||res.height!==H) throw new Error('几何直方图尺寸不匹配');
+      const px=res.data, layerBase=a*N*3;
+      let power=0;
+      window.__geo3dProgress={layer:a,layers:A,alt:a,rays,phase:'encode',done:a+1};
+      for(let iy=0;iy<H;iy++){
+        const st=sinT[iy], rowBase=layerBase+iy*W*3;
+        for(let ix=0;ix<W;ix++){
+          const i=(iy*W+ix)*4;
+          const r=Math.max(0,Number(px[i])||0), g=Math.max(0,Number(px[i+1])||0), b=Math.max(0,Number(px[i+2])||0);
+          power+=(0.2126*r+0.7152*g+0.0722*b)*st;
+          const o=rowBase+ix*3;
+          const vals=[r,g,b];
+          for(let c=0;c<3;c++){
+            const v=vals[c];
+            if(v>0){
+              let q=1+Math.round((Math.log(v)-rawLo[c])/DDLUT3D_LOG_RANGE*254);
+              if(q>255){ overflow=true; q=255; }
+              if(q<1) q=1;
+              bytes[o+c]=q;
+            }
+          }
+        }
+      }
+      powers[a]=power*cell;
+    }
+    let sum=0;
+    for(let a=0;a<A;a++){
+      if(!Number.isFinite(powers[a])) throw new Error('几何散射功率出现非有限值');
+      sum+=powers[a];
+    }
+    const meanPower=sum/A;
+    if(!(meanPower>0)) throw new Error('几何光学 3D 表总散射积分为 0，无法归一化');
+    const logScale=-Math.log(meanPower);
+    const lo=rawLo.map(v=>v+logScale), hi=rawHi.map(v=>v+logScale);
+    if(overflow) throw new Error('几何直方图峰值超出编码量程，未导出');
+    const crystalName=state.crystals.length===1 ? String(state.crystals[0].name||'冰晶') : state.crystals.length+' 种冰晶';
+    const name=('几何光学 · '+crystalName+' · '+Math.round(Number(state.temp)||6500)+'K').slice(0,120);
+    const description=(
+      'ice_halo.html geometric-optics GPU histogram; '+A+' altitude layers 0–'+(A-1)+
+      '° at 1° step; '+rays.toLocaleString('en-US')+' rays/layer ('+(rays*A).toLocaleString('en-US')+' total); '+
+      'sun diameter '+(Number.isFinite(Number(state.dia))?Number(state.dia):'?')+'°; source '+(Number.isFinite(Number(state.temp))?Math.round(state.temp):'?')+
+      'K; max internal reflections '+state.hits+'; theta from incident propagation; phi=folded |phi|; up=+Y; '+
+      'luminance solid-angle integral normalised to mean layer power 1, relative layer power preserved; raw histogram, no angular smoothing.'
+    ).slice(0,500);
+    const header={
+      format:DDLUT3D_PROTOCOL,
+      name,
+      encoding:'rgb8log',
+      thetaBins:H, phiBins:W,
+      altCount:A, altMinDeg:0, altStepDeg:1,
+      lo, hi,
+      description,
+      source:{
+        generator:'ice_halo.html geometric-optics',
+        method:'geometric-optics GPU Monte Carlo (transform feedback + angular histogram)',
+        raysPerLayer:rays, totalRays:rays*A, sunDiameterDeg:Number.isFinite(Number(state.dia))?Number(state.dia):null,
+        sourceTempK:Number.isFinite(Number(state.temp))?Number(state.temp):null,
+        maxInternalReflections:Number(state.hits), seed:Number(state.seed),
+        crystals:ddsctCrystals(), foldedPhi:true, up:'+Y',
+        normalization:'luminance solid-angle integral; mean layer power 1; relative layer power preserved',
+        angularSmoothing:'none',
+      },
+    };
+    const headerBytes=new TextEncoder().encode(JSON.stringify(header));
+    const prefix=new Uint8Array(12);
+    prefix.set([68,68,76,85,84,51,68,0],0); // "DDLUT3D\0"
+    new DataView(prefix.buffer).setUint32(8,headerBytes.length,true);
+    const blob=new Blob([prefix,headerBytes,bytes],{type:'application/octet-stream'});
+    return {
+      blob,header,width:W,height:H,altCount:A,raysPerLayer:rays,totalRays:rays*A,
+      timeMs:performance.now()-t0,meanPower,lo,hi,
+      bytes:bytes.length+headerBytes.length+12,
+      filename:ddlut3dFname(A,H,W,rays),
+    };
+  }finally{
+    state.alt=originalAlt;
+    const altInput=$('sAlt'), altOut=$('vAlt');
+    if(altInput) altInput.value=String(originalAlt);
+    if(altOut && Number.isFinite(Number(originalAlt))) altOut.textContent=Number(originalAlt).toFixed(1)+'°';
+    updateSectionHints();
+    state.running=wasRunning;
+    if(typeof syncRunUI==='function') syncRunUI();
+    window.__geo3dBusy=false;
+    window.__geo3dProgress=null;
+    if(typeof loop==='function' && !rafId) loop(performance.now());
+  }
+}
+window.__ddsctScatter.buildGeo3dLut=buildGeo3dLut;
+
 function ddsctPgomRgb(res,N){
   if(Array.isArray(res.rgb)&&res.rgb.length===3&&res.rgb.every(a=>a&&a.length===N)){
     return res.rgb.map(a=>{const f=new Float32Array(N); for(let i=0;i<N;i++){const v=Number(a[i]); f[i]=Number.isFinite(v)?Math.max(0,v):0;} return f;});
@@ -7221,6 +7374,46 @@ async function exportGeoScatterTable(){
     ui.geoTableBusy=false; if(btn) btn.disabled=false;
   }
 }
+async function exportGeo3dLut(){
+  if(ui.geoTableBusy) return;
+  const btn=E('btnGeo3dTable'), st=E('geo3dTableState');
+  ui.geoTableBusy=true; if(btn) btn.disabled=true;
+  let tick=null;
+  try{
+    const cfg={
+      thetaBins:Number(E('geoTableTheta').value), phiBins:Number(E('geoTablePhi').value),
+      altCount:Number(E('geo3dAltCount').value), rays:Number(E('geo3dRays').value),
+      batchLog2:Number(E('geoTableBatch').value),
+    };
+    if(!Object.values(cfg).every(Number.isFinite))
+      throw new Error('请填写有效的 θ/φ 分辨率、高度层数、每层光线数和批大小');
+    if(cfg.altCount<2||cfg.altCount>90) throw new Error('高度层数需在 2–90（对应 0–89°）');
+    if(cfg.rays<100000) throw new Error('每层光线数至少 100,000');
+    if(st) st.textContent='准备 3D 几何直方图…';
+    tick=setInterval(()=>{
+      const p=window.__geoBakeProgress, g=window.__geo3dProgress;
+      if(g){
+        const pct=p&&p.rays?Math.min(100,Math.round(100*(p.done||0)/p.rays)):0;
+        if(st) st.textContent='3D LUT · 层 '+(g.layer+1)+'/'+g.layers+' · 太阳 '+g.alt+'° · 本层 '+pct+'%';
+      }
+    },200);
+    const out=await buildGeo3dLut(cfg);
+    ddsctDownload(out.blob,out.filename);
+    const msg='已导出 DDLUT3D/1 · '+out.altCount+' 层 × '+out.height+' × '+out.width+' · '+
+      out.totalRays.toLocaleString('en-US')+' 条光线 · '+out.filename;
+    if(st) st.textContent=msg;
+    setStatus(msg,true);
+    return out;
+  }catch(err){
+    const msg='3D LUT 导出失败：'+String(err&&err.message||err);
+    if(st) st.textContent=msg;
+    setStatus(msg,true);
+    return null;
+  }finally{
+    if(tick) clearInterval(tick);
+    ui.geoTableBusy=false; if(btn) btn.disabled=false;
+  }
+}
 function exportPgomScatterTable(){
   try{
     if(!ui.result) throw new Error('PGOM 尚无结果 · 先计算全天散射表');
@@ -7309,6 +7502,7 @@ E('pgQuantity').addEventListener('change',()=>{
   }
 });
 if(E('btnGeoTable')) E('btnGeoTable').addEventListener('click',()=>{ exportGeoScatterTable(); });
+if(E('btnGeo3dTable')) E('btnGeo3dTable').addEventListener('click',()=>{ exportGeo3dLut(); });
 if(E('btnPgTableExport')) E('btnPgTableExport').addEventListener('click',()=>{ exportPgomScatterTable(); });
 if(E('btnPgTablePrep')) E('btnPgTablePrep').addEventListener('click',preparePgomTableRun);
 E('pgomOpen').addEventListener('click',()=>{ if(ui.active) exit(); else enter(); });
