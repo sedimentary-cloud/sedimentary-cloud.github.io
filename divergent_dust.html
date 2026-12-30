@@ -1910,6 +1910,7 @@ let particleCellCount = 0;
 let particleDrawCount = 0;
 const dirtyParticleSlots = new Set();
 const dirtyLobeSlots = new Set();
+const visibleCellScratch = [], visibleCellPool = [], visibleCellSelected = new Set();
 let lobeReady = new Uint8Array(0);
 let particleLocal = new Float32Array(0);
 let activeParticles = 0;
@@ -2214,7 +2215,8 @@ function particleVisibleCells(cam, disp, box, lights = activeLightStates()){
   const bx0 = Math.floor((eyeQ[0]-R)/blockSize)-1, bx1 = Math.floor((eyeQ[0]+R)/blockSize)+1;
   const by0 = Math.floor((eyeQ[1]-R)/blockSize)-1, by1 = Math.floor((eyeQ[1]+R)/blockSize)+1;
   const bz0 = Math.floor((eyeQ[2]-R)/blockSize)-1, bz1 = Math.floor((eyeQ[2]+R)/blockSize)+1;
-  const out = [];
+  const out = visibleCellScratch;
+  out.length = 0;
   // Coarse 4 m blocks reject the empty space first; only blocks near the
   // frustum/subtended sphere pay for their 4^3 inner cells.
   for(let bz = bz0; bz <= bz1; bz++) for(let by = by0; by <= by1; by++) for(let bx = bx0; bx <= bx1; bx++){
@@ -2249,7 +2251,10 @@ function particleVisibleCells(cam, disp, box, lights = activeLightStates()){
          cpz1 < box[0][2] || cpz0 > box[1][2]) continue;
       if(!boundsMayHitAnyLightCone(cpx0,cpy0,cpz0,cpx1,cpy1,cpz1,lights)) continue;
       if(aabbOutsidePlanes(planes, cqx0-margin, cqy0-margin, cqz0-margin, cqx1+margin, cqy1+margin, cqz1+margin)) continue;
-      out.push({ key: particleCellKey(ix,iy,iz), ix, iy, iz });
+      let cell = visibleCellPool[out.length];
+      if(!cell) cell = visibleCellPool[out.length] = { key:'', ix:0, iy:0, iz:0 };
+      cell.key = particleCellKey(ix,iy,iz); cell.ix = ix; cell.iy = iy; cell.iz = iz;
+      out.push(cell);
     }
   }
   return out;
@@ -2293,10 +2298,10 @@ function addParticleCell(cell, n, maxSlots){
   particleCells.set(cell.key, { slot, ix:cell.ix, iy:cell.iy, iz:cell.iz });
   return true;
 }
-// Count crystals in C∩near-field∩the wider FOV field. The world cells above
-// provide the sample set; this quadrature only supplies the expected count for
-// diagnostics and the capped-sample brightness weight.
-function updateActiveParticles(cam, disp = particleAdvection(), lights = activeLightStates()){
+// Diagnostic only: expected crystal count and hit fraction for the wider
+// near-field FOV. The visible-cell set and particleSampleWeight do not use it.
+// Non-DIAG reads recompute it lazily from the public population getter.
+function computeNearFieldStats(cam){
   const box = crystalBoxBounds();
   const aspect = cam.aspect, tanHalf = cam.tanHalf;
   const f = cam.f, r = cam.r, u = cam.u, eye = cam.eye;
@@ -2326,6 +2331,13 @@ function updateActiveParticles(cam, disp = particleAdvection(), lights = activeL
   hitFraction = hitArea / area;
   expectedCrystalCount = S.crystalDensity * volume;
   requiredSampleCount = Math.max(0, expectedCrystalCount);
+}
+function updateActiveParticles(cam, disp = particleAdvection(), lights = activeLightStates()){
+  const box = crystalBoxBounds();
+  // The 48x48 near-field quadrature only feeds diagnostics (expected count and
+  // hit fraction); glint gain uses particleSampleWeight, not this integral.
+  // Keep DIAG exact, and let the population getter refresh it on demand.
+  if(DIAG) computeNearFieldStats(cam);
   const n = S.crystalDensity > 0
     ? Math.max(1, Math.round(S.crystalDensity * PARTICLE_CELL_SIZE * PARTICLE_CELL_SIZE * PARTICLE_CELL_SIZE))
     : 0;
@@ -2351,7 +2363,8 @@ function updateActiveParticles(cam, disp = particleAdvection(), lights = activeL
     resetParticleGrid();
     for(const c of visible) addParticleCell(c, n, maxSlots);
   }else{
-    const selected = new Set();
+    const selected = visibleCellSelected;
+    selected.clear();
     for(const c of visible) selected.add(c.key);
     for(const [key, cell] of particleCells){
       if(!selected.has(key)) retireParticleCell(key, cell, n);
@@ -2392,7 +2405,7 @@ function fail(msg){
 }
 const gl = canvas.getContext('webgl2', {
   alpha:false, antialias:false, depth:false, stencil:false,
-  premultipliedAlpha:false, preserveDrawingBuffer:true, powerPreference:'high-performance',
+  premultipliedAlpha:false, preserveDrawingBuffer:false, powerPreference:'high-performance',
 });
 if(!gl) throw new Error('WebGL2 不可用：请用较新的 Chrome / Edge，并确认硬件加速已开启。');
 const EXT_CBF = gl.getExtension('EXT_color_buffer_float');
@@ -2961,8 +2974,9 @@ void main(){
     albedo=vColor*(0.70+0.30*noise2(vWorld.xy*7.0+vWorld.zz*5.0));
   }
   float ndl=max(dot(N,uSunDir),0.0);
-  float vis=shadowPCF(vWorld+N*0.045,0.0009,1.0);
-  vis*=mountainShadow(vWorld+N*0.70,0.00060,1.75);
+  // The divergent page is moonless: uSunColor is always zero. Its only use of
+  // the sun shadow maps was multiplied by that zero, so skip both lookups.
+  float vis=1.0;
   vec3 amb=mix(uGroundAmb,uSkyAmb,0.5+0.5*N.y);
   vec3 col=albedo*(amb+uSunColor*ndl*vis)+emission;
   col+=lampFill(vWorld,albedo);
@@ -3891,7 +3905,6 @@ function makeDepthRb(w, h){
 const RT = {
   w:0, h:0, vw:0, vh:0, bw:0, bh:0,
   sceneColor:null, sceneDepth:null, sceneFBO:null,
-  postColor:null, postRb:null, postFBO:null,
   volColor:null, volFBO:null,
   bloomA:null, bloomB:null, bloomFa:null, bloomFb:null,
   shadowTex:null, shadowFBO:null, shadowRb:null, shadowSize:0,
@@ -3920,15 +3933,13 @@ function readQuality(){
 }
 readQuality();
 function destroyTargets(){
-  const dele=[RT.sceneColor,RT.sceneDepth,RT.postColor,RT.volColor,RT.bloomA,RT.bloomB];
+  const dele=[RT.sceneColor,RT.sceneDepth,RT.volColor,RT.bloomA,RT.bloomB];
   for(const t of dele) if(t) gl.deleteTexture(t);
   if(RT.sceneColor) gl.deleteFramebuffer(RT.sceneFBO);
-  if(RT.postColor) gl.deleteFramebuffer(RT.postFBO);
   if(RT.volColor) gl.deleteFramebuffer(RT.volFBO);
   if(RT.bloomA) gl.deleteFramebuffer(RT.bloomFa);
   if(RT.bloomB) gl.deleteFramebuffer(RT.bloomFb);
-  if(RT.postRb) gl.deleteRenderbuffer(RT.postRb);
-  RT.sceneColor=RT.sceneDepth=RT.postColor=RT.volColor=RT.bloomA=RT.bloomB=null;
+  RT.sceneColor=RT.sceneDepth=RT.volColor=RT.bloomA=RT.bloomB=null;
 }
 function lensSupersample(){
   if(S.projection <= 0.5) return 1;
@@ -3949,9 +3960,6 @@ function rebuildTargets(force=false){
   RT.sceneColor = makeColorTex(w,h);
   RT.sceneDepth = makeDepthTex(w,h);
   RT.sceneFBO = makeFBO([RT.sceneColor], RT.sceneDepth, null, w, h);
-  RT.postColor = makeColorTex(w,h);
-  RT.postRb = makeDepthRb(w,h);
-  RT.postFBO = makeFBO([RT.postColor], null, RT.postRb, w, h);
   RT.vw = Math.max(1, Math.round(w * QUALITY.volScale));
   RT.vh = Math.max(1, Math.round(h * QUALITY.volScale));
   RT.volColor = makeColorTex(RT.vw, RT.vh);
@@ -4600,32 +4608,7 @@ function renderFrame(time){
   const mountainLightVP = computeMountainLightVP();
   const sunH = norm3([sun[0],0,sun[2]]);
 
-  // 1) sun-only depth map ------------------------------------------------------
-  gl.bindFramebuffer(gl.FRAMEBUFFER, RT.shadowFBO);
-  gl.viewport(0,0,RT.shadowSize,RT.shadowSize);
-  gl.disable(gl.BLEND);
-  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
-  gl.colorMask(false,false,false,false);
-  gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
-  use(P.shadow); um4(P.shadow,'uLightVP',lightVP);
-  gl.bindVertexArray(sceneVao);
-  gl.drawArrays(gl.TRIANGLES, 0, MESH_VERTEX_COUNT);
-  gl.bindVertexArray(null);
-  gl.colorMask(true,true,true,true);
-
-  // 1b) far shadow cascade: only the mountain belt casts here. Its coarse
-  //     resolution is fine for ridges while the near map keeps cabin detail.
-  gl.bindFramebuffer(gl.FRAMEBUFFER, RT.shadowFarFBO);
-  gl.viewport(0,0,RT.shadowFarSize,RT.shadowFarSize);
-  gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
-  gl.colorMask(false,false,false,false);
-  gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
-  use(P.shadow); um4(P.shadow,'uLightVP',mountainLightVP);
-  gl.bindVertexArray(sceneVao);
-  gl.drawArrays(gl.TRIANGLES, MOUNTAIN_VERTEX_START, MOUNTAIN_VERTEX_COUNT);
-  gl.bindVertexArray(null);
-  gl.colorMask(true,true,true,true);
-
+  // This page has no active sun or moon, so its two sun-shadow cascades are omitted entirely.
   // 1c) point-light cube depth: only refreshed when the lamp moves. The dust
   // layers sample the actual scene mesh, so the light shaft is clipped by the
   // sloped roofs, gables, fences and terrain rather than coarse AABBs.
@@ -4687,11 +4670,6 @@ function renderFrame(time){
   gl.bindVertexArray(null);
   gl.disable(gl.BLEND); gl.depthMask(true);
 
-  // copy colour + depth to the post buffer (depth is used by near sprites)
-  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, RT.sceneFBO);
-  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, RT.postFBO);
-  gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT,gl.NEAREST);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, RT.postFBO);
 
   // 3) unified atmosphere: Mie haze + far dust share one continuous optical
   //    path. The volume target stores in-scatter in RGB and opacity (1-T) in A;
@@ -4724,7 +4702,7 @@ function renderFrame(time){
   bindLut3D(2,P.volume,4);
   bindTex(3,RT.shadowFarTex); u1i(P.volume,'uMountainShadowMap',3);
   drawFullscreen();
-  gl.bindFramebuffer(gl.FRAMEBUFFER, RT.postFBO);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, RT.sceneFBO);
   gl.viewport(0,0,w,h);
   gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
   gl.enable(gl.BLEND);
@@ -4740,7 +4718,7 @@ function renderFrame(time){
   //    shutter motion sweeps the disk into a round-ended capsule.
   const nearOn = S.view !== 'far' && particleDrawCount > 0;
   if(nearOn){
-    gl.bindFramebuffer(gl.FRAMEBUFFER, RT.postFBO);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, RT.sceneFBO);
     gl.viewport(0,0,w,h);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
@@ -4788,7 +4766,7 @@ function renderFrame(time){
     gl.viewport(0,0,RT.bw,RT.bh);
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
     use(P.down);
-    bindTex(0,RT.postColor); u1i(P.down,'uSrc',0);
+    bindTex(0,RT.sceneColor); u1i(P.down,'uSrc',0);
     u2f(P.down,'uTexel',1/w,1/h); u1f(P.down,'uThreshold',1.35);
     drawFullscreen();
     use(P.blur); u1i(P.blur,'uSrc',0);
@@ -4808,7 +4786,7 @@ function renderFrame(time){
   gl.viewport(0,0,RT.dw,RT.dh);
   gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
   use(P.tone);
-  bindTex(0,RT.postColor); u1i(P.tone,'uScene',0);
+  bindTex(0,RT.sceneColor); u1i(P.tone,'uScene',0);
   bindTex(1,RT.bloomA); u1i(P.tone,'uBloom',1);
   u1f(P.tone,'uExposure',S.exposure);
   u1f(P.tone,'uBloomStrength',S.bloom / 100 * 0.72);
@@ -5291,7 +5269,10 @@ if(QS.get('view') && ['both','far','near'].includes(QS.get('view'))){ S.view=QS.
 window.__DD__ = {
   get state(){ return S; },
   get stats(){ return stats; },
-  get population(){ return {expected:expectedCrystalCount,required:requiredSampleCount,hit:hitFraction,active:activeParticles,draw:particleDrawCount,cells:particleCells.size,weight:particleSampleWeight,gain:glintGainPerCrystal()}; },
+  get population(){
+    if(!DIAG && RT.w && RT.h) computeNearFieldStats(cameraMatrices());
+    return {expected:expectedCrystalCount,required:requiredSampleCount,hit:hitFraction,active:activeParticles,draw:particleDrawCount,cells:particleCells.size,weight:particleSampleWeight,gain:glintGainPerCrystal()};
+  },
   get crystalSizeStats(){
     const n = Math.min(activeParticles, particleCap);
     if(!n || !particleData) return {n:0, shape:S.sizeShape};
