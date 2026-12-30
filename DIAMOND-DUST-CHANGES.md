@@ -1,7 +1,7 @@
 # Diamond Dust 修改索引
 
 用途：把用户提出的修改要求对应到提交和源码入口。查找时优先按符号名搜索，行号会随代码变动。
-最后记录到提交 `b0246b6`（2026-12-29）；本索引自身的后续维护见该文件的 Git 历史。
+最后记录到提交 `f992059`（2026-12-30）；本索引自身的后续维护见该文件的 Git 历史。
 
 入口：
 - 逻辑与着色器：`tools/diamond-dust.js`
@@ -29,6 +29,7 @@
 | 冰晶盒 Y 最小值较高时，地面出现不应有的密集闪光 | `23df533` | `updateActiveParticles` 的 `nearRayWeightNorm = volume / hitArea`；`PARTICLE_VS` 的 `uRayWeightNorm`、`rayVol`、`jacN`、`rayWeight`，对近晶亮度做光线体积与立体角加权；回归用例「crystal Ymin=1 does not overfill lower near-field glints」 |
 | 散射表 8 位对数精度/动态范围不足：改为每通道 16 位 log16、32 个自然对数单位、0 码精确零；上游 ice_halo 散射表导出改为 DDSCT/2 PGF16v1，并兼容旧 DDSCT/1 导入 | `0d3f6a4` | `tools/lut-log16.mjs` 的 `LOG16_RANGE`、`encodeLog16Interleaved`；`geo-pgf-to-diamond-dust.mjs` / `pgom-to-diamond-dust.mjs` / `bake-diamond-dust.mjs` 的 log16 输出与 `out/diamond-dust-lut.json` v5；`diamond-dust.js` 的 `LUT_ENCODING_16`、`readDdsctBuffer`；`diamond-dust.src.html` 的 `lutFile accept`；`ice_halo.html` 的 `DDSCT_PROTOCOL`、`ddsctQuantizeLog16`、`ddsctMakeBlob`、`__ddsctScatter` |
 | 钻石尘光点渲染性能：两个 lobe 共用同一位置、四边形、LUT 与距离路径，合并为每颗晶体一次实例化绘制 | `b0246b6` | `PARTICLE_VS` 的 `aSweepA0/B0`、`aSweepA1/B1`、`lobeContribution`、公共 `baseLum`；`PARTICLE_FS` 的 `vLobeGain0/1` 与逐 lobe `softLimitGlint`；`particleVao` 合并 VAO 与单次 `drawArraysInstanced`；脉冲 `hEv` 提前裁剪 |
+| 近晶改为固定世界坐标的 1 m 晶胞，相机只流式选择可见晶胞；平均散射改为从 0.3 m 贯穿到盒出口/实体表面，用粗表采样且不受光点远界影响；光点保留全表并在远界前 16% 平滑淡出 | `f992059` | `PARTICLE_CELL_SIZE/BLOCK/MARGIN`、`particleCells`、`particleVisibleCells`、`retireParticleCell`、`addParticleCell` 的 saved 槽迁移、`updateActiveParticles`、`flushParticleSlotUploads`、`particleAdvection`、`windFallDispY`；`PARTICLE_VS` 的 `aLocal.xyz+uWindWorldDisp` 与有界抖动；`VOLUME_FS.tStart`；`buildCoarseLut`、`lutCoarseTex`、`uploadActiveLut`；UI 的「光点远界」「平均散射亮度」与两层观察按钮 |
 
 ## 前序功能入口
 
