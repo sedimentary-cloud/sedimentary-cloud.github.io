@@ -3265,7 +3265,7 @@ function renderRenderEditor(){
   const box=$('renderEditor'); box.innerHTML='';
   const r=state.render;
   const lg={lg:Math.log10(r.rays)};
-  const budgetText=(v)=>{ const n=Math.pow(10,v); return n>=1e9?(n/1e9).toFixed(n>=1e10?0:1)+'G':(n>=1e6?(n/1e6).toFixed(1)+'M':(n/1e3).toFixed(0)+'k'); };
+  const budgetText=(v)=>{ const n=Math.pow(10,v); return n>=1e9?(n/1e9).toFixed(n>=1e10?0:1)+'B':(n>=1e6?(n/1e6).toFixed(1)+'M':(n/1e3).toFixed(0)+'k'); };
   slider(box,'光线预算','lg',5,11,0.02,lg,()=>{ r.rays=Math.round(Math.pow(10,lg.lg)); }, budgetText);
   const fg={v:Math.log10(r.frameRays||1000000)};
   slider(box,'每帧光线','v',3,7,0.02,fg,()=>{ r.frameRays=Math.round(Math.pow(10,fg.v)); },
@@ -6461,7 +6461,7 @@ function updateSectionHints(){
   setHint('secLayer', `z ${L.z0}–${L.z1}m · 消光 ${(+L.ext||0).toFixed(4)}`);
   setHint('secGround', (g.on===false?'关':'开')+` · ${g.cap||4096} 格`);
   setHint('secCam', `视场 ${fmt(c.fov,0)}° · ${c.res}²`);
-  const n=r.rays>=1e9?(r.rays/1e9).toFixed(1)+'G':(r.rays>=1e6?(r.rays/1e6).toFixed(0)+'M':Math.round(r.rays/1e3)+'k');
+  const n=r.rays>=1e9?(r.rays/1e9).toFixed(1)+'B':(r.rays>=1e6?(r.rays/1e6).toFixed(0)+'M':Math.round(r.rays/1e3)+'k');
   setHint('secRender', `${n} 光线 · ${r.mode==='gpu'?'GPU':'CPU'}`);
 }
 
