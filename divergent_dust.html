@@ -420,7 +420,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>脉冲色偏</span><output id="pulseTintOut"></output></div>
             <input id="pulseTint" type="range" min="0" max="100" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">每颗近晶的尺度 X 服从均值归一的 Gamma(k, 1/k) 分布，发光强度按 X² 加权并归一化，平均近场亮度不随 k 变化。k 越小，大小差异越大、亮晶更稀疏；k 越大越均匀。默认 k=8.00。近晶位置保存在固定的 1 m 世界晶胞中；平移或旋转相机只改变哪些晶胞在视野内，不会带着闪光一起滑。离开视野的晶胞被回收，新进入的晶胞按同一密度重新生成。每个缓冲槽的局部位置、大小、漂移随机值和两瓣扫动随机值只生成一次，快速旋转时复用它，只重写晶胞的世界基位置，避免因为旋转不断重建大量随机光点。晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。现在上限和默认值都是 500°（约 1.39 帧曝光），用来模拟夜间长曝光拖影；500° 已高于传统 360° 机械快门，是艺术化的可调范围。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形；方向用每颗晶体在相邻两帧中的屏幕投影差（含相机转动/平移、透视、共同风、下落、局部漂移及漂移方向随渐变风向的转动）求出屏幕角速度，再按曝光时间拉长。视场和深度已包含在投影中，帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">每颗近晶的尺度 X 服从均值归一的 Gamma(k, 1/k) 分布，发光强度按 X² 加权并归一化，平均近场亮度不随 k 变化。k 越小，大小差异越大、亮晶更稀疏；k 越大越均匀。默认 k=8.00。近晶位置保存在固定的 1 m 世界晶胞中；平移或旋转相机只改变哪些晶胞在视野内，不会带着闪光一起滑。离开视野的晶胞被回收，新进入的晶胞按同一密度重新生成。每个缓冲槽的局部位置、大小、漂移随机值和两瓣扫动随机值只生成一次，快速旋转时复用它，只重写晶胞的世界基位置，避免因为旋转不断重建大量随机光点。晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。现在上限和默认值都是 500°（约 1.39 帧曝光），用来模拟夜间长曝光拖影；500° 已高于传统 360° 机械快门，是艺术化的可调范围。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形；方向先把每颗晶体的完整世界瞬时速度减去相机平移速度，再按当前相机、深度、视场和透视变化率换算成屏幕角速度；相机转动不计入。再按曝光时间拉长。帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -3389,11 +3389,11 @@ layout(location=3) in vec4 aSweepB0;
 layout(location=4) in vec2 aWindJit;
 layout(location=5) in vec4 aSweepA1;
 layout(location=6) in vec4 aSweepB1;
-uniform mat4 uView,uProj,uPrevViewProj;
+uniform mat4 uView,uProj;
 uniform vec2 uViewport;
-uniform vec3 uCamPos,uCamR,uCamU,uCamF,uWindWorld,uWindWorldDisp;
+uniform vec3 uCamPos,uCamR,uCamU,uCamF,uWindWorld,uWindWorldDisp,uCamVelocity;
 uniform vec3 uCrystalMin,uCrystalMax,uHazeMin,uHazeMax;
-uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uChroma,uNearPhaseGain,uGlintBase,uGlintGain,uGlintSigmaRad,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uWindAngleRate,uExposureTime,uPrevMotionDt;
+uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uChroma,uNearPhaseGain,uGlintBase,uGlintGain,uGlintSigmaRad,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uWindAngleRate,uExposureTime;
 uniform float uPulseFrequency,uPulseStrength,uPulseDuration,uPulseTint;
 uniform float uFogDensity;
 out vec2 vLocal;
@@ -3538,19 +3538,21 @@ void main(){
   // avoids an expensive transcendental on every instanced vertex.
   float hazeTau=hazePath*uFogDensity;
   fluxRGB*=1.0-hazeTau*(1.0-hazeTau*(0.5-hazeTau*0.16666667));
-  // Screen-space angular velocity: project this crystal through the previous
-  // camera as well as the current one. The NDC delta per second includes
-  // camera rotation/translation, perspective, bulk wind/fall and the crystal's
-  // own local drift; converting via the viewport gives pixels per second.
+  // Screen-space angular velocity with camera rotation deliberately omitted:
+  // use the crystal's world velocity relative to camera LINEAR translation,
+  // then take the full perspective derivative of its current projection.
+  // local drift and wind/fall still contribute individually per crystal.
   vec2 driftPerp=vec2(-driftDir.y,driftDir.x);
   vec2 driftVelXZ=driftDir*(driftAmp*0.63*driftCosX)
                +driftPerp*(driftAmp*driftSinX*uWindAngleRate);
   float driftVelY=(aLocal.w-1.0)*uDriftRandom*0.25*0.47*driftCosY;
   vec3 worldVel=uWindWorld+vec3(driftVelXZ.x,-uFallSpeed+driftVelY,driftVelXZ.y);
-  vec3 pPrev=p-worldVel*uPrevMotionDt;
-  vec4 prevClip=uPrevViewProj*vec4(pPrev,1.0);
-  vec2 ndcPrev=prevClip.w>1e-5?prevClip.xy/prevClip.w:ndc;
-  vec2 ndcVel=(ndc-ndcPrev)/max(uPrevMotionDt,1e-4);
+  vec3 apparentVel=worldVel-uCamVelocity;
+  float invDepth=1.0/max(depth,1e-4);
+  float forwardRate=dot(apparentVel,uCamF)*invDepth;
+  vec2 ndcVel=vec2(
+    dot(apparentVel,uCamR)*invDepth/(uTanHalf*uAspect)-ndc.x*forwardRate,
+    dot(apparentVel,uCamU)*invDepth/uTanHalf-ndc.y*forwardRate);
   vec2 motionPx=ndcVel*uExposureTime*uViewport*0.5;
   // Both lobes share the same world position, depth, sprite quad and LUT
   // direction. Evaluate their different sweeps/pulses once per crystal and
@@ -4573,7 +4575,7 @@ function drawLutPreview(){
 // ── Frame rendering ───────────────────────────────────────────────────────────
 const stats = { fps:60, frame:0, width:0, height:0 };
 let simTime = 0, lastFrameTime = 0, lastHudTime = 0, loadingHidden = false, lastMotionDt = 0;
-let motionPrevViewProj = null, motionPrevW = 0, motionPrevH = 0;
+let motionPrevEye = null;
 function drawFullscreen(){
   gl.bindVertexArray(emptyVao);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -4588,7 +4590,6 @@ function renderFrame(time){
   const windAdvect = [windDispX*WIND_ADVECT_SCALE,0,windDispZ*WIND_ADVECT_SCALE];
   const particleDisp = particleAdvection();
   const cam = cameraMatrices();
-  const currentViewProj = mat4Mul(cam.proj,cam.view);
   const lightStates = activeLightStates();
   updateActiveParticles(cam, particleDisp, lightStates);
   const crystalBox = crystalBoxBounds();
@@ -4747,9 +4748,10 @@ function renderFrame(time){
     bindLightData(P.particle, lightStates, 64.0);
     bindPointShadows(P.particle);
     um4(P.particle,'uView',cam.view); um4(P.particle,'uProj',cam.proj);
-    const prevViewProj=(motionPrevViewProj && RT.w===motionPrevW && RT.h===motionPrevH)?motionPrevViewProj:currentViewProj;
-    um4(P.particle,'uPrevViewProj',prevViewProj);
-    u1f(P.particle,'uPrevMotionDt',lastMotionDt);
+    const camVelocity=motionPrevEye&&lastMotionDt>1e-5
+      ?[(cam.eye[0]-motionPrevEye[0])/lastMotionDt,(cam.eye[1]-motionPrevEye[1])/lastMotionDt,(cam.eye[2]-motionPrevEye[2])/lastMotionDt]
+      :[0,0,0];
+    u3f(P.particle,'uCamVelocity',camVelocity);
     u2f(P.particle,'uViewport',w,h);
     u3f(P.particle,'uCamPos',cam.eye); u3f(P.particle,'uCamR',cam.r); u3f(P.particle,'uCamU',cam.u); u3f(P.particle,'uCamF',cam.f);
     u1f(P.particle,'uTanHalf',cam.tanHalf); u1f(P.particle,'uAspect',cam.aspect);
@@ -4815,7 +4817,7 @@ function renderFrame(time){
   drawFullscreen();
   gl.depthMask(true);
   stats.width=RT.dw; stats.height=RT.dh;
-  motionPrevViewProj=currentViewProj; motionPrevW=RT.w; motionPrevH=RT.h;
+  motionPrevEye=[cam.eye[0],cam.eye[1],cam.eye[2]];
 }
 
 // ── Controls, events and parameter changes ───────────────────────────────────
@@ -5062,7 +5064,7 @@ function applyScenePreset(name){
   uploadActiveLut();
   syncControls();
   if(S.sizeShape !== prevSizeShape) scheduleCrystalSizeRefresh();
-  motionPrevViewProj=null;
+  motionPrevEye=null;
 }
 document.querySelectorAll('#presetRow .presetBtn').forEach(b=>{
   b.addEventListener('click',()=>applyScenePreset(b.dataset.scene));
@@ -5136,7 +5138,7 @@ function resetCamera(){
   S.camX = p.camX; S.camY = p.camY; S.camZ = p.camZ;
   heldMove.clear();
   resetFlightBoost();
-  motionPrevViewProj=null;
+  motionPrevEye=null;
   requestMouseLook();
 }
 function isTypingTarget(el){
@@ -5308,7 +5310,7 @@ window.__DD__ = {
   },
   get flightSpeed(){ return fastFlight ? FAST_FLIGHT_SPEED : FLIGHT_SPEED; },
   get time(){ return simTime; },
-  setTime(t){ simTime=Number(t)||0; resetWindDisplacement(simTime); motionPrevViewProj=null; },
+  setTime(t){ simTime=Number(t)||0; resetWindDisplacement(simTime); motionPrevEye=null; },
   setParam(key,val){
     const b=boundRanges.get(key);
     if(b){ S[b.key]=val; syncRange(key); onParamChange(key); }
