@@ -280,7 +280,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>Mie 霾浓度</span><output id="mieHazeOut"></output></div>
             <input id="mieHaze" type="range" min="0" max="200" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">同一片钻石尘分成两层叠加：「平均散射亮度」控制从相机前 0.3 m 起、沿每条视线一直到冰晶盒出口或实体表面的连续平均散射，用较低角分辨率的粗表做体积采样；离散光点从 0.75 m 开始，使用全分辨率表，并在「光点远界」前的最后约 16% 距离平滑淡到零。改变「光点远界」不会截断平均散射，两层共用冰晶密度、日光和遮挡；它切换的是表示方式，不是降低晶体密度。离散层把晶体保存在固定于世界坐标的 1 m 晶胞中，每个晶胞按当前密度放固定数量；相机只选择可见晶胞，风与下落整场位移，额外的单颗随机漂移有界。「近场亮度」缩放离散闪光，「平均散射亮度」缩放连续层，两者共同决定总亮度。超过 100 万颗时按可见晶胞数比例加权剩余贡献，不把总亮度固定。「Mie 霾浓度」也改变背景天空，0% 更清透偏深蓝，100% 为当前渐变，200% 更偏灰白；Mie 基准消光系数为 0.0010/m。冰晶和霾的空间范围都在下方的「区域盒子」中设置。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">同一片钻石尘分成两层叠加：「平均散射亮度」控制从相机前 0.3 m 起、沿每条视线一直到冰晶盒出口或实体表面的连续平均散射；连续层与离散光点使用同一张全分辨率散射表，不降采样。离散光点从 0.75 m 开始，并在「光点远界」前的最后约 16% 距离平滑淡到零。改变「光点远界」不会截断平均散射，两层共用冰晶密度、日光和遮挡；它切换的是表示方式，不是降低晶体密度。离散层把晶体保存在固定于世界坐标的 1 m 晶胞中，每个晶胞按当前密度放固定数量；相机只选择可见晶胞，风与下落整场位移，额外的单颗随机漂移有界。「近场亮度」缩放离散闪光，「平均散射亮度」缩放连续层，两者共同决定总亮度。超过 100 万颗时按可见晶胞数比例加权剩余贡献，不把总亮度固定。「Mie 霾浓度」也改变背景天空，0% 更清透偏深蓝，100% 为当前渐变，200% 更偏灰白；Mie 基准消光系数为 0.0010/m。冰晶和霾的空间范围都在下方的「区域盒子」中设置。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -577,8 +577,7 @@ const LUT = LUTMETA.tables.map(arr => arr.map(obj => {
       }
     }
   }
-  return { altDeg:obj.altDeg, data, cdf:null, cdfTotal:0, thetaBins:TH, phiBins:PH,
-    coarse:null, coarseThetaBins:0, coarsePhiBins:0 };
+  return { altDeg:obj.altDeg, data, cdf:null, cdfTotal:0, thetaBins:TH, phiBins:PH };
 }));
 // The baked tables are geometric Monte Carlo histograms. A light separable
 // [1,2,1]/4 smoothing pass takes the grain out while leaving the halo, sun dogs
@@ -3100,48 +3099,7 @@ gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-const lutCoarseTex = gl.createTexture();
-gl.bindTexture(gl.TEXTURE_2D, lutCoarseTex);
-gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-let lutRGBA = null, lutCoarseRGBA = null;
-function buildCoarseLut(src, th, ph){
-  const ct = Math.max(1, Math.ceil(th / 4)), cp = Math.max(1, Math.ceil(ph / 4));
-  const out = new Float32Array(ct * cp * 3);
-  for(let iy = 0; iy < ct; iy++) for(let ix = 0; ix < cp; ix++){
-    let r=0, g=0, b=0;
-    for(let sy = 0; sy < 4; sy++) for(let sx = 0; sx < 4; sx++){
-      const theta = (iy + (sy + 0.5) / 4) / ct * Math.PI;
-      const phi = (ix + (sx + 0.5) / 4) / cp * Math.PI;
-      const x = clamp(phi / Math.PI * ph - 0.5, 0, ph - 1);
-      const y = clamp(theta / Math.PI * th - 0.5, 0, th - 1);
-      const x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.min(ph - 1, x0 + 1), y1 = Math.min(th - 1, y0 + 1);
-      const fx = x - x0, fy = y - y0;
-      const o00 = (y0*ph + x0)*3, o10 = (y0*ph + x1)*3, o01 = (y1*ph + x0)*3, o11 = (y1*ph + x1)*3;
-      for(let c = 0; c < 3; c++){
-        const v = lerp(lerp(src[o00+c], src[o10+c], fx), lerp(src[o01+c], src[o11+c], fx), fy);
-        if(c === 0) r += v; else if(c === 1) g += v; else b += v;
-      }
-    }
-    const o = (iy*cp + ix)*3;
-    out[o] = r / 16; out[o+1] = g / 16; out[o+2] = b / 16;
-  }
-  // Keep the coarse average table at the same unit luminance integral as the
-  // full table, so swapping LUTs does not change the average layer's scale.
-  const dTheta = Math.PI / ct, dPhi = Math.PI / cp;
-  let integral = 0;
-  for(let iy = 0; iy < ct; iy++){
-    const s = Math.sin((iy + 0.5) / ct * Math.PI);
-    for(let ix = 0; ix < cp; ix++){
-      const o = (iy*cp + ix)*3;
-      integral += (0.2126*out[o] + 0.7152*out[o+1] + 0.0722*out[o+2]) * s * dTheta * dPhi * 2;
-    }
-  }
-  if(integral > 0) for(let i = 0; i < out.length; i++) out[i] /= integral;
-  return { data:out, thetaBins:ct, phiBins:cp };
-}
+let lutRGBA = null;
 function uploadActiveLut(){
   // One baked table per preset, at the preset's fixed sun height.
   const table = LUT[lutIdx][0];
@@ -3154,20 +3112,6 @@ function uploadActiveLut(){
   }
   gl.bindTexture(gl.TEXTURE_2D, lutTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, PH, TH, 0, gl.RGBA, gl.FLOAT, lutRGBA);
-  if(!table.coarse || table.coarseThetaBins !== TH || table.coarsePhiBins !== PH ||
-     table.coarse.length !== Math.ceil(TH/4) * Math.ceil(PH/4) * 3){
-    const coarse = buildCoarseLut(activeLut, TH, PH);
-    table.coarse = coarse.data; table.coarseThetaBins = coarse.thetaBins; table.coarsePhiBins = coarse.phiBins;
-  }
-  const cw = table.coarsePhiBins, ch = table.coarseThetaBins;
-  const coarseNeed = cw * ch * 4;
-  if(!lutCoarseRGBA || lutCoarseRGBA.length !== coarseNeed) lutCoarseRGBA = new Float32Array(coarseNeed);
-  for(let i = 0, j = 0; i < cw * ch; i++, j += 4){
-    lutCoarseRGBA[j] = table.coarse[i*3]; lutCoarseRGBA[j+1] = table.coarse[i*3+1];
-    lutCoarseRGBA[j+2] = table.coarse[i*3+2]; lutCoarseRGBA[j+3] = 1;
-  }
-  gl.bindTexture(gl.TEXTURE_2D, lutCoarseTex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, cw, ch, 0, gl.RGBA, gl.FLOAT, lutCoarseRGBA);
   drawLutPreview();
 }
 
@@ -3534,7 +3478,7 @@ function renderFrame(time){
   bindTex(1,RT.sceneDepth); u1i(P.volume,'uSceneDepth',1);
   // The average-scattering layer reads the angularly decimated table so volume
   // sampling does not alias sharp glint lobes. The discrete layer stays full-res.
-  bindTex(2,lutCoarseTex); u1i(P.volume,'uLut',2);
+  bindTex(2,lutTex); u1i(P.volume,'uLut',2);
   bindTex(3,RT.shadowFarTex); u1i(P.volume,'uMountainShadowMap',3);
   drawFullscreen();
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.postFBO);
@@ -4037,7 +3981,7 @@ window.__DD__ = {
   get windDisplacement(){ return [windDispX, windFallDispY, windDispZ]; },
   importDdsct(buffer, fileName){ return installImportedDdsct(buffer, fileName); },
   readDdsct(buffer){ return readDdsctBuffer(buffer); },
-  get lutDims(){ const t=LUT[lutIdx][0]; return { thetaBins:TH, phiBins:PH, coarseThetaBins:t.coarseThetaBins, coarsePhiBins:t.coarsePhiBins, index:lutIdx, id:S.lutPreset }; },
+  get lutDims(){ return { thetaBins:TH, phiBins:PH, index:lutIdx, id:S.lutPreset }; },
 };
 requestAnimationFrame(frame);
 // Browsers may restore form controls after load; let them settle, then re-sync the UI from state.
