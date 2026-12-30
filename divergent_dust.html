@@ -460,7 +460,7 @@ select:hover,select:focus{border-color:var(--line2)}
 <details class="sec" open>
         <summary>相机与光斑 <span class="tiny">薄透镜景深</span></summary>
         <div class="secBody">
-          <div class="moveHelp"><b>创造飞行</b> 点击画面捕获鼠标；<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动，<kbd>空格</kbd> 上升，<kbd>Shift</kbd> 下降。快速双击 <kbd>W</kbd> 在 5 / 25 m/s 间切换疾飞，再次双击退出；<kbd>Esc</kbd> 释放鼠标并退出疾飞，<kbd>R</kbd> 或双击复位。</div>
+          <div class="moveHelp"><b>创造飞行</b> 点击画面捕获鼠标；<kbd>W</kbd><kbd>S</kbd> 水平前后、<kbd>A</kbd><kbd>D</kbd> 水平平移，<kbd>空格</kbd> 上升，<kbd>Shift</kbd> 下降。快速双击 <kbd>W</kbd> 在 5 / 25 m/s 间切换疾飞，再次双击退出；<kbd>Esc</kbd> 释放鼠标并退出疾飞，<kbd>R</kbd> 或双击复位。</div>
           <div class="ctrlGrid camGrid">
           <label class="ctrl"><div class="ctrlTop"><span>对焦距离</span><output id="focusOut"></output></div>
             <input id="focus" type="range" min="0.5" max="200" step="0.5"></label>
@@ -479,7 +479,7 @@ select:hover,select:focus{border-color:var(--line2)}
               <option value="2">等面积鱼眼</option>
             </select></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">相机采用创造模式飞行：W/S 沿视线前后，A/D 水平平移，空格上升，Shift 下降。默认速度 5 m/s，快速双击 W 在 5 与 25 m/s 之间切换；再次双击 W、按 Esc、R 或双击画面复位都会退出疾飞。地图可活动范围是以雪院为中心的圆柱形空域，水平半径 1040 m、最高 160 m，可以飞到群山和山顶；雪面与山体高度共同约束离地净空。三座木屋（包括屋顶、门廊）和两段围栏按实际高度设有不可穿越的空气墙，相机中心与几何表面保留约 0.3 m 的间距，不会穿进房子或围栏。桌面鼠标视角只用指针锁定，鼠标拖动不再转向，复位或捕获失败后也不会回退到拖动；若鼠标已由 Esc 释放，点击画面重新捕获。触屏仍可拖动转向；按 R 或双击画面复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；合焦光点按约 0.025° 的固定角尺寸换算成像素，55° FOV / 800 px 高时约 0.34 px，大 FOV 下会随有效焦距变小（最低约 0.24 px）。闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的圆形散景；动态模糊会沿屏幕运动方向把这枚圆形扫成圆头胶囊形。近的更亮、更大，远的更暗、更小。合焦高斯与失焦散景的过渡按“几何弥散圈 COC ÷ 合焦 PSF 像素宽度”的相对比值判断，不使用固定的像素 COC 阈值；因此不同 FOV 的景深过渡保持一致，也不会把窄 FOV 的宽高斯和最小半径的 bokeh 盘叠加成“亮芯＋外晕”。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">相机采用创造模式飞行：W/S 沿当前方位角水平前后（俯仰不改变移动方向或高度），A/D 水平平移，空格上升，Shift 下降。默认速度 5 m/s，快速双击 W 在 5 与 25 m/s 之间切换；再次双击 W、按 Esc、R 或双击画面复位都会退出疾飞。地图可活动范围是以雪院为中心的圆柱形空域，水平半径 1040 m、最高 160 m，可以飞到群山和山顶；雪面与山体高度共同约束离地净空。三座木屋（包括屋顶、门廊）和两段围栏按实际高度设有不可穿越的空气墙，相机中心与几何表面保留约 0.3 m 的间距，不会穿进房子或围栏。桌面鼠标视角只用指针锁定，鼠标拖动不再转向，复位或捕获失败后也不会回退到拖动；若鼠标已由 Esc 释放，点击画面重新捕获。触屏仍可拖动转向；按 R 或双击画面复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；合焦光点按约 0.025° 的固定角尺寸换算成像素，55° FOV / 800 px 高时约 0.34 px，大 FOV 下会随有效焦距变小（最低约 0.24 px）。闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的圆形散景；动态模糊会沿屏幕运动方向把这枚圆形扫成圆头胶囊形。近的更亮、更大，远的更暗、更小。合焦高斯与失焦散景的过渡按“几何弥散圈 COC ÷ 合焦 PSF 像素宽度”的相对比值判断，不使用固定的像素 COC 阈值；因此不同 FOV 的景深过渡保持一致，也不会把窄 FOV 的宽高斯和最小半径的 bokeh 盘叠加成“亮芯＋外晕”。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -5320,11 +5320,12 @@ $('btnShot').addEventListener('click',()=>{
   },'image/png');
 });
 
-// Minecraft-creative-style free flight: click to capture the mouse, W/A/S/D
-// moves (W/S along the view, A/D horizontally), Space/Shift rise/fall, Esc
-// releases, R resets. Double-tap W toggles the 25 m/s boost; a second
-// double-tap, Esc, R or a reset turns it off. Mouse look is pointer-lock only
-// (there is no drag fallback); touch keeps drag-to-look.
+// Minecraft-creative-style free flight: click to capture the mouse. W/S moves
+// along the current horizontal yaw only (pitch never changes altitude); A/D
+// strafes horizontally. Space/Shift is the only vertical control. Esc releases,
+// R resets. Double-tap W toggles the 25 m/s boost; a second double-tap, Esc, R
+// or a reset turns it off. Mouse look is pointer-lock only (there is no drag
+// fallback); touch keeps drag-to-look.
 const heldMove = new Set();
 const MOVE_CODES = new Set(['KeyW','KeyS','KeyA','KeyD','Space','ShiftLeft','ShiftRight']);
 const DOUBLE_TAP_W_MS = 320;
@@ -5358,11 +5359,14 @@ function updateCameraFlight(dt){
   const strafe = (heldMove.has('KeyD') ? 1 : 0) - (heldMove.has('KeyA') ? 1 : 0);
   const lift = (heldMove.has('Space') ? 1 : 0) - ((heldMove.has('ShiftLeft') || heldMove.has('ShiftRight')) ? 1 : 0);
   if(!fwd && !strafe && !lift) return;
-  const yaw = S.camYaw * DEG, pitch = S.camPitch * DEG;
-  const fx = Math.sin(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = -Math.cos(yaw) * Math.cos(pitch);
+  // W/S follows the horizontal component of the crosshair: use the yaw-only
+  // forward vector, never pitch. Looking straight up or down therefore never
+  // stalls forward motion and never changes altitude. Space/Shift alone lift.
+  const yaw = S.camYaw * DEG;
+  const fx = Math.sin(yaw), fz = -Math.cos(yaw);
   const rx = Math.cos(yaw), rz = Math.sin(yaw);
   let dx = fx * fwd + rx * strafe;
-  let dy = fy * fwd + lift;
+  let dy = lift;
   let dz = fz * fwd + rz * strafe;
   const mag = Math.hypot(dx, dy, dz);
   if(mag > 1){ dx /= mag; dy /= mag; dz /= mag; }
