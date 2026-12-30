@@ -479,7 +479,7 @@ select:hover,select:focus{border-color:var(--line2)}
               <option value="2">等面积鱼眼</option>
             </select></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">相机采用创造模式飞行：W/S 沿视线前后，A/D 水平平移，空格上升，Shift 下降。默认速度 5 m/s，快速双击 W 在 5 与 25 m/s 之间切换；再次双击 W、按 Esc、R 或双击画面复位都会退出疾飞。地图可活动范围是以雪院为中心的圆柱形空域，水平半径 1040 m、最高 160 m，可以飞到群山和山顶；雪面与山体高度共同约束离地净空。三座木屋（包括屋顶、门廊）和两段围栏按实际高度设有不可穿越的空气墙，相机中心与几何表面保留约 0.3 m 的间距，不会穿进房子或围栏。桌面鼠标视角只用指针锁定，鼠标拖动不再转向，复位或捕获失败后也不会回退到拖动；若鼠标已由 Esc 释放，点击画面重新捕获。触屏仍可拖动转向；按 R 或双击画面复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；合焦光点按约 0.05° 的固定角尺寸换算成像素，55° FOV / 800 px 高时约 0.68 px，大 FOV 下会随有效焦距变小（最低约 0.24 px）。闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的圆形散景；动态模糊会沿屏幕运动方向把这枚圆形扫成圆头胶囊形。近的更亮、更大，远的更暗、更小。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">相机采用创造模式飞行：W/S 沿视线前后，A/D 水平平移，空格上升，Shift 下降。默认速度 5 m/s，快速双击 W 在 5 与 25 m/s 之间切换；再次双击 W、按 Esc、R 或双击画面复位都会退出疾飞。地图可活动范围是以雪院为中心的圆柱形空域，水平半径 1040 m、最高 160 m，可以飞到群山和山顶；雪面与山体高度共同约束离地净空。三座木屋（包括屋顶、门廊）和两段围栏按实际高度设有不可穿越的空气墙，相机中心与几何表面保留约 0.3 m 的间距，不会穿进房子或围栏。桌面鼠标视角只用指针锁定，鼠标拖动不再转向，复位或捕获失败后也不会回退到拖动；若鼠标已由 Esc 释放，点击画面重新捕获。触屏仍可拖动转向；按 R 或双击画面复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；合焦光点按约 0.05° 的固定角尺寸换算成像素，55° FOV / 800 px 高时约 0.68 px，大 FOV 下会随有效焦距变小（最低约 0.24 px）。闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的圆形散景；动态模糊会沿屏幕运动方向把这枚圆形扫成圆头胶囊形。近的更亮、更大，远的更暗、更小。合焦高斯与失焦散景的过渡按“几何弥散圈 COC ÷ 合焦 PSF 像素宽度”的相对比值判断，不使用固定的像素 COC 阈值；因此不同 FOV 的景深过渡保持一致，也不会把窄 FOV 的宽高斯和最小半径的 bokeh 盘叠加成“亮芯＋外晕”。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -3747,7 +3747,13 @@ void main(){
   float along=dot(vLocal,mdir), perp=dot(vLocal,mperp);
   float sig=max(vSigmaPx,0.05);
   float sigAlong=sqrt(sig*sig+motionLen*motionLen/12.0);
-  float bmix=smoothstep(0.9,2.2,vCoc);
+  // Defocus must be judged relative to the in-focus PSF width. The old fixed
+  // 0.9-2.2 px COC window mixed a wide angular Gaussian (3.36 px sigma at
+  // FOV 15 / 1000p) with a ~1.7 px bokeh disk. That produced a bright central
+  // dot inside a broad halo when focus was far away. Keep the default-75°
+  // transition ratio (0.58 px sigma -> same absolute range) but scale it
+  // consistently with FOV for all other focal lengths.
+  float bmix=smoothstep(1.56,3.80,vCoc/max(sig,0.05));
   float weight=0.0;
   if(bmix<0.999){
     float dotp=exp(-0.5*(perp*perp/(sig*sig)+along*along/(sigAlong*sigAlong)))/(2.0*PI*sig*sigAlong);
