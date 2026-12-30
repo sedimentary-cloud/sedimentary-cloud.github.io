@@ -893,7 +893,7 @@ function setup(c){
   lensBlur = c.lensBlur || 0;
   MED_WIN=(c.mwin===undefined?0.9:c.mwin)*DEG; MED_CORE=(c.mcore===undefined?0.3:c.mcore)*DEG;
   cosMax = Math.cos(fov*0.5); oneMinusCosMax = 1 - cosMax; tanMax = Math.max(Math.tan(fov*0.5), 1e-6);
-  boxMin = c.boxMin; boxMax = c.boxMax; layerExt = c.ext || 0; jeps = (c.jeps===undefined?1e-4:c.jeps);
+  boxMin = c.boxMin; boxMax = c.boxMax; layerExt = c.ext || 0; jeps = (c.jeps===undefined?1e-5:c.jeps);
   F32 = !!c.f32; PXCONV = (c.pxconv|0)||0; SLOTMIN = (c.slotMin|0)||0;
   PHIH = c.phihist ? {n:new Float64Array(36), pass:new Float64Array(36)} : null;
   SD = c.sampledump ? {n:0, phi:[], x:[], y:[], w:[], b:[], J:[], wf:[]} : null;
@@ -1023,7 +1023,7 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN){
 
 // ---- 放置求解器（C++ divergent_core 的移植） ----
 let layerExt=0;
-let jeps=1e-4;   // |J| 下限 = jeps*|D|，抑制近退化样本
+let jeps=1e-5;   // |J| 下限 = jeps*|D|，抑制近退化样本；D=100m 时最大权重 2000
 let F32=false;                              // ?f32=1：解三角用 Math.fround 模拟 float32
 let curWfac=0, curRoot=0;
 let SLOTMIN=0;
@@ -3784,7 +3784,7 @@ function workerConfig(){
     boxMin:bmin,
     boxMax:bmax,
     ext:state.layer.ext||0,
-    jeps:1e-4, f32: state.render.f32?1:0, pxconv: state.render.pxconv|0, phihist: state.phihist?1:0, elevhist: state.elevHist?1:0,
+    jeps:1e-5, f32: state.render.f32?1:0, pxconv: state.render.pxconv|0, phihist: state.phihist?1:0, elevhist: state.elevHist?1:0,
     sampledump: state.sampledump?1:0,
     sources: _pruned.list,
     seed:state.render.seed, budget:state.render.rays, frameRays:Math.min(state.render.frameRays||1000000,262144),
@@ -5389,7 +5389,7 @@ function applySplatGlobal(j){
   const bandCol=new Float32Array(27);
   for(let i=0;i<9;i++){ bandCol[i*3]=cfg.bandR[i]; bandCol[i*3+1]=cfg.bandG[i]; bandCol[i*3+2]=cfg.bandB[i]; }
   gl.uniform3fv(sl.uBandColor, bandCol);
-  gl.uniform1f(sl.uJeps, cfg.jeps===undefined?1e-4:cfg.jeps);
+  gl.uniform1f(sl.uJeps, cfg.jeps===undefined?1e-5:cfg.jeps);
   gl.uniform1i(sl.uLampOne, j.lampOne?1:0);
   gl.uniform1f(sl.uLensBlur, cfg.lensBlur||0);
   gl.uniform1f(sl.uExt, cfg.ext||0);          // 消光系数是整幅渲染级别的，不随光源变
