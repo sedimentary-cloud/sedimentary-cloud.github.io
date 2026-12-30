@@ -338,7 +338,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>脉冲色偏</span><output id="pulseTintOut"></output></div>
             <input id="pulseTint" type="range" min="0" max="100" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">每颗近晶的尺度 X 服从均值归一的 Gamma(k, 1/k) 分布，发光强度按 X² 加权并归一化，平均光点亮度不随 k 变化。k 越小，大小差异越大、亮晶更稀疏；k 越大越均匀。默认 k=2.00。晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响平均散射 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形，方向与角速度来自风、下落和视场；帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">每颗近晶的尺度 X 服从均值归一的 Gamma(k, 1/k) 分布，发光强度按 X² 加权并归一化，平均光点亮度不随 k 变化。k 越小，大小差异越大、亮晶更稀疏；k 越大越均匀。默认 k=2.00。晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响平均散射 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。圆形光点沿每颗晶体完整瞬时世界速度的屏幕投影被扫成圆头胶囊形；速度含全局风、下落和该晶体有界漂移的时间导数，暂不含相机自身运动。帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -2559,7 +2559,7 @@ uniform mat4 uView,uProj;
 uniform vec2 uViewport;
 uniform vec3 uCamPos,uCamR,uCamU,uCamF,uSunDir,uFrameK,uFrameE1,uFrameE2,uWindWorld,uWindWorldDisp;
 uniform vec3 uCrystalMin,uCrystalMax,uHazeMin,uHazeMax;
-uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime;
+uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uWindSpinRate,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime;
 uniform float uPulseFrequency,uPulseStrength,uPulseDuration,uPulseTint;
 uniform float uFogDensity;
 out vec2 vLocal;
@@ -2634,8 +2634,13 @@ void main(){
   float driftPhase=dot(aLocal.xyz,vec3(0.37,0.41,0.29));
   float windSpd=length(uWindWorld.xz);
   float windAng=windSpd>1e-5?atan(uWindWorld.z,uWindWorld.x):0.0;
-  p.xz+=vec2(cos(windAng+jitAng),sin(windAng+jitAng))*(jitMag-1.0)*0.45*sin(uTime*0.63+driftPhase);
-  p.y+=(aLocal.w-1.0)*uDriftRandom*0.25*sin(uTime*0.47+driftPhase*1.37);
+  vec2 driftDir=vec2(cos(windAng+jitAng),sin(windAng+jitAng));
+  float driftAmp=(jitMag-1.0)*0.45;
+  float driftPhaseH=uTime*0.63+driftPhase;
+  float driftPhaseV=uTime*0.47+driftPhase*1.37;
+  float driftAmpV=(aLocal.w-1.0)*uDriftRandom*0.25;
+  p.xz+=driftDir*driftAmp*sin(driftPhaseH);
+  p.y+=driftAmpV*sin(driftPhaseV);
   if(any(lessThan(p,uCrystalMin))||any(greaterThan(p,uCrystalMax))){
     gl_Position=vec4(3.0,3.0,3.0,1.0); return;
   }
@@ -2674,8 +2679,14 @@ void main(){
   vec3 lobeGain0=lobeContribution(aSweepA0,aSweepB0,baseLum);
   vec3 lobeGain1=lobeContribution(aSweepA1,aSweepB1,baseLum);
   if(dot(lobeGain0+lobeGain1,vec3(1.0))<=1e-9){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
-  // Screen-space motion from the global wind + fall advection.
-  vec3 worldVel=uWindWorld+vec3(0.0,-uFallSpeed,0.0);
+  // Instantaneous velocity of this crystal: global wind/fall advection plus
+  // the analytic derivative of its bounded drift. uWindSpinRate is d(wind
+  // direction)/dt, so the bounded horizontal drift rotates with the wind too.
+  vec2 driftDirPerp=vec2(-driftDir.y,driftDir.x);
+  vec2 driftVelXZ=driftAmp*(driftDirPerp*(uWindSpinRate*sin(driftPhaseH))+
+    driftDir*(0.63*cos(driftPhaseH)));
+  float driftVelY=driftAmpV*0.47*cos(driftPhaseV);
+  vec3 worldVel=uWindWorld+vec3(driftVelXZ.x,-uFallSpeed+driftVelY,driftVelXZ.y);
   vec2 ndcVel=vec2(dot(worldVel,uCamR)/(depth*uTanHalf*uAspect),dot(worldVel,uCamU)/(depth*uTanHalf));
   vec2 motionPx=ndcVel*uExposureTime*uViewport*0.5;
   float fPx=0.5*uViewport.y*uProj[1][1];
@@ -3251,6 +3262,14 @@ function windAtTime(t){
   const dir=S.windDir*DEG+clamp(S.windVeer,0,90)*DEG*dirOsc;
   return [Math.cos(dir)*speed,0,Math.sin(dir)*speed];
 }
+function windSpinRateAtTime(t){
+  const period=Math.max(S.windPeriod,3), w=TAU/period;
+  const gust=clamp(S.windGust,0,100)/100;
+  const speed=S.windSpeed*(1+gust*(0.62*Math.sin(w*t)+0.38*Math.sin(w*1.77*t)));
+  if(speed<=1e-5) return 0;
+  const veer=clamp(S.windVeer,0,90)*DEG;
+  return veer*w*(0.65*0.61*Math.cos(w*0.61*t)+0.35*1.37*Math.cos(w*1.37*t));
+}
 function resetWindDisplacement(t){
   let x=0, z=0;
   t=Math.max(0,Number(t)||0);
@@ -3546,7 +3565,8 @@ function renderFrame(time){
     const fe1=norm3([up[0]-dk*fk[0],up[1]-dk*fk[1],up[2]-dk*fk[2]]);
     const fe2=norm3(cross3(fk,fe1));
     u3f(P.particle,'uFrameK',fk); u3f(P.particle,'uFrameE1',fe1); u3f(P.particle,'uFrameE2',fe2);
-    u1f(P.particle,'uTime',time); u1f(P.particle,'uFocus',S.focus); u1f(P.particle,'uFStop',S.fstop);
+    u1f(P.particle,'uTime',time); u1f(P.particle,'uWindSpinRate',windSpinRateAtTime(time));
+    u1f(P.particle,'uFocus',S.focus); u1f(P.particle,'uFStop',S.fstop);
     u1f(P.particle,'uLensFocal',LENS_FOCAL_M); u1f(P.particle,'uDefect',S.defect);
     u1f(P.particle,'uGlintBase',BASE_GLINT); u1f(P.particle,'uGlintGain',glintGainPerCrystal()); u1f(P.particle,'uZRef',GLINT_ZREF);
     u1f(P.particle,'uSweepRandom',S.glintSweepRandom); u1f(P.particle,'uDriftRandom',S.driftRandom);
