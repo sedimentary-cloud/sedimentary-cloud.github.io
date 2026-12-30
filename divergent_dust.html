@@ -114,6 +114,33 @@ h1{font-size:21px;letter-spacing:.04em;line-height:1.25;margin:2px 0 0;font-weig
   border:1px solid var(--line);border-radius:6px;padding:5px 6px;font:10.5px/1.2 var(--mono);outline:none}
 .boxNum:hover,.boxNum:focus{border-color:var(--line2);background:rgba(18,34,52,.9)}
 .boxNum:focus-visible{outline:2px solid rgba(167,232,255,.6);outline-offset:2px}
+.lightListWrap{grid-column:1/-1;min-width:0;margin-top:1px}
+.lightListHead{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#9fb8cb;font:10px/1.2 var(--mono);letter-spacing:.06em}
+.lightListHead em{font-style:normal;color:var(--dim);margin-left:4px}
+.lightAddBtn{display:inline-flex;align-items:center;gap:3px;border:1px solid var(--line);border-radius:6px;background:rgba(17,33,52,.65);color:#b9d9ee;padding:3px 8px;font:10px/1.2 var(--sans);letter-spacing:0;cursor:pointer}
+.lightAddBtn:hover:not(:disabled){border-color:var(--line2);color:#e1f5ff;background:rgba(38,74,100,.45)}
+.lightAddBtn:disabled{opacity:.35;cursor:default}
+.lightList{display:grid;gap:4px;margin-top:6px}
+.lightRow{display:grid;grid-template-columns:8px minmax(0,1fr) 22px;align-items:center;gap:8px;min-height:38px;padding:5px 6px 5px 9px;border:1px solid var(--line);border-radius:8px;background:rgba(8,17,29,.52);cursor:pointer;outline:none;transition:border-color .15s,background .15s}
+.lightRow:hover{border-color:rgba(157,198,232,.3);background:rgba(17,33,51,.72)}
+.lightRow.on{border-color:rgba(167,232,255,.48);background:linear-gradient(100deg,rgba(43,81,112,.48),rgba(13,29,46,.7));box-shadow:inset 0 0 0 1px rgba(167,232,255,.06)}
+.lightRow:focus-visible{outline:2px solid rgba(167,232,255,.55);outline-offset:2px}
+.lightSwatch{width:7px;height:7px;border-radius:50%;background:var(--lampColor,#fff);box-shadow:0 0 8px var(--lampColor,#fff);opacity:.9}
+.lightRowText{display:flex;flex-direction:column;gap:1px;min-width:0}
+.lightRowName{font-size:11.5px;line-height:1.35;color:#dfeeff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lightRowMeta{font:9px/1.35 var(--mono);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lightRowDel{width:22px;height:22px;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--dim);font:15px/1 var(--mono);padding:0;cursor:pointer}
+.lightRowDel:hover:not(:disabled){color:var(--danger);border-color:rgba(255,156,165,.3);background:rgba(255,156,165,.07)}
+.lightRowDel:disabled{opacity:.22;cursor:default}
+.lightRowDel:focus-visible{outline:2px solid rgba(255,156,165,.6);outline-offset:1px}
+.lightNameInput{width:100%;color:#dfeefc;background:rgba(9,18,29,.78);border:1px solid var(--line);border-radius:6px;padding:7px 9px;font:12px/1.35 var(--sans);outline:none}
+.lightNameInput:hover,.lightNameInput:focus{border-color:var(--line2);background:rgba(18,34,52,.9)}
+.lightNameInput:focus-visible{outline:2px solid rgba(167,232,255,.6);outline-offset:2px}
+.lightNameInput::placeholder{color:var(--faint)}
+.lightPos{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:2px}
+.lightPos>.ctrl{margin-top:0}
+.lightPos .boxNum{padding:6px 7px;font-size:11px}
+.lightRangeHint{grid-column:1/-1;color:var(--dim);font:9.5px/1.4 var(--sans);margin-top:-1px}
 .camGrid{row-gap:1px}
 input[type=range]{-webkit-appearance:none;appearance:none;display:block;width:100%;height:18px;margin:0;
   background:transparent;cursor:pointer;--fill:35%}
@@ -275,16 +302,22 @@ select:hover,select:focus{border-color:var(--line2)}
         <summary>点光源 <span class="tiny">1–4 盏 / 白灯 + 钠路灯 / 共用 LUT</span></summary>
         <div class="secBody">
           <div class="ctrlGrid">
-          <label class="ctrl"><div class="ctrlTop"><span>光源数量</span><output id="lightCountOut"></output></div>
-            <input id="lightCount" type="range" min="1" max="4" step="1"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>编辑光源</span></div>
-            <select id="lightSelect" aria-label="选择要编辑的光源"></select></label>
-          <label class="ctrl"><div class="ctrlTop"><span>灯 X</span><output id="lampXOut"></output></div>
-            <input id="lampX" type="range" min="-40" max="40" step="0.1"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>灯高 Y</span><output id="lampYOut"></output></div>
-            <input id="lampY" type="range" min="0.3" max="30" step="0.1"></label>
-          <label class="ctrl"><div class="ctrlTop"><span>灯 Z</span><output id="lampZOut"></output></div>
-            <input id="lampZ" type="range" min="-45" max="30" step="0.1"></label>
+          <div class="lightListWrap span2">
+            <div class="lightListHead"><span>光源列表 <em id="lightListCount"></em></span>
+              <button id="btnAddLight" class="lightAddBtn" type="button" title="添加一盏光源">＋ 添加光源</button></div>
+            <div id="lightList" class="lightList" role="listbox" aria-label="光源列表"></div>
+          </div>
+          <label class="ctrl span2"><div class="ctrlTop"><span>光源名称</span></div>
+            <input id="lightName" class="textInput lightNameInput" type="text" maxlength="32" autocomplete="off" spellcheck="false" placeholder="输入光源名称"></label>
+          <div class="lightPos span2">
+            <label class="ctrl"><div class="ctrlTop"><span>灯 X · m</span></div>
+              <input id="lampX" class="boxNum" type="number" step="0.1" min="-1000" max="1000" inputmode="decimal"></label>
+            <label class="ctrl"><div class="ctrlTop"><span>灯高 Y · m</span></div>
+              <input id="lampY" class="boxNum" type="number" step="0.1" min="0.05" max="1000" inputmode="decimal"></label>
+            <label class="ctrl"><div class="ctrlTop"><span>灯 Z · m</span></div>
+              <input id="lampZ" class="boxNum" type="number" step="0.1" min="-1000" max="1000" inputmode="decimal"></label>
+          </div>
+          <div class="lightRangeHint span2">坐标范围：X / Z −1000～1000 m，Y 0.05～1000 m</div>
           <label class="ctrl"><div class="ctrlTop"><span>灯光强度</span><output id="lampPowerOut"></output></div>
             <input id="lampPower" type="range" min="0" max="4" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>灯色温</span><output id="lampTempOut"></output></div>
@@ -300,10 +333,11 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>柔边幂</span><output id="coneSoftPowOut"></output></div>
             <input id="coneSoftPow" type="range" min="0.25" max="8" step="0.05"></label>
           </div>
-          <details class="noteFold"><summary>场景说明</summary><div class="note">院子里的主灯现在落在一根铸铁灯杆上：方形石基脚、铸铁钟形底座、锥形立杆、八道凸起凹槽、四只卷叶托臂、上宽下窄的四片玻璃灯笼、外挑四坡屋顶和铜球尖饰。灯的实际坐标仍是「院子白灯」这组参数，默认色温 6500 K、强度 0.3×（原 1.0× 的 30%）；灯杆与玻璃是固定场景件，不随灯位置滑杆移动，拖动主灯会让光源离开灯罩。灯杆的玻璃和铸铁材质不进任何阴影图，避免点光源被自己的灯罩遮住，尘层光场仍保持原来的全向亮度。公路对面偏左、默认视角左上方另立着一根 13 m 高的单臂钠路灯：方形混凝土基脚、钢底板和 4 个地脚螺栓、4 片三角加劲肋、热镀锌锥形双段钢杆、两处接头箍、黄黑反光警示带、带铰链和锁的检修门、渐细弯臂、椭圆眼镜蛇式灯头、下半钠光灯罩和顶部光控探头。灯头和弯臂不进阴影图；灯杆与基脚会投影。默认钠灯 2000 K、功率 0.7×、光锥半角 90°、倾角 0°、柔边 0，只照下半球；灯头光源中心高度 13 m。钠路灯与灯杆同样是固定场景件，拖动该光源会脱离灯罩。小木屋前的公路是双向沥青路，含白色连续边线、黄色虚线中线、四道深色车辙痕和由地形高度场生成的除雪雪堤；路面材质带一点冷色天空反光，保证在院子灯的 1/r² 范围之外仍能读出路面。</div></details>
-          <details class="noteFold"><summary>多光源说明</summary><div class="note">「光源数量」控制 1–4 盏活动灯，默认 2 盏：6500 K 的「院子白灯」和 2000 K 的「钠路灯」；「编辑光源」选择当前要调的那盏。每盏灯独立保存位置、强度、色温、光锥，但所有灯共用同一张 3D 散射 LUT。每盏灯分别求晶体/采样点的入射方向与高度层、做光锥和点光遮挡、乘 1/r² 与灯色后线性相加。色温是对 6500 K 烘焙表的后验线性 RGB 改色，暖白灯够用；强色光若要求色散角也精确随光谱变化，需要光谱基或重烘。每个灯有一张点光立方体深度图（最多 4 张预分配），灯位不动时复用。远场体积积分对每盏活动灯先解析求出光锥边界与柔边核心边界，按全部交点切成亮段；亮段内在到灯散射角坐标上用两点 Gauss–Legendre 求积；预算随该灯的绝对峰值亮度按 1/4 次方增加，柔边转折处再按曲率加权。</div></details>
+          <details class="noteFold"><summary>场景说明</summary><div class="note">院子里的主灯现在落在一根铸铁灯杆上：方形石基脚、铸铁钟形底座、锥形立杆、八道凸起凹槽、四只卷叶托臂、上宽下窄的四片玻璃灯笼、外挑四坡屋顶和铜球尖饰。灯的实际坐标仍是「院子白灯」这组参数，默认色温 6500 K、强度 0.3×（原 1.0× 的 30%）；灯杆与玻璃是固定场景件，不随灯位置输入框移动，修改主灯坐标会让光源离开灯罩。灯杆的玻璃和铸铁材质不进任何阴影图，避免点光源被自己的灯罩遮住，尘层光场仍保持原来的全向亮度。公路对面偏左、默认视角左上方另立着一根 13 m 高的单臂钠路灯：方形混凝土基脚、钢底板和 4 个地脚螺栓、4 片三角加劲肋、热镀锌锥形双段钢杆、两处接头箍、黄黑反光警示带、带铰链和锁的检修门、渐细弯臂、椭圆眼镜蛇式灯头、下半钠光灯罩和顶部光控探头。灯头和弯臂不进阴影图；灯杆与基脚会投影。默认钠灯 2000 K、功率 0.7×、光锥半角 90°、倾角 0°、柔边 0，只照下半球；灯头光源中心高度 13 m。钠路灯与灯杆同样是固定场景件，修改该光源坐标会脱离灯罩。小木屋前的公路是双向沥青路，含白色连续边线、黄色虚线中线、四道深色车辙痕和由地形高度场生成的除雪雪堤；路面材质带一点冷色天空反光，保证在院子灯的 1/r² 范围之外仍能读出路面。</div></details>
+          <details class="noteFold"><summary>多光源说明</summary><div class="note">「光源列表」显示 1–4 盏活动灯，默认 2 盏：6500 K 的「院子白灯」和 2000 K 的「钠路灯」。点击列表行切换当前编辑光源，行尾 × 删除，列表上方可添加；光源名称可在下方直接修改。X/Z 范围为 −1000～1000 m，Y 为 0.05～1000 m，均为数字输入框。每盏灯独立保存位置、强度、色温、光锥，但所有灯共用同一张 3D 散射 LUT。每盏灯分别求晶体/采样点的入射方向与高度层、做光锥和点光遮挡、乘 1/r² 与灯色后线性相加。色温是对 6500 K 烘焙表的后验线性 RGB 改色，暖白灯够用；强色光若要求色散角也精确随光谱变化，需要光谱基或重烘。每个灯有一张点光立方体深度图（最多 4 张预分配），灯位不动时复用。远场体积积分对每盏活动灯先解析求出光锥边界与柔边核心边界，按全部交点切成亮段；亮段内在到灯散射角坐标上用两点 Gauss–Legendre 求积；预算随该灯的绝对峰值亮度按 1/4 次方增加，柔边转折处再按曲率加权。</div></details>
+          <details class="noteFold"><summary>光源光晕说明</summary><div class="note">灯头处的圆晕是光源标记点精灵，不是体积内的实体。它按约 1.9 m 的固定世界半径投影，因此相机越远像素直径越小；直径范围为 4 px 到 min(180, 渲染高度×0.16) px，靠近到上限后不再增大。亮度在 20 m 内维持原上限，超过后按相机距离平方反比衰减；灯光强度低于 0.3× 时同步变暗，0 时不绘制光晕。这样极远光源不会保持同样大小的亮圆环，而近距离光源仍受像素与亮度上限约束。</div></details>
           <details class="noteFold"><summary>光锥说明</summary><div class="note">光锥以灯的位置为顶点。半角是轴线到锥边的角度，180° 为全向；倾角 0° 朝下、90° 水平、180° 朝上；方位 0° 水平指向 −X、+90° 指向 −Z（倾角为 0° 或 180° 时方位不起作用）。柔边是锥边向内的角度比例，柔边幂对 smoothstep 取幂；平台高度按相同规则归一，保持锥内总能量。圆锥过滤同时作用于场景直接受光、离散光点和平均散射。离散光点在 CPU 阶段先跳过不与圆锥相交的 1 m 晶胞，只生成/更新相交晶胞；活动槽在大面积变窄时会重排到连续低索引，使 GPU 绘制的实例数同步下降，着色器再按逐粒子权重剔除；平均散射先在体积积分里按光锥精确截断亮段，只在亮段取样；消光仍覆盖整条视线。默认半角 180°、柔边 0，行为与没有光锥相同。</div></details>
-          <details class="noteFold"><summary>实验页说明</summary><div class="note">当前是独立验证页：没有月光，场景的主照明来自同一调光系统中的 1–4 盏点光源（默认 2 盏：6500 K 院子白灯 + 2000 K 钠路灯）。3D LUT 以光源方向高度角为第三维，每层基本沿用现有 901 × 451 角度网格，层间按 1° 步进插值。本版表是水平片晶取向、天顶展宽 1.5°（并混入 10% 不规则灰体），来源光源高度 0–89°；烘焙时的太阳不是点，而是直径 0.532° 的圆盘。水平片晶上下镜像对称，所以灯在晶体下方时把入射方向和出射方向一起关于水平面镜像，仍查同一组 0–89° 层；灯高只改变入射方向，不需要额外的下半球表。所有灯和晶体共享同一张散射核；每盏灯分别按自己的入射方向/高度层查表，再乘强度、距离平方反比、可见性和颜色后相加。光点和平均散射都采样从灯位实时渲染的立方体深度图（每个方向面 1024²，低画质 512²）；深度图使用完整场景网格，所以灯柱会被真实的屋顶、山墙、围栏和地形轮廓截断，不再使用粗略包围盒。灯位不动时不重绘，拖动灯位时下一帧刷新。场景表面的点光直接受光仍没有接入这套阴影。连续平均层另用一张 226 × 113 的低角度分辨率核；体积积分对每盏活动灯先求光锥与柔边的精确交点，再在每个亮段内按散射角采样；窄而强的光束不再靠一个固定均匀网格去撞中。每个亮段使用两点 Gauss–Legendre 求积，步骤数按绝对峰值亮度增加，并在柔边两端按曲率加密。</div></details>
+          <details class="noteFold"><summary>实验页说明</summary><div class="note">当前是独立验证页：没有月光，场景的主照明来自同一调光系统中的 1–4 盏点光源（默认 2 盏：6500 K 院子白灯 + 2000 K 钠路灯）。3D LUT 以光源方向高度角为第三维，每层基本沿用现有 901 × 451 角度网格，层间按 1° 步进插值。本版表是水平片晶取向、天顶展宽 1.5°（并混入 10% 不规则灰体），来源光源高度 0–89°；烘焙时的太阳不是点，而是直径 0.532° 的圆盘。水平片晶上下镜像对称，所以灯在晶体下方时把入射方向和出射方向一起关于水平面镜像，仍查同一组 0–89° 层；灯高只改变入射方向，不需要额外的下半球表。所有灯和晶体共享同一张散射核；每盏灯分别按自己的入射方向/高度层查表，再乘强度、距离平方反比、可见性和颜色后相加。光点和平均散射都采样从灯位实时渲染的立方体深度图（每个方向面 1024²，低画质 512²）；深度图使用完整场景网格，所以灯柱会被真实的屋顶、山墙、围栏和地形轮廓截断，不再使用粗略包围盒。灯位不动时不重绘，修改灯位时下一帧刷新。场景表面的点光直接受光仍没有接入这套阴影。连续平均层另用一张 226 × 113 的低角度分辨率核；体积积分对每盏活动灯先求光锥与柔边的精确交点，再在每个亮段内按散射角采样；窄而强的光束不再靠一个固定均匀网格去撞中。每个亮段使用两点 Gauss–Legendre 求积，步骤数按绝对峰值亮度增加，并在柔边两端按曲率加密。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -617,18 +651,27 @@ const SCENE_PRESETS = {
     defect:10, nearBrightness:0.06, farBrightness:1.0, sizeShape:8.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:MOTION_BLUR_MAX, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:12, fstop:5.0, fov:75, exposure:0, bloom:15,
     camX:0, camY:1.95, camZ:14.2, camYaw:-15, camPitch:14, projection:0,
-    lampX:0, lampY:2.0, lampZ:-6.5, lampPower:0.3, lampTemp:6500, lightCount:2,
+    name:'院子白灯', lampX:0, lampY:2.0, lampZ:-6.5, lampPower:0.3, lampTemp:6500, lightCount:2,
     coneHalf:180, coneTilt:0, coneAz:0, coneSoft:0, coneSoftPow:1.0,
   },
 };
 const MAX_LIGHTS = 4;
-const LIGHT_FIELDS = ['lampX','lampY','lampZ','lampPower','lampTemp','coneHalf','coneTilt','coneAz','coneSoft','coneSoftPow'];
+const LIGHT_POS_LIMITS = { lampX:[-1000,1000], lampY:[0.05,1000], lampZ:[-1000,1000] };
+// Light-list halo: a fixed world radius gives natural 1/d angular size, with
+// pixel and brightness caps so very close/far lamps stay well behaved.
+const GLOW_WORLD_RADIUS = 1.9;
+const GLOW_REF_DISTANCE = 20.0;
+const GLOW_REF_POWER = 0.3;
+const GLOW_MIN_PX = 4.0;
+const GLOW_MIN_GAIN = 0.015;
+const GLOW_MAX_GAIN = 1.0;
+const LIGHT_FIELDS = ['name','lampX','lampY','lampZ','lampPower','lampTemp','coneHalf','coneTilt','coneAz','coneSoft','coneSoftPow'];
 const EXTRA_LIGHT_DEFAULTS = [
-  { name:'钠路灯', lampX:STREET_LAMP.x, lampY:STREET_LAMP.lightY, lampZ:STREET_LAMP.zHead, lampPower:0.7, lampTemp:2000,
+  { _slot:'sodium', name:'钠路灯', lampX:STREET_LAMP.x, lampY:STREET_LAMP.lightY, lampZ:STREET_LAMP.zHead, lampPower:0.7, lampTemp:2000,
     coneHalf:90, coneTilt:0, coneAz:0, coneSoft:0, coneSoftPow:1.0 },
-  { name:'庭院侧灯', lampX:3.4, lampY:5.0, lampZ:-2.5, lampPower:0.60, lampTemp:2600,
+  { _slot:'side', name:'庭院侧灯', lampX:3.4, lampY:5.0, lampZ:-2.5, lampPower:0.60, lampTemp:2600,
     coneHalf:180, coneTilt:0, coneAz:0, coneSoft:0, coneSoftPow:1.0 },
-  { name:'高位补光', lampX:0.0, lampY:9.0, lampZ:-11.0, lampPower:0.50, lampTemp:6500,
+  { _slot:'high', name:'高位补光', lampX:0.0, lampY:9.0, lampZ:-11.0, lampPower:0.50, lampTemp:6500,
     coneHalf:180, coneTilt:0, coneAz:0, coneSoft:0, coneSoftPow:1.0 },
 ];
 const S = Object.assign({ scene:'lamp', view:'both', quality:'auto', paused:false }, SCENE_PRESETS.lamp);
@@ -729,36 +772,85 @@ S.windVeer = clamp(S.windVeer, 0, 90);
 S.windPeriod = clamp(S.windPeriod, 3, 60);
 S.driftRandom = clamp(S.driftRandom, 0, 2);
 S.lampTemp = clamp(S.lampTemp, 1500, 10000);
+S.lampPower = clamp(S.lampPower, 0, 4);
+for(const k in LIGHT_POS_LIMITS) S[k] = clamp(S[k], LIGHT_POS_LIMITS[k][0], LIGHT_POS_LIMITS[k][1]);
 S.lightCount = clamp(Math.round(S.lightCount), 1, MAX_LIGHTS);
 S.coneHalf = clamp(S.coneHalf, 0.1, 180);
 S.coneTilt = clamp(S.coneTilt, 0, 180);
 S.coneAz = clamp(S.coneAz, -180, 180);
 S.coneSoft = clamp(S.coneSoft, 0, 1);
 S.coneSoftPow = clamp(S.coneSoftPow, 0.25, 8);
+function copyLight(src, fallbackName){
+  const L = {};
+  for(const k of LIGHT_FIELDS) L[k] = src[k];
+  if(!L.name) L.name = fallbackName || '光源';
+  if(src._slot) L._slot = src._slot;
+  return L;
+}
+function uniqueLightName(base){
+  const used = new Set((S.lights || []).map(L => String(L.name || '').trim()));
+  let name = base || '新光源', n = 1;
+  while(used.has(name)) name = (base || '新光源') + ' ' + (++n);
+  return name;
+}
 function initLightsFromState(){
-  const lights = [];
-  const primary = {};
-  for(const k of LIGHT_FIELDS) primary[k] = S[k];
-  primary.name = '院子白灯';
-  lights.push(primary);
-  for(const src of EXTRA_LIGHT_DEFAULTS){
-    const o = {};
-    for(const k of LIGHT_FIELDS) o[k] = src[k];
-    o.name = src.name || ('光源 ' + (lights.length + 1));
-    lights.push(o);
-  }
-  S.lights = lights;
+  const count = clamp(Math.round(S.lightCount), 1, MAX_LIGHTS);
+  const primary = copyLight(S, '院子白灯'); primary._slot = 'yard';
+  const lights = [primary];
+  for(const src of EXTRA_LIGHT_DEFAULTS) lights.push(copyLight(src, '光源 ' + (lights.length + 1)));
+  S.lights = lights.slice(0, count);
+  S.lightCount = S.lights.length;
   S.selLight = 0;
+  setSelectedLight(0);
 }
 function syncSelectedLightFromS(){
   const L = S.lights && S.lights[S.selLight];
   if(L) for(const k of LIGHT_FIELDS) L[k] = S[k];
 }
 function setSelectedLight(i){
-  if(!S.lights) return;
-  S.selLight = clamp(Math.round(i), 0, S.lightCount - 1);
+  if(!S.lights || !S.lights.length) return;
+  S.selLight = clamp(Math.round(i), 0, S.lights.length - 1);
   const L = S.lights[S.selLight];
   if(L) for(const k of LIGHT_FIELDS) S[k] = L[k];
+}
+function nextNewLight(){
+  syncSelectedLightFromS();
+  const src = EXTRA_LIGHT_DEFAULTS.find(d => !S.lights.some(L => L._slot === d._slot)) || {
+    _slot:'custom', name:'新光源', lampX:0, lampY:6, lampZ:-4, lampPower:0.5, lampTemp:6500,
+    coneHalf:180, coneTilt:0, coneAz:0, coneSoft:0, coneSoftPow:1,
+  };
+  const L = copyLight(src, uniqueLightName(src.name));
+  L.name = uniqueLightName(src.name);
+  return L;
+}
+function addLight(){
+  if(!S.lights || S.lights.length >= MAX_LIGHTS) return false;
+  syncSelectedLightFromS();
+  S.lights.push(nextNewLight());
+  S.lightCount = S.lights.length;
+  S.selLight = S.lights.length - 1;
+  setSelectedLight(S.selLight);
+  return true;
+}
+function deleteLight(i){
+  if(!S.lights || S.lights.length <= 1) return false;
+  const idx = clamp(Math.round(i), 0, S.lights.length - 1);
+  syncSelectedLightFromS();
+  S.lights.splice(idx, 1);
+  S.lightCount = S.lights.length;
+  if(S.selLight > idx) S.selLight--;
+  S.selLight = clamp(S.selLight, 0, S.lightCount - 1);
+  setSelectedLight(S.selLight);
+  return true;
+}
+function setLightCount(count){
+  count = clamp(Math.round(count), 1, MAX_LIGHTS);
+  syncSelectedLightFromS();
+  while(S.lights.length > count) S.lights.pop();
+  while(S.lights.length < count) S.lights.push(nextNewLight());
+  S.lightCount = S.lights.length;
+  S.selLight = clamp(S.selLight, 0, S.lightCount - 1);
+  setSelectedLight(S.selLight);
 }
 initLightsFromState();
 function sampleLut(data, theta, phi, out, outOff){
@@ -977,12 +1069,8 @@ function glintGainPerCrystal(){
   return S.nearBrightness * NEAR_BRIGHT_UNIT * particleSampleWeight;
 }
 const RANGE_BINDINGS = [
-  ['lampX', 'lampX', v => v.toFixed(1) + ' m'],
-  ['lampY', 'lampY', v => v.toFixed(1) + ' m'],
-  ['lampZ', 'lampZ', v => v.toFixed(1) + ' m'],
   ['lampPower', 'lampPower', v => v.toFixed(2) + '×'],
   ['lampTemp', 'lampTemp', v => Math.round(v) + ' K'],
-  ['lightCount', 'lightCount', v => Math.round(v) + ' 盏'],
   ['coneHalf', 'coneHalf', v => v >= 179.95 ? '180° · 全向' : v.toFixed(1) + '°'],
   ['coneTilt', 'coneTilt', v => Math.round(v) + '°'],
   ['coneAz', 'coneAz', v => Math.round(v) + '°'],
@@ -1073,6 +1161,41 @@ function bindNumber(id){
   });
 }
 for(const id of BOX_IDS) bindNumber(id);
+const LAMP_POS_IDS = ['lampX','lampY','lampZ'];
+function formatLampCoord(v){
+  return Number.isFinite(v) ? String(Math.round(v * 1000) / 1000) : '';
+}
+function syncLampInputs(){
+  for(const id of LAMP_POS_IDS){
+    const el = $(id); if(!el) continue;
+    el.value = formatLampCoord(S[id]);
+  }
+}
+function bindLampInput(id){
+  const el = $(id); if(!el) return;
+  const lim = LIGHT_POS_LIMITS[id];
+  el.min = String(lim[0]); el.max = String(lim[1]);
+  el.addEventListener('input', () => {
+    if(!controlsLive) return;
+    const n = Number(el.value);
+    if(el.value.trim() !== '' && Number.isFinite(n)){
+      S[id] = clamp(n, lim[0], lim[1]);
+      syncSelectedLightFromS();
+      renderLightList();
+    }
+  });
+  el.addEventListener('change', () => {
+    if(!controlsLive) return;
+    let n = Number(el.value);
+    if(!Number.isFinite(n)) n = S[id];
+    n = clamp(n, lim[0], lim[1]);
+    S[id] = n;
+    el.value = formatLampCoord(n);
+    syncSelectedLightFromS();
+    renderLightList();
+  });
+}
+for(const id of LAMP_POS_IDS) bindLampInput(id);
 
 // ── Scene geometry: hand-built timber cabins and snowy ridges ────────────────
 // The scene stays deliberately stylised, but the surfaces now carry real
@@ -2121,7 +2244,7 @@ function lampConeStateFor(L){
 }
 function activeLightStates(){
   syncSelectedLightFromS();
-  const n = clamp(Math.round(S.lightCount), 1, MAX_LIGHTS);
+  const n = Math.min(MAX_LIGHTS, S.lights ? S.lights.length : 0);
   const out = [];
   for(let i = 0; i < n; i++){
     const L = S.lights[i];
@@ -4660,11 +4783,24 @@ function renderFrame(time){
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE); gl.depthMask(false);
   use(P.lamp);
   um4(P.lamp,'uViewProj',mat4Mul(cam.proj,cam.view));
-  u1f(P.lamp,'uGlowPx',Math.max(44,Math.min(180,RT.h*0.16)));
+  // The halo is an emissive marker, not an object in the ray-marched volume.
+  // Give it a fixed world-space angular footprint: it shrinks as the lamp is
+  // moved away from the camera, with explicit pixel and brightness caps. Near
+  // lamps grow until the pixel cap; far lamps fade by inverse-square distance.
+  const maxGlowPx = Math.min(180, RT.h * 0.16);
+  const focalPx = 0.5 * RT.h / Math.max(cam.tanHalf, 1e-4);
   gl.bindVertexArray(emptyVao);
   for(const L of lightStates){
+    const dx = L.pos[0] - cam.eye[0], dy = L.pos[1] - cam.eye[1], dz = L.pos[2] - cam.eye[2];
+    const d = Math.max(Math.hypot(dx, dy, dz), 0.1);
+    const glowPx = clamp(2.0 * GLOW_WORLD_RADIUS * focalPx / d, GLOW_MIN_PX, maxGlowPx);
+    const powerGain = clamp(L.power / GLOW_REF_POWER, 0, 1);
+    const distGain = clamp((GLOW_REF_DISTANCE / d) * (GLOW_REF_DISTANCE / d), GLOW_MIN_GAIN, GLOW_MAX_GAIN);
+    const glowGain = powerGain * distGain;
+    if(glowGain <= 0.0001) continue;
+    u1f(P.lamp,'uGlowPx',glowPx);
     u3f(P.lamp,'uPointPos',L.pos);
-    u3f(P.lamp,'uPointColor',mul3(L.color,3.2));
+    u3f(P.lamp,'uPointColor',mul3(L.color, 3.2 * glowGain));
     gl.drawArrays(gl.POINTS,0,1);
   }
   gl.bindVertexArray(null);
@@ -4945,23 +5081,72 @@ $('lut3dFile').addEventListener('change', async ()=>{
 $('btnResetLut3d').addEventListener('click', ()=>{
   if(confirm('重新载入页面并恢复内嵌默认 3D LUT？当前页面的其他未保存设置也会重置。')) location.reload();
 });
+function lightDisplayName(L, i){
+  const raw = L && typeof L.name === 'string' ? L.name.trim() : '';
+  return raw || ('光源 ' + (i + 1));
+}
+function lightDotColor(L){
+  const c = kelvinLinear(L.lampTemp);
+  const srgb = v => Math.round(255 * Math.pow(clamp(v, 0, 1), 1 / 2.2));
+  return `rgb(${srgb(c[0])},${srgb(c[1])},${srgb(c[2])})`;
+}
+function lightRowMeta(L){
+  return 'X ' + formatLampCoord(L.lampX) + ' · Y ' + formatLampCoord(L.lampY) +
+    ' · Z ' + formatLampCoord(L.lampZ) + ' · ' + Number(L.lampPower || 0).toFixed(2) + '×';
+}
+function renderLightList(){
+  const list = $('lightList'); if(!list || !S.lights) return;
+  list.textContent = '';
+  for(let i = 0; i < S.lights.length; i++){
+    const L = S.lights[i];
+    const row = document.createElement('div');
+    row.className = 'lightRow' + (i === S.selLight ? ' on' : '');
+    row.dataset.index = String(i);
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', i === S.selLight ? 'true' : 'false');
+    row.tabIndex = 0;
+    const swatch = document.createElement('span');
+    swatch.className = 'lightSwatch';
+    swatch.style.setProperty('--lampColor', lightDotColor(L));
+    swatch.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.className = 'lightRowText';
+    const name = document.createElement('span');
+    name.className = 'lightRowName';
+    name.textContent = lightDisplayName(L, i);
+    const meta = document.createElement('span');
+    meta.className = 'lightRowMeta';
+    meta.textContent = lightRowMeta(L);
+    text.append(name, meta);
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'lightRowDel';
+    del.dataset.lightDelete = String(i);
+    del.textContent = '×';
+    del.disabled = S.lights.length <= 1;
+    del.title = del.disabled ? '至少保留 1 盏光源' : '删除此光源';
+    del.setAttribute('aria-label', '删除光源 ' + lightDisplayName(L, i));
+    row.append(swatch, text, del);
+    list.append(row);
+  }
+  const count = $('lightListCount');
+  if(count) count.textContent = S.lights.length + ' / ' + MAX_LIGHTS;
+  const add = $('btnAddLight');
+  if(add){
+    add.disabled = S.lights.length >= MAX_LIGHTS;
+    add.title = add.disabled ? '最多 4 盏光源' : '添加一盏光源';
+  }
+}
+function syncLightEditor(){
+  renderLightList();
+  const name = $('lightName');
+  if(name) name.value = S.name || '';
+  syncLampInputs();
+}
 function syncControls(){
   syncAllRanges();
   syncAllNumbers();
-  const lightSel = $('lightSelect');
-  if(lightSel){
-    const count = Math.max(1, Math.min(MAX_LIGHTS, Math.round(S.lightCount)));
-    if(lightSel.dataset.count !== String(count) || !lightSel.options.length){
-      let html = '';
-      for(let i = 0; i < count; i++){
-        const name = (S.lights[i] && S.lights[i].name) || ('光源 ' + (i + 1));
-        html += '<option value="' + i + '">' + name + '</option>';
-      }
-      lightSel.innerHTML = html;
-      lightSel.dataset.count = String(count);
-    }
-    lightSel.value = String(Math.min(S.selLight, count - 1));
-  }
+  syncLightEditor();
   lutSelect.value=S.lutPreset;
   lutSelect.title = lutSelect.selectedOptions[0] ? lutSelect.selectedOptions[0].textContent : '';
   $('projection').value = String(S.projection);
@@ -5012,9 +5197,7 @@ function onParamChange(key){
     S.lampTemp = clamp(S.lampTemp, 1500, 10000);
     syncRange('lampTemp');
   } else if(key==='lightCount'){
-    S.lightCount = clamp(Math.round(S.lightCount), 1, MAX_LIGHTS);
-    if(S.selLight >= S.lightCount) setSelectedLight(S.lightCount - 1);
-    syncRange('lightCount');
+    setLightCount(S.lightCount);
     syncControls();
   } else if(key==='sizeShape'){
     S.sizeShape = clamp(S.sizeShape, SIZE_SHAPE_MIN, SIZE_SHAPE_MAX);
@@ -5028,7 +5211,10 @@ function onParamChange(key){
     rebuildShadow();
     rebuildTargets(true);
   }
-  if(LIGHT_FIELDS.includes(key)) syncSelectedLightFromS();
+  if(LIGHT_FIELDS.includes(key)){
+    syncSelectedLightFromS();
+    renderLightList();
+  }
 }
 function applyScenePreset(name){
   const p=SCENE_PRESETS[name]; if(!p) return;
@@ -5059,10 +5245,44 @@ $('quality').addEventListener('change',e=>{
   onParamChange('quality');
   syncControls();
 });
-$('lightSelect').addEventListener('change',e=>{
-  if(!controlsLive) return;
-  setSelectedLight(Number(e.target.value));
+function selectLightIndex(i){
+  if(!S.lights || i < 0 || i >= S.lights.length) return;
+  setSelectedLight(i);
   syncControls();
+}
+$('lightList').addEventListener('click', e => {
+  const target = e.target instanceof Element ? e.target : null; if(!target) return;
+  const del = target.closest('[data-light-delete]');
+  if(del){ e.preventDefault(); if(deleteLight(Number(del.dataset.lightDelete))) syncControls(); return; }
+  const row = target.closest('.lightRow');
+  if(row) selectLightIndex(Number(row.dataset.index));
+});
+$('lightList').addEventListener('keydown', e => {
+  const target = e.target instanceof Element ? e.target : null; if(!target) return;
+  const row = target.closest('.lightRow');
+  if(row && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); selectLightIndex(Number(row.dataset.index)); }
+});
+$('btnAddLight').addEventListener('click', ()=>{
+  if(!controlsLive) return;
+  if(addLight()){
+    syncControls();
+    const name = $('lightName');
+    if(name){ name.focus(); name.select(); }
+  }
+});
+$('lightName').addEventListener('input', ()=>{
+  if(!controlsLive) return;
+  S.name = $('lightName').value;
+  syncSelectedLightFromS();
+  renderLightList();
+});
+$('lightName').addEventListener('change', ()=>{
+  if(!controlsLive) return;
+  const el = $('lightName');
+  const name = el.value.trim() || ('光源 ' + (S.selLight + 1));
+  el.value = name; S.name = name;
+  syncSelectedLightFromS();
+  renderLightList();
 });
 $('projection').addEventListener('change',e=>{
   if(!controlsLive) return;
@@ -5309,6 +5529,16 @@ window.__DD__ = {
     }
     else if(key==='lutPreset'){ S.lutPreset=val; lutSelect.value=val; onParamChange('lutPreset'); syncControls(); }
     else if(key==='quality'){ S.quality=val; $('quality').value=val; onParamChange('quality'); syncControls(); }
+    else if(key==='lightCount'){ setLightCount(Number(val)); syncControls(); }
+    else if(LIGHT_FIELDS.includes(key)){
+      if(key==='name') S.name = String(val == null ? '' : val);
+      else {
+        const n = Number(val);
+        if(Number.isFinite(n)) S[key] = key in LIGHT_POS_LIMITS ? clamp(n, LIGHT_POS_LIMITS[key][0], LIGHT_POS_LIMITS[key][1]) : n;
+      }
+      onParamChange(key);
+      syncControls();
+    }
     else { S[key]=val; syncControls(); }
   },
   applyScenePreset,
