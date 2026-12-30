@@ -274,7 +274,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>近场亮度</span><output id="nearBrightnessOut"></output></div>
             <input id="nearBrightness" type="range" min="-2" max="0.3010299957" step="0.001"></label>
           <label class="ctrl"><div class="ctrlTop"><span>平均散射亮度</span><output id="farBrightnessOut"></output></div>
-            <input id="farBrightness" type="range" min="0" max="4" step="0.05"></label>
+            <input id="farBrightness" type="range" min="0" max="10" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>冰晶密度</span><output id="crystalDensityOut"></output></div>
             <input id="crystalDensity" type="range" min="0" max="200" step="0.5"></label>
           <label class="ctrl"><div class="ctrlTop"><span>Mie 霾浓度</span><output id="mieHazeOut"></output></div>
@@ -622,7 +622,8 @@ clampCameraPlan();
 S.mieHaze = clamp(S.mieHaze, 0, 200);
 S.nearFar = clamp(S.nearFar, 6, 60);
 S.crystalDensity = clamp(S.crystalDensity, 0, 200);
-S.farBrightness = clamp(S.farBrightness, 0, 4);
+const FAR_BRIGHT_MIN = 0.0, FAR_BRIGHT_MAX = 10.0;
+S.farBrightness = clamp(S.farBrightness, FAR_BRIGHT_MIN, FAR_BRIGHT_MAX);
 S.sizeShape = clamp(S.sizeShape, 0.5, 8);
 for(const k of ['crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax','hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax']) S[k] = clamp(S[k], -1200, 1200);
 S.projection = clamp(Math.round(S.projection), 0, 2);
@@ -836,7 +837,6 @@ function ddsctToFoldedTable(d){
 // default scene at 400k crystals; that total is no longer held constant.
 const NEAR_BRIGHT_UNIT = 0.0125;
 const NEAR_BRIGHT_MIN = 0.01, NEAR_BRIGHT_MAX = 2.0;
-const FAR_BRIGHT_MIN = 0.0, FAR_BRIGHT_MAX = 4.0;
 function fmtNearBrightness(v){
   v = clamp(v, NEAR_BRIGHT_MIN, NEAR_BRIGHT_MAX);
   return (v < 1 ? v.toFixed(3) : v.toFixed(2)) + '×';
