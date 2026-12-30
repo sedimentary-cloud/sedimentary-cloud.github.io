@@ -301,9 +301,9 @@ select:hover,select:focus{border-color:var(--line2)}
             <input id="coneSoftPow" type="range" min="0.25" max="8" step="0.05"></label>
           </div>
           <details class="noteFold"><summary>场景说明</summary><div class="note">院子里的主灯现在落在一根铸铁灯杆上：方形石基脚、铸铁钟形底座、锥形立杆、八道凸起凹槽、四只卷叶托臂、上宽下窄的四片玻璃灯笼、外挑四坡屋顶和铜球尖饰。灯的实际坐标仍是「院子白灯」这组参数，默认色温 6500 K、强度 0.3×（原 1.0× 的 30%）；灯杆与玻璃是固定场景件，不随灯位置滑杆移动，拖动主灯会让光源离开灯罩。灯杆的玻璃和铸铁材质不进任何阴影图，避免点光源被自己的灯罩遮住，尘层光场仍保持原来的全向亮度。公路对面偏左、默认视角左上方另立着一根 13 m 高的单臂钠路灯：方形混凝土基脚、钢底板和 4 个地脚螺栓、4 片三角加劲肋、热镀锌锥形双段钢杆、两处接头箍、黄黑反光警示带、带铰链和锁的检修门、渐细弯臂、椭圆眼镜蛇式灯头、下半钠光灯罩和顶部光控探头。灯头和弯臂不进阴影图；灯杆与基脚会投影。默认钠灯 2000 K、功率 0.7×、光锥半角 90°、倾角 0°、柔边 0，只照下半球；灯头光源中心高度 13 m。钠路灯与灯杆同样是固定场景件，拖动该光源会脱离灯罩。小木屋前的公路是双向沥青路，含白色连续边线、黄色虚线中线、四道深色车辙痕和由地形高度场生成的除雪雪堤；路面材质带一点冷色天空反光，保证在院子灯的 1/r² 范围之外仍能读出路面。</div></details>
-          <details class="noteFold"><summary>多光源说明</summary><div class="note">「光源数量」控制 1–4 盏活动灯，默认 2 盏：6500 K 的「院子白灯」和 2000 K 的「钠路灯」；「编辑光源」选择当前要调的那盏。每盏灯独立保存位置、强度、色温、光锥，但所有灯共用同一张 3D 散射 LUT。每盏灯分别求晶体/采样点的入射方向与高度层、做光锥和点光遮挡、乘 1/r² 与灯色后线性相加。色温是对 6500 K 烘焙表的后验线性 RGB 改色，暖白灯够用；强色光若要求色散角也精确随光谱变化，需要光谱基或重烘。每个灯有一张点光立方体深度图（最多 4 张预分配），灯位不动时复用。体积角度自适应取样的角度坐标仍按主灯（光源 1）生成，额外灯的远场角分辨率不由这个坐标单独保证。</div></details>
+          <details class="noteFold"><summary>多光源说明</summary><div class="note">「光源数量」控制 1–4 盏活动灯，默认 2 盏：6500 K 的「院子白灯」和 2000 K 的「钠路灯」；「编辑光源」选择当前要调的那盏。每盏灯独立保存位置、强度、色温、光锥，但所有灯共用同一张 3D 散射 LUT。每盏灯分别求晶体/采样点的入射方向与高度层、做光锥和点光遮挡、乘 1/r² 与灯色后线性相加。色温是对 6500 K 烘焙表的后验线性 RGB 改色，暖白灯够用；强色光若要求色散角也精确随光谱变化，需要光谱基或重烘。每个灯有一张点光立方体深度图（最多 4 张预分配），灯位不动时复用。远场体积积分为每盏活动灯分别用自己的垂距和最近点做角度换元，各自在到灯散射角上自适应取样。</div></details>
           <details class="noteFold"><summary>光锥说明</summary><div class="note">光锥以灯的位置为顶点。半角是轴线到锥边的角度，180° 为全向；倾角 0° 朝下、90° 水平、180° 朝上；方位 0° 水平指向 −X、+90° 指向 −Z（倾角为 0° 或 180° 时方位不起作用）。柔边是锥边向内的角度比例，柔边幂对 smoothstep 取幂；平台高度按相同规则归一，保持锥内总能量。圆锥过滤同时作用于场景直接受光、离散光点和平均散射。离散光点在 CPU 阶段先跳过不与圆锥相交的 1 m 晶胞，只生成/更新相交晶胞；活动槽在大面积变窄时会重排到连续低索引，使 GPU 绘制的实例数同步下降，着色器再按逐粒子权重剔除；平均散射在每个采样点先算锥权重，锥外跳过 LUT 与点光遮挡查询，仍计算消光。默认半角 180°、柔边 0，行为与没有光锥相同。</div></details>
-          <details class="noteFold"><summary>实验页说明</summary><div class="note">当前是独立验证页：没有月光，场景的主照明来自同一调光系统中的 1–4 盏点光源（默认 2 盏：6500 K 院子白灯 + 2000 K 钠路灯）。3D LUT 以光源方向高度角为第三维，每层基本沿用现有 901 × 451 角度网格，层间按 1° 步进插值。本版表是水平片晶取向、天顶展宽 1.5°（并混入 10% 不规则灰体），来源光源高度 0–89°；烘焙时的太阳不是点，而是直径 0.532° 的圆盘。水平片晶上下镜像对称，所以灯在晶体下方时把入射方向和出射方向一起关于水平面镜像，仍查同一组 0–89° 层；灯高只改变入射方向，不需要额外的下半球表。所有灯和晶体共享同一张散射核；每盏灯分别按自己的入射方向/高度层查表，再乘强度、距离平方反比、可见性和颜色后相加。光点和平均散射都采样从灯位实时渲染的立方体深度图（每个方向面 1024²，低画质 512²）；深度图使用完整场景网格，所以灯柱会被真实的屋顶、山墙、围栏和地形轮廓截断，不再使用粗略包围盒。灯位不动时不重绘，拖动灯位时下一帧刷新。场景表面的点光直接受光仍没有接入这套阴影。连续平均层另用一张 226 × 113 的低角度分辨率核；体积积分按到灯方向的散射角自适应取样，靠近最近灯方向的采样自动加密，因此灯调到 8 m 时不会靠堆高全局步数来消条纹。</div></details>
+          <details class="noteFold"><summary>实验页说明</summary><div class="note">当前是独立验证页：没有月光，场景的主照明来自同一调光系统中的 1–4 盏点光源（默认 2 盏：6500 K 院子白灯 + 2000 K 钠路灯）。3D LUT 以光源方向高度角为第三维，每层基本沿用现有 901 × 451 角度网格，层间按 1° 步进插值。本版表是水平片晶取向、天顶展宽 1.5°（并混入 10% 不规则灰体），来源光源高度 0–89°；烘焙时的太阳不是点，而是直径 0.532° 的圆盘。水平片晶上下镜像对称，所以灯在晶体下方时把入射方向和出射方向一起关于水平面镜像，仍查同一组 0–89° 层；灯高只改变入射方向，不需要额外的下半球表。所有灯和晶体共享同一张散射核；每盏灯分别按自己的入射方向/高度层查表，再乘强度、距离平方反比、可见性和颜色后相加。光点和平均散射都采样从灯位实时渲染的立方体深度图（每个方向面 1024²，低画质 512²）；深度图使用完整场景网格，所以灯柱会被真实的屋顶、山墙、围栏和地形轮廓截断，不再使用粗略包围盒。灯位不动时不重绘，拖动灯位时下一帧刷新。场景表面的点光直接受光仍没有接入这套阴影。连续平均层另用一张 226 × 113 的低角度分辨率核；体积积分对每盏活动灯分别按自己的到灯散射角自适应取样，各自靠近该灯的最短距离时自动加密，因此灯调到 8 m 时不会靠堆高全局步数来消条纹。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -3104,50 +3104,54 @@ void main(){
   // Integrate every positive density. A small sigma cutoff here used to make
   // the whole far halo pop in around 33 crystals/m³ instead of fading in.
   if(tStop>tStart+0.05 && uDustSigma>0.0){
-    // Integrate in scattering angle for point-light rays. Along a camera ray
-    // the angle to the lamp changes quickly near the closest approach, so a
-    // fixed step in t (even a log grid) needs hundreds of samples to avoid
-    // banding. Uniform theta sampling puts the samples where the halo lobes
-    // are sharp; dt = b/sin(theta)^2 dtheta is the exact change of variable.
+    // Integrate each point-light term in its own scattering-angle coordinate.
+    // For light i the exact change of variable is
+    //   dt = b_i / sin(theta_i)^2 * dtheta_i,
+    // where b_i is the perpendicular distance from the camera ray to light i
+    // and tClosest_i is its closest-approach parameter. A shared grid built
+    // from light 0 cannot resolve the 1/r^2 and phase peaks of the other
+    // lamps when their closest approaches fall between those samples.
+    // Phase and visibility are still evaluated once per active light per
+    // interval; only the coordinate mapping and density lookup are redone.
     float logSpan=log(tStop/tStart);
     float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
-    vec3 toLamp=uLampPos[0]-uCamPos;
-    float tClosest=dot(toLamp,rd);
-    float b=sqrt(max(dot(toLamp,toLamp)-tClosest*tClosest,0.0));
-    bool useAngle=b>0.05;
-    float thetaA=atan(b,tClosest-tStart);
-    float thetaB=atan(b,tClosest-tStop);
     vec3 tauScatter=vec3(0.0);
     float tauExtinct=0.0;
-    for(int i=0;i<128;i++){
-      if(i>=uVolSteps) break;
-      float u0=float(i)/float(uVolSteps), u1=float(i+1)/float(uVolSteps);
-      float tA,tB,tDensity,t1,t2,w1,w2,quad;
-      if(useAngle){
-        float thA=thetaA+(thetaB-thetaA)*u0, thB=thetaA+(thetaB-thetaA)*u1;
-        float thD=thetaA+(thetaB-thetaA)*(float(i)+jitter)/float(uVolSteps);
-        float th1=thA+(thB-thA)*0.2113248654, th2=thA+(thB-thA)*0.7886751346;
-        float sA=sin(thA),sB=sin(thB),sD=sin(thD),s1=sin(th1),s2=sin(th2);
-        tA=tClosest-b*cos(thA)/sA; tB=tClosest-b*cos(thB)/sB;
-        tDensity=tClosest-b*cos(thD)/sD;
-        t1=tClosest-b*cos(th1)/s1; t2=tClosest-b*cos(th2)/s2;
-        w1=b/(s1*s1); w2=b/(s2*s2); quad=0.5*(thB-thA);
-      }else{
-        tA=tStart*exp(logSpan*u0); tB=tStart*exp(logSpan*u1);
-        tDensity=tA+(tB-tA)*jitter;
-        t1=tA+(tB-tA)*0.2113248654; t2=tA+(tB-tA)*0.7886751346;
-        w1=1.0; w2=1.0; quad=0.5*(tB-tA);
-      }
-      vec3 p=uCamPos+rd*tDensity;
-      vec3 wind=uWindAdvect;
-      float n=0.72+0.28*noise3(p*vec3(0.27,0.33,0.27)-wind);
-      float n2=0.83+0.17*noise3(p*vec3(0.75,0.80,0.70)+wind*1.9);
-      // Deterministic two-point Gauss quadrature of the sharply varying phase.
-      // Per-pixel jitter stays on density only.
-      vec3 p1=uCamPos+rd*t1;
-      vec3 p2=uCamPos+rd*t2;
-      for(int li=0;li<MAX_LIGHTS;li++){
-        if(li>=uLightCount) break;
+    for(int li=0;li<MAX_LIGHTS;li++){
+      if(li>=uLightCount) break;
+      vec3 toLamp=uLampPos[li]-uCamPos;
+      float tClosest=dot(toLamp,rd);
+      float b=sqrt(max(dot(toLamp,toLamp)-tClosest*tClosest,0.0));
+      bool useAngle=b>0.05;
+      float thetaA=atan(b,tClosest-tStart);
+      float thetaB=atan(b,tClosest-tStop);
+      for(int i=0;i<128;i++){
+        if(i>=uVolSteps) break;
+        float u0=float(i)/float(uVolSteps), u1=float(i+1)/float(uVolSteps);
+        float tA,tB,tDensity,t1,t2,w1,w2,quad;
+        if(useAngle){
+          float thA=thetaA+(thetaB-thetaA)*u0, thB=thetaA+(thetaB-thetaA)*u1;
+          float thD=thetaA+(thetaB-thetaA)*(float(i)+jitter)/float(uVolSteps);
+          float th1=thA+(thB-thA)*0.2113248654, th2=thA+(thB-thA)*0.7886751346;
+          float sA=sin(thA),sB=sin(thB),sD=sin(thD),s1=sin(th1),s2=sin(th2);
+          tA=tClosest-b*cos(thA)/sA; tB=tClosest-b*cos(thB)/sB;
+          tDensity=tClosest-b*cos(thD)/sD;
+          t1=tClosest-b*cos(th1)/s1; t2=tClosest-b*cos(th2)/s2;
+          w1=b/(s1*s1); w2=b/(s2*s2); quad=0.5*(thB-thA);
+        }else{
+          tA=tStart*exp(logSpan*u0); tB=tStart*exp(logSpan*u1);
+          tDensity=tA+(tB-tA)*jitter;
+          t1=tA+(tB-tA)*0.2113248654; t2=tA+(tB-tA)*0.7886751346;
+          w1=1.0; w2=1.0; quad=0.5*(tB-tA);
+        }
+        vec3 p=uCamPos+rd*tDensity;
+        vec3 wind=uWindAdvect;
+        float n=0.72+0.28*noise3(p*vec3(0.27,0.33,0.27)-wind);
+        float n2=0.83+0.17*noise3(p*vec3(0.75,0.80,0.70)+wind*1.9);
+        // Deterministic two-point Gauss quadrature of the sharply varying phase.
+        // Per-pixel jitter stays on density only.
+        vec3 p1=uCamPos+rd*t1;
+        vec3 p2=uCamPos+rd*t2;
         float cw1=lightConeWeight(p1,li);
         float cw2=lightConeWeight(p2,li);
         if(cw1>0.0 || cw2>0.0){
@@ -3163,8 +3167,10 @@ void main(){
           }
           tauScatter+=uLampColor[li]*n*n2*uLampPower[li]*quad*lvis*phSum;
         }
+        // Extinction is light-independent. Accumulate it once, on light 0's
+        // partition (which spans the same ray interval).
+        if(li==0) tauExtinct+=n*n2*(tB-tA);
       }
-      tauExtinct+=n*n2*(tB-tA);
     }
     // This gain only scales the far scattered glow. Density still sets the
     // extinction so the near/far brightness ratio can change independently.
