@@ -479,7 +479,7 @@ select:hover,select:focus{border-color:var(--line2)}
               <option value="2">等面积鱼眼</option>
             </select></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">相机采用创造模式飞行：W/S 沿视线前后，A/D 水平平移，空格上升，Shift 下降。默认速度 5 m/s，快速双击 W 在 5 与 25 m/s 之间切换；再次双击 W、按 Esc、R 或双击画面复位都会退出疾飞。地图可活动范围是以雪院为中心的圆柱形空域，水平半径 1040 m、最高 160 m，可以飞到群山和山顶；雪面与山体高度共同约束离地净空。三座木屋（包括屋顶、门廊）和两段围栏按实际高度设有不可穿越的空气墙，相机中心与几何表面保留约 0.3 m 的间距，不会穿进房子或围栏。桌面鼠标视角只用指针锁定，鼠标拖动不再转向，复位或捕获失败后也不会回退到拖动；若鼠标已由 Esc 释放，点击画面重新捕获。触屏仍可拖动转向；按 R 或双击画面复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；合焦光点按约 0.05° 的固定角尺寸换算成像素，55° FOV / 800 px 高时约 0.68 px，大 FOV 下会随有效焦距变小（最低约 0.24 px）。闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的圆形散景；动态模糊会沿屏幕运动方向把这枚圆形扫成圆头胶囊形。近的更亮、更大，远的更暗、更小。合焦高斯与失焦散景的过渡按“几何弥散圈 COC ÷ 合焦 PSF 像素宽度”的相对比值判断，不使用固定的像素 COC 阈值；因此不同 FOV 的景深过渡保持一致，也不会把窄 FOV 的宽高斯和最小半径的 bokeh 盘叠加成“亮芯＋外晕”。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">相机采用创造模式飞行：W/S 沿视线前后，A/D 水平平移，空格上升，Shift 下降。默认速度 5 m/s，快速双击 W 在 5 与 25 m/s 之间切换；再次双击 W、按 Esc、R 或双击画面复位都会退出疾飞。地图可活动范围是以雪院为中心的圆柱形空域，水平半径 1040 m、最高 160 m，可以飞到群山和山顶；雪面与山体高度共同约束离地净空。三座木屋（包括屋顶、门廊）和两段围栏按实际高度设有不可穿越的空气墙，相机中心与几何表面保留约 0.3 m 的间距，不会穿进房子或围栏。桌面鼠标视角只用指针锁定，鼠标拖动不再转向，复位或捕获失败后也不会回退到拖动；若鼠标已由 Esc 释放，点击画面重新捕获。触屏仍可拖动转向；按 R 或双击画面复位朝向和位置。镜头投影可选线性透视、等距鱼眼 r=θ/θmax、等面积鱼眼 r=sin(θ/2)/sin(θmax/2)；线性视场按垂直方向，鱼眼视场按画面对角线定义。光斑大小按薄透镜弥散圆计算：c = (f/N)·f_px·|z−s| / [z(s−f)]；合焦光点按约 0.025° 的固定角尺寸换算成像素，55° FOV / 800 px 高时约 0.34 px，大 FOV 下会随有效焦距变小（最低约 0.24 px）。闪光能量先按 1/z² 与光圈面积缩放，再做高光压缩。合焦是圆点，失焦是镜头光圈的圆形散景；动态模糊会沿屏幕运动方向把这枚圆形扫成圆头胶囊形。近的更亮、更大，远的更暗、更小。合焦高斯与失焦散景的过渡按“几何弥散圈 COC ÷ 合焦 PSF 像素宽度”的相对比值判断，不使用固定的像素 COC 阈值；因此不同 FOV 的景深过渡保持一致，也不会把窄 FOV 的宽高斯和最小半径的 bokeh 盘叠加成“亮芯＋外晕”。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -2013,9 +2013,10 @@ const PARTICLE_CELL_MARGIN = 0.35;
 const FALL_FACTOR_MEAN = 0.51; // old per-crystal mean; normalised so S.fallSpeed is in m/s
 const NEAR_MIN_DIST = 0.75;
 const BASE_GLINT = 300.0, GLINT_ZREF = 10.0, NEAR_PHASE_GAIN = 2.3;
-// The old fixed 0.68 px in-focus glint was defined at 55° FOV on an 800 px high
-// view. Treat it as a fixed angular size so the dot shrinks with wider FOV.
-const GLINT_SIGMA_RAD = 0.68 / (0.5 * 800 / Math.tan(55 * DEG / 2));
+// The original 0.68 px in-focus sigma was defined at 55° FOV on an 800 px high
+// view. Halve the angular sigma so even narrow-FOV focused glints stay compact;
+// the pixel clamp below still prevents it from becoming subpixel at wide FOV.
+const GLINT_SIGMA_RAD = 0.34 / (0.5 * 800 / Math.tan(55 * DEG / 2));
 // Crystals/m^3 -> extinction/m. Reference density 69 reproduces the old farDust
 // calibration (farDensity 7%) without a separate far-density slider.
 const CRYSTAL_SIGMA = (0.0003 * 7 / 100) / 69;
