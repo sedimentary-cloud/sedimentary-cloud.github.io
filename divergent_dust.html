@@ -420,7 +420,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>脉冲色偏</span><output id="pulseTintOut"></output></div>
             <input id="pulseTint" type="range" min="0" max="100" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">每颗近晶的尺度 X 服从均值归一的 Gamma(k, 1/k) 分布，发光强度按 X² 加权并归一化，平均近场亮度不随 k 变化。k 越小，大小差异越大、亮晶更稀疏；k 越大越均匀。默认 k=8.00。近晶位置保存在固定的 1 m 世界晶胞中；平移或旋转相机只改变哪些晶胞在视野内，不会带着闪光一起滑。离开视野的晶胞被回收，新进入的晶胞按同一密度重新生成。每个缓冲槽的局部位置、大小、漂移随机值和两瓣扫动随机值只生成一次，快速旋转时复用它，只重写晶胞的世界基位置，避免因为旋转不断重建大量随机光点。晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。现在上限和默认值都是 500°（约 1.39 帧曝光），用来模拟夜间长曝光拖影；500° 已高于传统 360° 机械快门，是艺术化的可调范围。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形，方向与角速度来自风、下落和视场；帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">每颗近晶的尺度 X 服从均值归一的 Gamma(k, 1/k) 分布，发光强度按 X² 加权并归一化，平均近场亮度不随 k 变化。k 越小，大小差异越大、亮晶更稀疏；k 越大越均匀。默认 k=8.00。近晶位置保存在固定的 1 m 世界晶胞中；平移或旋转相机只改变哪些晶胞在视野内，不会带着闪光一起滑。离开视野的晶胞被回收，新进入的晶胞按同一密度重新生成。每个缓冲槽的局部位置、大小、漂移随机值和两瓣扫动随机值只生成一次，快速旋转时复用它，只重写晶胞的世界基位置，避免因为旋转不断重建大量随机光点。晶面误差放大近晶的角向展宽与闪动偏移；数值越大，单颗晶体的亮斑越弥散、扫动和脉冲的随机偏移越明显，但不重烘散射表。闪光色散放大近晶色散色与白光的分离，不影响远尘 LUT 的烘焙色。闪光扫动随机性 1× 为当前基准；0× 固定扫动中心与速度，2× 将扫动幅度、方向偏移和角速度的随机范围加倍。动态模糊用快门角度表示：曝光时间 = 当前帧间隔 × 角度 / 360；0° 关闭，180° 为半帧曝光，360° 为一帧。现在上限和默认值都是 500°（约 1.39 帧曝光），用来模拟夜间长曝光拖影；500° 已高于传统 360° 机械快门，是艺术化的可调范围。圆形光点沿近晶的屏幕运动方向被扫成圆头胶囊形；方向来自每颗晶体世界坐标轨迹的完整瞬时速度——共同风、下落、局部漂移及漂移方向随渐变风向的转动——再按本帧相机和深度投影到屏幕，视场和深度只影响投影尺度；相机自身运动不计入该速度。帧率越低曝光越长，拖影也越长；暂停时为 0。脉冲闪光在每个 lobe 上独立随机重触发，位置与基础色散不变：频率按每个 lobe 每秒的触发次数计，持续时间为三角形包络的总宽度，强度是脉冲峰值增益的上限。默认约 88% 的脉冲增强 2–4×，12% 沿 8× 到当前强度上限分布；频率或强度设为 0 可关闭。脉冲色偏让每次脉冲新增的亮度随机向长波（偏暖）或短波（偏冷）倾斜，并保持亮度不变；只影响该次脉冲的增量，不改基础闪光、位置或色散。默认 50%，0% 时仍是纯亮度脉冲。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -3393,7 +3393,7 @@ uniform mat4 uView,uProj;
 uniform vec2 uViewport;
 uniform vec3 uCamPos,uCamR,uCamU,uCamF,uWindWorld,uWindWorldDisp;
 uniform vec3 uCrystalMin,uCrystalMax,uHazeMin,uHazeMax;
-uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uChroma,uNearPhaseGain,uGlintBase,uGlintGain,uGlintSigmaRad,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime;
+uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uChroma,uNearPhaseGain,uGlintBase,uGlintGain,uGlintSigmaRad,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uWindAngleRate,uExposureTime;
 uniform float uPulseFrequency,uPulseStrength,uPulseDuration,uPulseTint;
 uniform float uFogDensity;
 out vec2 vLocal;
@@ -3471,8 +3471,14 @@ void main(){
   float jitMag=1.0+aWindJit.y*uDriftRandom*0.25;
   float driftPhase=dot(aLocal.xyz,vec3(0.37,0.41,0.29));
   float windAng=atan(uWindWorld.z,uWindWorld.x);
-  p.xz+=vec2(cos(windAng+jitAng),sin(windAng+jitAng))*(jitMag-1.0)*0.45*sin(uTime*0.63+driftPhase);
-  p.y+=(aLocal.w-1.0)*uDriftRandom*0.25*sin(uTime*0.47+driftPhase*1.37);
+  vec2 driftDir=vec2(cos(windAng+jitAng),sin(windAng+jitAng));
+  float driftAmp=(jitMag-1.0)*0.45;
+  float driftSinX=sin(uTime*0.63+driftPhase);
+  float driftCosX=cos(uTime*0.63+driftPhase);
+  float driftSinY=sin(uTime*0.47+driftPhase*1.37);
+  float driftCosY=cos(uTime*0.47+driftPhase*1.37);
+  p.xz+=driftDir*driftAmp*driftSinX;
+  p.y+=(aLocal.w-1.0)*uDriftRandom*0.25*driftSinY;
   if(any(lessThan(p,uCrystalMin))||any(greaterThan(p,uCrystalMax))){
     gl_Position=vec4(3.0,3.0,3.0,1.0); return;
   }
@@ -3532,8 +3538,15 @@ void main(){
   // avoids an expensive transcendental on every instanced vertex.
   float hazeTau=hazePath*uFogDensity;
   fluxRGB*=1.0-hazeTau*(1.0-hazeTau*(0.5-hazeTau*0.16666667));
-  // Screen-space motion from the local world drift (wind + fall).
-  vec3 worldVel=uWindWorld+vec3(0.0,-uFallSpeed,0.0);
+  // Screen-space motion from the exact time derivative of this crystal's
+  // rendered world position: bulk wind/fall, its local jitter and the
+  // rotation of that jitter direction with the gusting wind. Camera-relative
+  // rotation/translation is intentionally separate from world velocity.
+  vec2 driftPerp=vec2(-driftDir.y,driftDir.x);
+  vec2 driftVelXZ=driftDir*(driftAmp*0.63*driftCosX)
+               +driftPerp*(driftAmp*driftSinX*uWindAngleRate);
+  float driftVelY=(aLocal.w-1.0)*uDriftRandom*0.25*0.47*driftCosY;
+  vec3 worldVel=uWindWorld+vec3(driftVelXZ.x,-uFallSpeed+driftVelY,driftVelXZ.y);
   vec2 ndcVel=vec2(dot(worldVel,uCamR)/(depth*uTanHalf*uAspect),dot(worldVel,uCamU)/(depth*uTanHalf));
   vec2 motionPx=ndcVel*uExposureTime*uViewport*0.5;
   // Both lobes share the same world position, depth, sprite quad and LUT
@@ -4420,6 +4433,14 @@ function windAtTime(t){
   const dir=S.windDir*DEG+clamp(S.windVeer,0,90)*DEG*dirOsc;
   return [Math.cos(dir)*speed,0,Math.sin(dir)*speed];
 }
+function windAngleRateAt(t){
+  // d(atan2(wind.z,wind.x))/dt, in rad/s. At its sweep point only the
+  // tangential component survives (a pure speed change does not turn it).
+  const h=0.001, c=windAtTime(t), a=windAtTime(t-h), b=windAtTime(t+h);
+  const den=c[0]*c[0]+c[2]*c[2];
+  if(den<1e-12) return 0;
+  return (c[0]*(b[2]-a[2])-c[2]*(b[0]-a[0]))/(2*h*den);
+}
 function resetWindDisplacement(t){
   let x=0, z=0;
   t=Math.max(0,Number(t)||0);
@@ -4559,6 +4580,7 @@ function renderFrame(time){
   if(!w || !h) return;
   const sun = sunDirection();
   const windNow = windAtTime(time);
+  const windAngleRate = windAngleRateAt(time);
   const windAdvect = [windDispX*WIND_ADVECT_SCALE,0,windDispZ*WIND_ADVECT_SCALE];
   const particleDisp = particleAdvection();
   const cam = cameraMatrices();
@@ -4728,6 +4750,7 @@ function renderFrame(time){
     u3f(P.particle,'uHazeMin',hazeBox[0]); u3f(P.particle,'uHazeMax',hazeBox[1]); u1f(P.particle,'uFogDensity',fogDensity);
     u3f(P.particle,'uWindWorld',windNow);
     u3f(P.particle,'uWindWorldDisp',particleDisp);
+    u1f(P.particle,'uWindAngleRate',windAngleRate);
     u1f(P.particle,'uTime',time); u1f(P.particle,'uFocus',S.focus); u1f(P.particle,'uFStop',S.fstop);
     u1f(P.particle,'uLensFocal',LENS_FOCAL_M); u1f(P.particle,'uDefect',S.defect);
     u1f(P.particle,'uGlintBase',BASE_GLINT); u1f(P.particle,'uGlintGain',glintGainPerCrystal()); u1f(P.particle,'uGlintSigmaRad',GLINT_SIGMA_RAD); u1f(P.particle,'uZRef',GLINT_ZREF);
