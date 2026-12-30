@@ -14,7 +14,9 @@
 - 三套散射预设：混合钻石尘、水平片晶、随机冰柱；也支持导入 DDSCT/2 散射表。
 - 相机可自由飞行：点击画面捕获鼠标，WASD/空格/Shift 移动，双击 W 切换速度；触屏可拖动。木屋、围栏和山体有飞行碰撞。画布可保存无界面的 PNG。
 
-![雪院里的钻石尘](assets/diamond-dust.png)
+![雪院里的钻石尘](assets/diamond-dust.webp)
+
+[观看 10 秒 720p MP4](assets/diamond-dust.mp4)
 
 ## 发散光钻石尘 · Divergent Dust
 
@@ -25,7 +27,9 @@
 - 「3D 散射 LUT」支持点击导入或拖入 `.ddlut3d`（DDLUT3D/1）文件，也可恢复内置表。`ice_halo.html` 的几何光学模式可直接导出同格式 LUT。
 - 支持保存不含界面的 PNG；触屏可拖动视角。
 
-![发散光钻石尘](assets/divergent-dust.png)
+![发散光钻石尘](assets/divergent-dust.webp)
+
+[观看 10 秒 720p MP4](assets/divergent-dust.mp4)
 
 ## Ice Halo · 冰晶晕
 
