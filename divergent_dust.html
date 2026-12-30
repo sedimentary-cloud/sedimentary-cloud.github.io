@@ -143,6 +143,36 @@ select:hover,select:focus{border-color:var(--line2)}
 .lutImportMsg{margin:5px 0 0;padding:5px 7px;border:1px solid var(--line);border-radius:6px;font-size:10px;line-height:1.45;
   color:var(--dim);background:rgba(9,18,29,.5);overflow-wrap:anywhere}
 .lutImportMsg.err{color:#ffb7ad;border-color:rgba(255,137,121,.35)}
+.lut3dCard{margin-top:8px;padding:10px;border:1px solid rgba(137,194,226,.16);border-radius:12px;
+  background:linear-gradient(150deg,rgba(18,35,52,.94),rgba(8,17,29,.82));
+  box-shadow:inset 0 1px 0 rgba(206,238,255,.035)}
+.lut3dCardHead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 1px 8px}
+.lut3dCardHead strong{font-size:11px;font-weight:550;color:#b6cfe1;letter-spacing:.01em}
+.lut3dBadge{font:9px/1 var(--mono);letter-spacing:.055em;color:#97e3de;padding:4px 6px;border:1px solid rgba(99,210,205,.22);
+  border-radius:5px;background:rgba(63,208,192,.07)}
+.lutDropZone{display:flex;align-items:center;width:100%;gap:10px;padding:10px;text-align:left;color:var(--text);
+  border:1px dashed rgba(136,202,216,.34);border-radius:9px;
+  background:linear-gradient(100deg,rgba(35,76,88,.25),rgba(12,25,39,.35));
+  transition:border-color .16s,background .16s,box-shadow .16s}
+.lutDropZone:hover,.lutDropZone.dragging{border-color:rgba(164,225,255,.7);
+  background:linear-gradient(100deg,rgba(45,94,106,.35),rgba(13,29,44,.46));
+  box-shadow:0 0 0 2px rgba(157,220,255,.045)}
+.lutDropZone:disabled{opacity:.56;cursor:wait}
+.lutDropZone:focus-visible,.lutResetBtn:focus-visible{outline:2px solid rgba(167,232,255,.55);outline-offset:2px}
+.lutDropIcon{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:9px;color:#a4ecec;
+  border:1px solid rgba(117,206,213,.22);background:rgba(63,208,192,.09)}
+.lutDropIcon svg{display:block;width:18px;height:18px}
+.lutDropText{display:flex;flex-direction:column;gap:2px;min-width:0}
+.lutDropText b{font-size:11.5px;font-weight:550;line-height:1.35;letter-spacing:.01em;color:#e9f8fc}
+.lutDropText small{font-size:9.5px;line-height:1.35;color:#728ba1}
+.lutDropArrow{flex:none;margin-left:auto;color:#7894aa;font-size:16px;line-height:1}
+.lut3dFoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:7px}
+.lut3dHint{font-size:9.5px;line-height:1.45;color:#627b91}
+.lutResetBtn{display:inline-flex;align-items:center;gap:4px;flex:none;padding:4px 7px;border:1px solid transparent;
+  border-radius:7px;background:transparent;color:#7e98ad;font-size:10px;
+  transition:color .15s,border-color .15s,background .15s}
+.lutResetBtn:hover{color:#d8f4ff;border-color:var(--line);background:rgba(157,198,232,.06)}
+.lut3dCard .lutImportMsg{margin-top:7px}
 .note{font-size:10px;line-height:1.55;color:var(--dim);margin:5px 0 0}
 .note b{color:#a5bfd4;font-weight:500}
 .moveHelp{margin:5px 0 3px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;
@@ -279,13 +309,20 @@ select:hover,select:focus{border-color:var(--line2)}
 <details class="sec" open>
         <summary>3D 散射 LUT <span class="tiny">默认 / 可导入</span></summary>
         <div class="secBody">
-          <div class="selectCtrl"><span>3D LUT 文件</span>
-            <div class="lutPick">
-              <button id="btnImportLut3d" type="button" class="importBtn" title="导入 DDLUT3D/1 单文件">导入 .ddlut3d</button>
-              <button id="btnResetLut3d" type="button" class="importBtn" title="刷新页面，恢复内嵌默认 3D LUT（当前页面设置也会重置）">恢复内置</button>
-            </div></div>
-          <input id="lut3dFile" type="file" accept=".ddlut3d,.ddlut,.bin,application/octet-stream" hidden>
-          <div class="lutImportMsg" id="lut3dImportState" hidden></div>
+          <div class="lut3dCard">
+            <div class="lut3dCardHead"><strong>LUT 文件</strong><span class="lut3dBadge">DDLUT3D/1</span></div>
+            <button id="btnImportLut3d" type="button" class="lutDropZone" title="导入 DDLUT3D/1 单文件（也可以把文件拖到这里）">
+              <span class="lutDropIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 15v3.2c0 1 .8 1.8 1.8 1.8h10.4c1 0 1.8-.8 1.8-1.8V15"/></svg></span>
+              <span class="lutDropText"><b>导入 .ddlut3d</b><small>点击选择，或把文件拖到这里</small></span>
+              <span class="lutDropArrow" aria-hidden="true">›</span>
+            </button>
+            <input id="lut3dFile" type="file" accept=".ddlut3d,.ddlut,.bin,application/octet-stream" hidden>
+            <div class="lutImportMsg" id="lut3dImportState" aria-live="polite" hidden></div>
+            <div class="lut3dFoot">
+              <span class="lut3dHint">仅当前会话生效</span>
+              <button id="btnResetLut3d" type="button" class="lutResetBtn" title="刷新页面，恢复内嵌默认 3D LUT（当前页面设置也会重置）">↺ 恢复内置</button>
+            </div>
+          </div>
           <details class="noteFold"><summary>DDLUT3D/1 导入格式</summary><div class="note">面向发散散射表，不是调色 LUT。单文件：8 B ASCII 魔数 <b>DDLUT3D\0</b> + uint32LE 头长度 + UTF-8 JSON 头 + RGB8 载荷。载荷顺序是 <b>alt → theta → phi → RGB</b>；q=0 表示精确零，q&gt;0 解码为 <b>exp(lo + (q−1)/254 × (hi−lo))</b>。θ、φ 归一化到 0…π（φ 为折叠后的 |φ|），altDeg = altMinDeg + altIndex × altStepDeg。JSON 头必填 format="DDLUT3D/1", encoding="rgb8log", thetaBins, phiBins, altCount, altMinDeg, altStepDeg, lo[3], hi[3]；name 可选，缺省用文件名。可选 coarseThetaBins + coarsePhiBins，两者同时出现时载荷末尾再跟低阶 RGB8 数组，否则运行时按约 1/4 分辨率在<b>线性域</b>区域平均派生。导入会立即替换当前活动 3D LUT；刷新或「恢复内置」回到内嵌默认表。完整约定和生成示例见 <a href="DDLUT3D-FORMAT.md">DDLUT3D-FORMAT.md</a>。</div></details>
         </div>
       </details>
@@ -4671,6 +4708,31 @@ async function handleImportLut3dFile(file){
 $('btnImportLut3d').addEventListener('click', ()=>{
   const fin = $('lut3dFile'); fin.value = ''; fin.click();
 });
+{
+  const drop = $('btnImportLut3d');
+  let dragDepth = 0;
+  drop.addEventListener('dragenter', e=>{
+    e.preventDefault();
+    dragDepth++;
+    drop.classList.add('dragging');
+  });
+  drop.addEventListener('dragover', e=>{
+    e.preventDefault();
+    if(e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  });
+  drop.addEventListener('dragleave', e=>{
+    e.preventDefault();
+    dragDepth = Math.max(0, dragDepth - 1);
+    if(!dragDepth) drop.classList.remove('dragging');
+  });
+  drop.addEventListener('drop', async e=>{
+    e.preventDefault();
+    dragDepth = 0;
+    drop.classList.remove('dragging');
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if(file) await handleImportLut3dFile(file);
+  });
+}
 $('lut3dFile').addEventListener('change', async ()=>{
   const fin = $('lut3dFile'), file = fin.files && fin.files[0];
   if(file) await handleImportLut3dFile(file);
