@@ -236,15 +236,19 @@ select:hover,select:focus{border-color:var(--line2)}
         </div>
         <a class="ghostLink" href="./">← 随笔</a>
       </div>
-      <p class="tagline">有限距离的点光源，把每颗晶体看到的入射方向变成 3D 散射核的一层。</p>
+      <p class="tagline">有限距离的点光源（最多 4 盏），把每颗晶体看到的入射方向变成 3D 散射核的一层。</p>
       <div class="note" id="lut3dStatus" style="margin:5px 0 0">3D LUT 载入中…</div>
     </header>
 
     <div class="sideScroll">
 <details class="sec" open>
-        <summary>点光源 <span class="tiny">单一暖灯 / 仅灯光</span></summary>
+        <summary>点光源 <span class="tiny">1–4 盏 / 共用 LUT / 仅灯光</span></summary>
         <div class="secBody">
           <div class="ctrlGrid">
+          <label class="ctrl"><div class="ctrlTop"><span>光源数量</span><output id="lightCountOut"></output></div>
+            <input id="lightCount" type="range" min="1" max="4" step="1"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>编辑光源</span></div>
+            <select id="lightSelect" aria-label="选择要编辑的光源"></select></label>
           <label class="ctrl"><div class="ctrlTop"><span>灯 X</span><output id="lampXOut"></output></div>
             <input id="lampX" type="range" min="-30" max="30" step="0.1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>灯高 Y</span><output id="lampYOut"></output></div>
@@ -253,6 +257,8 @@ select:hover,select:focus{border-color:var(--line2)}
             <input id="lampZ" type="range" min="-35" max="5" step="0.1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>灯光强度</span><output id="lampPowerOut"></output></div>
             <input id="lampPower" type="range" min="0" max="4" step="0.05"></label>
+          <label class="ctrl"><div class="ctrlTop"><span>灯色温</span><output id="lampTempOut"></output></div>
+            <input id="lampTemp" type="range" min="1500" max="10000" step="50"></label>
           <label class="ctrl"><div class="ctrlTop"><span>光锥半角</span><output id="coneHalfOut"></output></div>
             <input id="coneHalf" type="range" min="0.1" max="180" step="0.1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>光锥倾角</span><output id="coneTiltOut"></output></div>
@@ -264,8 +270,9 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>柔边幂</span><output id="coneSoftPowOut"></output></div>
             <input id="coneSoftPow" type="range" min="0.25" max="8" step="0.05"></label>
           </div>
+          <details class="noteFold"><summary>多光源说明</summary><div class="note">「光源数量」控制 1–4 盏活动灯；「编辑光源」选择当前要调的那盏。每盏灯独立保存位置、强度、色温、光锥，但所有灯共用同一张 3D 散射 LUT。每盏灯分别求晶体/采样点的入射方向与高度层、做光锥和点光遮挡、乘 1/r² 与灯色后线性相加。色温是对 6500 K 烘焙表的后验线性 RGB 改色，暖白灯够用；强色光若要求色散角也精确随光谱变化，需要光谱基或重烘。每个灯有一张点光立方体深度图（最多 4 张预分配），灯位不动时复用。体积角度自适应取样的角度坐标仍按主灯（光源 1）生成，额外灯的远场角分辨率不由这个坐标单独保证。</div></details>
           <details class="noteFold"><summary>光锥说明</summary><div class="note">光锥以灯的位置为顶点。半角是轴线到锥边的角度，180° 为全向；倾角 0° 朝下、90° 水平、180° 朝上；方位 0° 水平指向 −X、+90° 指向 −Z（倾角为 0° 或 180° 时方位不起作用）。柔边是锥边向内的角度比例，柔边幂对 smoothstep 取幂；平台高度按相同规则归一，保持锥内总能量。圆锥过滤同时作用于场景直接受光、离散光点和平均散射。离散光点在 CPU 阶段先跳过不与圆锥相交的 1 m 晶胞，只生成/更新相交晶胞；活动槽在大面积变窄时会重排到连续低索引，使 GPU 绘制的实例数同步下降，着色器再按逐粒子权重剔除；平均散射在每个采样点先算锥权重，锥外跳过 LUT 与点光遮挡查询，仍计算消光。默认半角 180°、柔边 0，行为与没有光锥相同。</div></details>
-          <details class="noteFold"><summary>实验页说明</summary><div class="note">当前是独立验证页：没有月光，场景的主照明只有这盏暖白点光源。3D LUT 以光源方向高度角为第三维，每层基本沿用现有 901 × 451 角度网格，层间按 1° 步进插值。本版表是水平片晶取向、天顶展宽 1.5°（并混入 10% 不规则灰体），来源光源高度 0–89°；烘焙时的太阳不是点，而是直径 0.532° 的圆盘。水平片晶上下镜像对称，所以灯在晶体下方时把入射方向和出射方向一起关于水平面镜像，仍查同一组 0–89° 层；灯高 2 m、晶体到 300 m 不需要额外的下半球表。所有晶体共享同一张散射核；光源强度、距离平方反比、可见性和颜色由灯光逐盏相乘。光点和平均散射都采样从灯位实时渲染的立方体深度图（每个方向面 1024²，低画质 512²）；深度图使用完整场景网格，所以灯柱会被真实的屋顶、山墙、围栏和地形轮廓截断，不再使用粗略包围盒。灯位不动时不重绘，拖动灯位时下一帧刷新。场景表面的点光直接受光仍没有接入这套阴影。连续平均层另用一张 226 × 113 的低角度分辨率核；体积积分按到灯方向的散射角自适应取样，靠近最近灯方向的采样自动加密，因此灯调到 8 m 时不会靠堆高全局步数来消条纹。</div></details>
+          <details class="noteFold"><summary>实验页说明</summary><div class="note">当前是独立验证页：没有月光，场景的主照明来自同一调光系统中的 1–4 盏暖白点光源（默认 1 盏）。3D LUT 以光源方向高度角为第三维，每层基本沿用现有 901 × 451 角度网格，层间按 1° 步进插值。本版表是水平片晶取向、天顶展宽 1.5°（并混入 10% 不规则灰体），来源光源高度 0–89°；烘焙时的太阳不是点，而是直径 0.532° 的圆盘。水平片晶上下镜像对称，所以灯在晶体下方时把入射方向和出射方向一起关于水平面镜像，仍查同一组 0–89° 层；灯高 2 m、晶体到 300 m 不需要额外的下半球表。所有灯和晶体共享同一张散射核；每盏灯分别按自己的入射方向/高度层查表，再乘强度、距离平方反比、可见性和颜色后相加。光点和平均散射都采样从灯位实时渲染的立方体深度图（每个方向面 1024²，低画质 512²）；深度图使用完整场景网格，所以灯柱会被真实的屋顶、山墙、围栏和地形轮廓截断，不再使用粗略包围盒。灯位不动时不重绘，拖动灯位时下一帧刷新。场景表面的点光直接受光仍没有接入这套阴影。连续平均层另用一张 226 × 113 的低角度分辨率核；体积积分按到灯方向的散射角自适应取样，靠近最近灯方向的采样自动加密，因此灯调到 8 m 时不会靠堆高全局步数来消条纹。</div></details>
         </div>
       </details>
 <details class="sec" open style="display:none">
@@ -555,10 +562,20 @@ const SCENE_PRESETS = {
     defect:10, nearBrightness:0.06, farBrightness:1.0, sizeShape:8.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:12, fstop:5.0, fov:55, exposure:0, bloom:15,
     camX:0, camY:1.72, camZ:11.2, camYaw:0, camPitch:7, projection:0,
-    lampX:0, lampY:2.0, lampZ:-6.5, lampPower:1.0,
+    lampX:0, lampY:2.0, lampZ:-6.5, lampPower:1.0, lampTemp:3200, lightCount:1,
     coneHalf:180, coneTilt:0, coneAz:0, coneSoft:0, coneSoftPow:1.0,
   },
 };
+const MAX_LIGHTS = 4;
+const LIGHT_FIELDS = ['lampX','lampY','lampZ','lampPower','lampTemp','coneHalf','coneTilt','coneAz','coneSoft','coneSoftPow'];
+const EXTRA_LIGHT_DEFAULTS = [
+  { lampX:-3.2, lampY:4.0, lampZ:-2.0, lampPower:0.65, lampTemp:4500,
+    coneHalf:180, coneTilt:0, coneAz:0, coneSoft:0, coneSoftPow:1.0 },
+  { lampX:3.4, lampY:5.0, lampZ:-2.5, lampPower:0.60, lampTemp:2600,
+    coneHalf:180, coneTilt:0, coneAz:0, coneSoft:0, coneSoftPow:1.0 },
+  { lampX:0.0, lampY:9.0, lampZ:-11.0, lampPower:0.50, lampTemp:6500,
+    coneHalf:180, coneTilt:0, coneAz:0, coneSoft:0, coneSoftPow:1.0 },
+];
 const S = Object.assign({ scene:'lamp', view:'both', quality:'auto', paused:false }, SCENE_PRESETS.lamp);
 const QS = new URLSearchParams(location.search);
 const DIAG = QS.get('diag') === '1';
@@ -638,7 +655,7 @@ if(S.scene && SCENE_PRESETS[S.scene]){
   }
 }
 if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
-for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearFar','crystalDensity','mieHaze','defect','nearBrightness','farBrightness','sizeShape','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','pulseTint','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection','crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax','hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax','lampX','lampY','lampZ','lampPower','coneHalf','coneTilt','coneAz','coneSoft','coneSoftPow']){
+for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearFar','crystalDensity','mieHaze','defect','nearBrightness','farBrightness','sizeShape','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','pulseTint','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection','crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax','hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax','lampX','lampY','lampZ','lampPower','lampTemp','lightCount','coneHalf','coneTilt','coneAz','coneSoft','coneSoftPow']){
   if(QS.get(k) !== null && Number.isFinite(Number(QS.get(k)))) S[k] = Number(QS.get(k));
 }
 for(const k in CAM_LIMITS) S[k] = clamp(S[k], CAM_LIMITS[k][0], CAM_LIMITS[k][1]);
@@ -656,11 +673,37 @@ S.windGust = clamp(S.windGust, 0, 100);
 S.windVeer = clamp(S.windVeer, 0, 90);
 S.windPeriod = clamp(S.windPeriod, 3, 60);
 S.driftRandom = clamp(S.driftRandom, 0, 2);
+S.lampTemp = clamp(S.lampTemp, 1500, 10000);
+S.lightCount = clamp(Math.round(S.lightCount), 1, MAX_LIGHTS);
 S.coneHalf = clamp(S.coneHalf, 0.1, 180);
 S.coneTilt = clamp(S.coneTilt, 0, 180);
 S.coneAz = clamp(S.coneAz, -180, 180);
 S.coneSoft = clamp(S.coneSoft, 0, 1);
 S.coneSoftPow = clamp(S.coneSoftPow, 0.25, 8);
+function initLightsFromState(){
+  const lights = [];
+  const primary = {};
+  for(const k of LIGHT_FIELDS) primary[k] = S[k];
+  lights.push(primary);
+  for(const src of EXTRA_LIGHT_DEFAULTS){
+    const o = {};
+    for(const k of LIGHT_FIELDS) o[k] = src[k];
+    lights.push(o);
+  }
+  S.lights = lights;
+  S.selLight = 0;
+}
+function syncSelectedLightFromS(){
+  const L = S.lights && S.lights[S.selLight];
+  if(L) for(const k of LIGHT_FIELDS) L[k] = S[k];
+}
+function setSelectedLight(i){
+  if(!S.lights) return;
+  S.selLight = clamp(Math.round(i), 0, S.lightCount - 1);
+  const L = S.lights[S.selLight];
+  if(L) for(const k of LIGHT_FIELDS) S[k] = L[k];
+}
+initLightsFromState();
 function sampleLut(data, theta, phi, out, outOff){
   const x = clamp(phi / PI * PH - 0.5, 0, PH - 1);
   const y = clamp(theta / PI * TH - 0.5, 0, TH - 1);
@@ -881,6 +924,8 @@ const RANGE_BINDINGS = [
   ['lampY', 'lampY', v => v.toFixed(1) + ' m'],
   ['lampZ', 'lampZ', v => v.toFixed(1) + ' m'],
   ['lampPower', 'lampPower', v => v.toFixed(2) + '×'],
+  ['lampTemp', 'lampTemp', v => Math.round(v) + ' K'],
+  ['lightCount', 'lightCount', v => Math.round(v) + ' 盏'],
   ['coneHalf', 'coneHalf', v => v >= 179.95 ? '180° · 全向' : v.toFixed(1) + '°'],
   ['coneTilt', 'coneTilt', v => Math.round(v) + '°'],
   ['coneAz', 'coneAz', v => Math.round(v) + '°'],
@@ -1789,19 +1834,36 @@ function coneSoftAmp(soft, p){
   }
   return 1 / ((1 - soft) + soft*integral);
 }
-function lampConeState(){
-  const half = clamp(S.coneHalf, 0.1, 180) * DEG;
-  const tilt = clamp(S.coneTilt, 0, 180) * DEG;
-  const az = clamp(S.coneAz, -180, 180) * DEG;
-  const soft = clamp(S.coneSoft, 0, 1);
-  const power = clamp(S.coneSoftPow, 0.25, 8);
+function lampConeStateFor(L){
+  const half = clamp(L.coneHalf, 0.1, 180) * DEG;
+  const tilt = clamp(L.coneTilt, 0, 180) * DEG;
+  const az = clamp(L.coneAz, -180, 180) * DEG;
+  const soft = clamp(L.coneSoft, 0, 1);
+  const power = clamp(L.coneSoftPow, 0.25, 8);
   const axis = [-Math.sin(tilt)*Math.cos(az), -Math.cos(tilt), -Math.sin(tilt)*Math.sin(az)];
   return {
-    axis, lamp: [S.lampX, S.lampY, S.lampZ], half, cosHalf: Math.cos(half), soft, power,
+    axis, lamp: [L.lampX, L.lampY, L.lampZ], half, cosHalf: Math.cos(half), soft, power,
     amp: coneSoftAmp(soft, power),
     enabled: half < Math.PI - 1e-4 || soft > 0,
     cull: half < Math.PI - 1e-4,
   };
+}
+function activeLightStates(){
+  syncSelectedLightFromS();
+  const n = clamp(Math.round(S.lightCount), 1, MAX_LIGHTS);
+  const out = [];
+  for(let i = 0; i < n; i++){
+    const L = S.lights[i];
+    out.push({
+      index: i,
+      pos: [L.lampX, L.lampY, L.lampZ],
+      power: Math.max(0, L.lampPower),
+      temp: L.lampTemp,
+      color: kelvinLinear(L.lampTemp),
+      cone: lampConeStateFor(L),
+    });
+  }
+  return out;
 }
 function particleCellKey(ix,iy,iz){
   return ix + ',' + iy + ',' + iz;
@@ -1859,7 +1921,12 @@ function boundsMayHitCone(lx,ly,lz,hx,hy,hz,cone){
   const angularRadius = Math.asin(Math.min(1, radius/d));
   return ang - angularRadius <= cone.half + 1e-5;
 }
-function particleVisibleCells(cam, disp, box, cone = lampConeState()){
+function boundsMayHitAnyLightCone(lx,ly,lz,hx,hy,hz,lights){
+  for(const s of lights) if(!s.cone.cull) return true;
+  for(const s of lights) if(boundsMayHitCone(lx,ly,lz,hx,hy,hz,s.cone)) return true;
+  return lights.length === 0;
+}
+function particleVisibleCells(cam, disp, box, lights = activeLightStates()){
   const c = PARTICLE_CELL_SIZE, margin = PARTICLE_CELL_MARGIN;
   const blockCells = PARTICLE_CELL_BLOCK, blockSize = c * blockCells;
   const R = S.nearFar + margin;
@@ -1891,7 +1958,7 @@ function particleVisibleCells(cam, disp, box, cone = lampConeState()){
     const px1 = qx1 + disp[0] + margin, py1 = qy1 + disp[1] + margin, pz1 = qz1 + disp[2] + margin;
     if(px1 < box[0][0] || px0 > box[1][0] || py1 < box[0][1] || py0 > box[1][1] ||
        pz1 < box[0][2] || pz0 > box[1][2]) continue;
-    if(!boundsMayHitCone(px0,py0,pz0,px1,py1,pz1,cone)) continue;
+    if(!boundsMayHitAnyLightCone(px0,py0,pz0,px1,py1,pz1,lights)) continue;
     if(aabbOutsidePlanes(planes, qx0-margin, qy0-margin, qz0-margin, qx1+margin, qy1+margin, qz1+margin)) continue;
     const cx0 = bx*blockCells, cx1 = cx0+blockCells-1;
     const cy0 = by*blockCells, cy1 = cy0+blockCells-1;
@@ -1910,7 +1977,7 @@ function particleVisibleCells(cam, disp, box, cone = lampConeState()){
       const cpx1 = cqx1 + disp[0] + margin, cpy1 = cqy1 + disp[1] + margin, cpz1 = cqz1 + disp[2] + margin;
       if(cpx1 < box[0][0] || cpx0 > box[1][0] || cpy1 < box[0][1] || cpy0 > box[1][1] ||
          cpz1 < box[0][2] || cpz0 > box[1][2]) continue;
-      if(!boundsMayHitCone(cpx0,cpy0,cpz0,cpx1,cpy1,cpz1,cone)) continue;
+      if(!boundsMayHitAnyLightCone(cpx0,cpy0,cpz0,cpx1,cpy1,cpz1,lights)) continue;
       if(aabbOutsidePlanes(planes, cqx0-margin, cqy0-margin, cqz0-margin, cqx1+margin, cqy1+margin, cqz1+margin)) continue;
       out.push({ key: particleCellKey(ix,iy,iz), ix, iy, iz });
     }
@@ -1959,7 +2026,7 @@ function addParticleCell(cell, n, maxSlots){
 // Count crystals in C∩near-field∩the wider FOV field. The world cells above
 // provide the sample set; this quadrature only supplies the expected count for
 // diagnostics and the capped-sample brightness weight.
-function updateActiveParticles(cam, disp = particleAdvection(), cone = lampConeState()){
+function updateActiveParticles(cam, disp = particleAdvection(), lights = activeLightStates()){
   const box = crystalBoxBounds();
   const aspect = cam.aspect, tanHalf = cam.tanHalf;
   const f = cam.f, r = cam.r, u = cam.u, eye = cam.eye;
@@ -1998,7 +2065,7 @@ function updateActiveParticles(cam, disp = particleAdvection(), cone = lampConeS
   }
   if(n === 0){ activeParticles = 0; particleDrawCount = 0; particleSampleWeight = 1; return; }
   const maxSlots = Math.max(0, Math.floor(NP_MAX / n));
-  const visible = particleVisibleCells(cam, disp, box, cone);
+  const visible = particleVisibleCells(cam, disp, box, lights);
   const visibleCount = visible.length;
   if(visibleCount > maxSlots){
     for(const c of visible) c.priority = particleCellPriority(c.ix,c.iy,c.iz);
@@ -2097,6 +2164,8 @@ function u1i(pr,n,v){ gl.uniform1i(U(pr,n), v); }
 function u2f(pr,n,a,b){ gl.uniform2f(U(pr,n), a, b); }
 function u3f(pr,n,v){ if(Array.isArray(v) || ArrayBuffer.isView(v)) gl.uniform3f(U(pr,n), v[0],v[1],v[2]); else gl.uniform3f(U(pr,n), v[0], v[1], v[2]); }
 function u4f(pr,n,a,b,c,d){ gl.uniform4f(U(pr,n), a,b,c,d); }
+function u1fv(pr,n,v){ gl.uniform1fv(U(pr,n),v); }
+function u3fv(pr,n,v){ gl.uniform3fv(U(pr,n),v); }
 function um4(pr,n,m){ gl.uniformMatrix4fv(U(pr,n), false, m); }
 function bindTex(unit, texture, target = gl.TEXTURE_2D){
   gl.activeTexture(gl.TEXTURE0 + unit);
@@ -2113,19 +2182,36 @@ function bindLut3D(unit, program, coarseUnit = unit + 1){
   u1f(program, 'uLutAltStep', LUT3D_META.altStepDeg);
   u1f(program, 'uLutAltCount', LUT3D_META.altCount);
 }
-function bindPointShadow(program, unit = 5){
-  bindTex(unit, RT.pointShadowTex, gl.TEXTURE_CUBE_MAP);
-  u1i(program, 'uPointShadow', unit);
+function bindPointShadows(program, unit = 5){
+  for(let i = 0; i < MAX_LIGHTS; i++){
+    bindTex(unit + i, RT.pointShadowTex[i], gl.TEXTURE_CUBE_MAP);
+    u1i(program, 'uPointShadow' + i, unit + i);
+  }
   u1f(program, 'uPointShadowNear', POINT_SHADOW_NEAR);
   u1f(program, 'uPointShadowFar', POINT_SHADOW_FAR);
 }
-function bindLightCone(program, cone){
-  u1f(program, 'uConeEnabled', cone.enabled ? 1 : 0);
-  u3f(program, 'uConeAxis', cone.axis);
-  u1f(program, 'uConeCos', cone.cosHalf);
-  u1f(program, 'uConeSoft', cone.soft);
-  u1f(program, 'uConePow', cone.power);
-  u1f(program, 'uConeAmp', cone.amp);
+function bindLightData(program, lights, powerScale){
+  const pos = new Float32Array(MAX_LIGHTS*3), col = new Float32Array(MAX_LIGHTS*3);
+  const pw = new Float32Array(MAX_LIGHTS), ca = new Float32Array(MAX_LIGHTS*3);
+  const cc = new Float32Array(MAX_LIGHTS), cs = new Float32Array(MAX_LIGHTS);
+  const cp = new Float32Array(MAX_LIGHTS), cam = new Float32Array(MAX_LIGHTS), ce = new Float32Array(MAX_LIGHTS);
+  const count = Math.min(lights.length, MAX_LIGHTS);
+  for(let i = 0; i < count; i++){
+    const L = lights[i], cone = L.cone;
+    pos.set(L.pos, i*3); col.set(L.color, i*3); pw[i] = L.power * powerScale;
+    ca.set(cone.axis, i*3); cc[i] = cone.cosHalf; cs[i] = cone.soft;
+    cp[i] = cone.power; cam[i] = cone.amp; ce[i] = cone.enabled ? 1 : 0;
+  }
+  u1i(program, 'uLightCount', count);
+  u3fv(program, 'uLampPos', pos);
+  u3fv(program, 'uLampColor', col);
+  u1fv(program, 'uLampPower', pw);
+  u3fv(program, 'uConeAxis', ca);
+  u1fv(program, 'uConeCos', cc);
+  u1fv(program, 'uConeSoft', cs);
+  u1fv(program, 'uConePow', cp);
+  u1fv(program, 'uConeAmp', cam);
+  u1fv(program, 'uConeEnabled', ce);
 }
 
 const GLSL_NOISE = `
@@ -2219,36 +2305,46 @@ vec3 lut3dCoarseSample(float theta,float phi,float altDeg){
 }
 `;
 const GLSL_LIGHT_VISIBILITY = `
-uniform highp samplerCube uPointShadow;
+uniform highp samplerCube uPointShadow0,uPointShadow1,uPointShadow2,uPointShadow3;
 uniform float uPointShadowNear,uPointShadowFar;
-float pointLightVisibility(vec3 p, vec3 lampPos){
-  vec3 v=p-lampPos;
+float pointLightVisibility(vec3 p, int li){
+  vec3 v=p-uLampPos[li];
   // Cube faces each use a 90 degree perspective. The eye-space depth along the
   // selected face is the vector's largest axis component.
   float d=max(abs(v.x),max(abs(v.y),abs(v.z)));
   if(d<=uPointShadowNear || d>=uPointShadowFar) return 1.0;
   float depthRef=uPointShadowFar*(d-uPointShadowNear)/((uPointShadowFar-uPointShadowNear)*d);
-  float occluder=texture(uPointShadow,normalize(v)).r;
+  vec3 dir=normalize(v);
+  float occluder;
+  if(li==0) occluder=texture(uPointShadow0,dir).r;
+  else if(li==1) occluder=texture(uPointShadow1,dir).r;
+  else if(li==2) occluder=texture(uPointShadow2,dir).r;
+  else occluder=texture(uPointShadow3,dir).r;
   return occluder < depthRef - 0.00004 ? 0.0 : 1.0;
 }
 `;
 const GLSL_LIGHT_CONE = `
-uniform float uConeEnabled;
-uniform vec3 uConeAxis;
-uniform float uConeCos,uConeSoft,uConePow,uConeAmp;
-float lightConeWeight(vec3 p, vec3 lampPos){
-  if(uConeEnabled<=0.5) return 1.0;
-  vec3 v=p-lampPos;
+#define MAX_LIGHTS ${MAX_LIGHTS}
+uniform int uLightCount;
+uniform vec3 uLampPos[MAX_LIGHTS];
+uniform vec3 uLampColor[MAX_LIGHTS];
+uniform float uLampPower[MAX_LIGHTS];
+uniform vec3 uConeAxis[MAX_LIGHTS];
+uniform float uConeEnabled[MAX_LIGHTS];
+uniform float uConeCos[MAX_LIGHTS],uConeSoft[MAX_LIGHTS],uConePow[MAX_LIGHTS],uConeAmp[MAX_LIGHTS];
+float lightConeWeight(vec3 p, int li){
+  if(uConeEnabled[li]<=0.5) return 1.0;
+  vec3 v=p-uLampPos[li];
   float d=length(v);
   if(d<1e-5) return 1.0;
-  float c=dot(v,uConeAxis)/d;
-  if(c<uConeCos) return 0.0;
-  float t=(1.0-c)/max(1.0-uConeCos,1e-5);
-  if(uConeSoft<=0.0) return uConeAmp;
-  if(t<=1.0-uConeSoft) return uConeAmp;
-  float u=clamp((1.0-t)/uConeSoft,0.0,1.0);
+  float c=dot(v,uConeAxis[li])/d;
+  if(c<uConeCos[li]) return 0.0;
+  float t=(1.0-c)/max(1.0-uConeCos[li],1e-5);
+  if(uConeSoft[li]<=0.0) return uConeAmp[li];
+  if(t<=1.0-uConeSoft[li]) return uConeAmp[li];
+  float u=clamp((1.0-t)/uConeSoft[li],0.0,1.0);
   float sm=u*u*(3.0-2.0*u);
-  return uConeAmp*pow(sm,uConePow);
+  return uConeAmp[li]*pow(sm,uConePow[li]);
 }
 `;
 const FS_VS = `#version 300 es
@@ -2347,8 +2443,6 @@ in vec3 vWorld,vNormal,vColor;
 in vec2 vUV;
 in float vMat,vAux;
 uniform vec3 uCamPos,uSunDir,uSunColor,uSkyAmb,uGroundAmb;
-uniform vec3 uPointPos,uPointColor;
-uniform float uPointPower;
 uniform vec3 uLamp0,uLamp1,uLamp2;
 uniform mat4 uLightVP;
 uniform sampler2D uShadowMap;
@@ -2578,18 +2672,21 @@ void main(){
   vec3 col=albedo*(amb+uSunColor*ndl*vis)+emission;
   col+=lampFill(vWorld,albedo);
   vec3 V=normalize(uCamPos-vWorld);
-  // The divergent-dust page has no moon. This is the only direct light used
-  // for the solid scene (shadow maps are intentionally not wired to it yet).
-  vec3 toPoint=uPointPos-vWorld;
-  float pointR2=max(dot(toPoint,toPoint),0.12);
-  vec3 Lp=toPoint*inversesqrt(pointR2);
-  float pointNdl=max(dot(N,Lp),0.0);
-  float pointCone=lightConeWeight(vWorld,uPointPos);
-  float pointAtt=uPointPower/pointR2*pointCone;
-  col+=albedo*uPointColor*pointNdl*pointAtt;
-  if(vMat<2.5){
-    vec3 Hp=normalize(V+Lp);
-    col+=uPointColor*pow(max(dot(N,Hp),0.0),48.0)*specScale*pointNdl*pointAtt;
+  // The divergent-dust page has no moon. These are the direct lights for the
+  // solid scene (shadow maps are intentionally not wired to them yet).
+  for(int li=0;li<MAX_LIGHTS;li++){
+    if(li>=uLightCount) break;
+    vec3 toPoint=uLampPos[li]-vWorld;
+    float pointR2=max(dot(toPoint,toPoint),0.12);
+    vec3 Lp=toPoint*inversesqrt(pointR2);
+    float pointNdl=max(dot(N,Lp),0.0);
+    float pointCone=lightConeWeight(vWorld,li);
+    float pointAtt=uLampPower[li]/pointR2*pointCone;
+    col+=albedo*uLampColor[li]*pointNdl*pointAtt;
+    if(vMat<2.5){
+      vec3 Hp=normalize(V+Lp);
+      col+=uLampColor[li]*pow(max(dot(N,Hp),0.0),48.0)*specScale*pointNdl*pointAtt;
+    }
   }
   if(vMat<2.5){
     vec3 H=normalize(V+uSunDir);
@@ -2635,19 +2732,18 @@ uniform float uShadowTexel;
 uniform mat4 uMountainLightVP;
 uniform float uMountainShadowTexel;
 uniform vec3 uCamPos,uCamF,uCamR,uCamU,uSunDir,uSunColor,uFogAway,uFogSun,uWindAdvect;
-uniform vec3 uLampPos,uLampColor;
 uniform vec3 uCrystalMin,uCrystalMax,uHazeMin,uHazeMax;
-uniform float uTanHalf,uAspect,uNear,uFar,uDustSigma,uFarBrightness,uFogDensity,uTime,uNearBoundary,uLampPower;
+uniform float uTanHalf,uAspect,uNear,uFar,uDustSigma,uFarBrightness,uFogDensity,uTime,uNearBoundary;
 uniform int uVolSteps;
 out vec4 outColor;
 ${GLSL_NOISE}
 ${GLSL_SHADOW}
 ${GLSL_MOUNTAIN_SHADOW}
 ${GLSL_LUT3D}
-${GLSL_LIGHT_VISIBILITY}
 ${GLSL_LIGHT_CONE}
-vec3 pointScatterPhase(vec3 p,vec3 o){
-  vec3 k=normalize(p-uLampPos);
+${GLSL_LIGHT_VISIBILITY}
+vec3 pointScatterPhase(vec3 p,vec3 o,int li){
+  vec3 k=normalize(p-uLampPos[li]);
   float alt=asin(clamp(-k.y,-1.0,1.0))*57.2957795131;
   // A horizontal plate ensemble has mirror symmetry about the table frame.
   // For a lamp below the sample it is enough to reflect both directions and
@@ -2714,7 +2810,7 @@ void main(){
     // are sharp; dt = b/sin(theta)^2 dtheta is the exact change of variable.
     float logSpan=log(tStop/tStart);
     float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
-    vec3 toLamp=uLampPos-uCamPos;
+    vec3 toLamp=uLampPos[0]-uCamPos;
     float tClosest=dot(toLamp,rd);
     float b=sqrt(max(dot(toLamp,toLamp)-tClosest*tClosest,0.0));
     bool useAngle=b>0.05;
@@ -2749,26 +2845,29 @@ void main(){
       // Per-pixel jitter stays on density only.
       vec3 p1=uCamPos+rd*t1;
       vec3 p2=uCamPos+rd*t2;
-      float cw1=lightConeWeight(p1,uLampPos);
-      float cw2=lightConeWeight(p2,uLampPos);
-      if(cw1>0.0 || cw2>0.0){
-        float lvis=pointLightVisibility(0.5*(p1+p2),uLampPos);
-        vec3 phSum=vec3(0.0);
-        if(cw1>0.0){
-          float r1=max(dot(uLampPos-p1,uLampPos-p1),0.25);
-          phSum+=w1*cw1*pointScatterPhase(p1,-rd)/r1;
+      for(int li=0;li<MAX_LIGHTS;li++){
+        if(li>=uLightCount) break;
+        float cw1=lightConeWeight(p1,li);
+        float cw2=lightConeWeight(p2,li);
+        if(cw1>0.0 || cw2>0.0){
+          float lvis=pointLightVisibility(0.5*(p1+p2),li);
+          vec3 phSum=vec3(0.0);
+          if(cw1>0.0){
+            float r1=max(dot(uLampPos[li]-p1,uLampPos[li]-p1),0.25);
+            phSum+=w1*cw1*pointScatterPhase(p1,-rd,li)/r1;
+          }
+          if(cw2>0.0){
+            float r2=max(dot(uLampPos[li]-p2,uLampPos[li]-p2),0.25);
+            phSum+=w2*cw2*pointScatterPhase(p2,-rd,li)/r2;
+          }
+          tauScatter+=uLampColor[li]*n*n2*uLampPower[li]*quad*lvis*phSum;
         }
-        if(cw2>0.0){
-          float r2=max(dot(uLampPos-p2,uLampPos-p2),0.25);
-          phSum+=w2*cw2*pointScatterPhase(p2,-rd)/r2;
-        }
-        tauScatter+=n*n2*uLampPower*quad*lvis*phSum;
       }
       tauExtinct+=n*n2*(tB-tA);
     }
     // This gain only scales the far scattered glow. Density still sets the
     // extinction so the near/far brightness ratio can change independently.
-    col+=uLampColor*tauScatter*(uDustSigma*uFarBrightness);
+    col+=tauScatter*(uDustSigma*uFarBrightness);
     dustT=exp(-tauExtinct*uDustSigma);
   }
   // For sky, transmittance is 1 and alpha is 0 so the sky boundary is kept and
@@ -2799,22 +2898,22 @@ layout(location=5) in vec4 aSweepA1;
 layout(location=6) in vec4 aSweepB1;
 uniform mat4 uView,uProj;
 uniform vec2 uViewport;
-uniform vec3 uCamPos,uCamR,uCamU,uCamF,uWindWorld,uWindWorldDisp,uLampPos,uLampColor;
+uniform vec3 uCamPos,uCamR,uCamU,uCamF,uWindWorld,uWindWorldDisp;
 uniform vec3 uCrystalMin,uCrystalMax,uHazeMin,uHazeMax;
-uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uGlintSigmaRad,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime,uLampPower;
+uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uFocus,uFStop,uLensFocal,uDefect,uChroma,uNearPhaseGain,uGlintBase,uGlintGain,uGlintSigmaRad,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime;
 uniform float uPulseFrequency,uPulseStrength,uPulseDuration,uPulseTint;
 uniform float uFogDensity;
 out vec2 vLocal;
 out vec3 vWorld;
-out float vFlux,vCoc,vSigmaPx;
+out vec3 vFlux;
+out float vCoc,vSigmaPx;
 out vec3 vLobeGain0,vLobeGain1;
-out vec3 vPhase;
 out vec2 vMotion;
 const vec3 GLINT_LUM=vec3(0.2126,0.7152,0.0722);
 ${GLSL_LUT3D}
-${GLSL_LIGHT_VISIBILITY}
 ${GLSL_LIGHT_CONE}
-vec3 lobeContribution(vec4 sa, vec4 sb, float baseLum){
+${GLSL_LIGHT_VISIBILITY}
+vec3 lobeContribution(vec4 sa, vec4 sb){
   float sigBase=sb.x;
   float sig=sigBase*(1.0+0.95*uDefect);
   float aBase=max(sa.y,1e-9);
@@ -2866,7 +2965,6 @@ vec3 lobeContribution(vec4 sa, vec4 sb, float baseLum){
     pg=vec3(1.0)+pulseTinted*scale;
   }
   float energy=sb.y;
-  if(baseLum*energy*resp*dot(pg,GLINT_LUM)<0.0015) return vec3(0.0);
   return pg*(energy*resp);
 }
 void main(){
@@ -2885,8 +2983,6 @@ void main(){
   if(any(lessThan(p,uCrystalMin))||any(greaterThan(p,uCrystalMax))){
     gl_Position=vec4(3.0,3.0,3.0,1.0); return;
   }
-  float coneW=lightConeWeight(p,uLampPos);
-  if(coneW<=0.0){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
   vec4 vp=uView*vec4(p,1.0);
   float depth=-vp.z;
   vec4 cp=uProj*vp;
@@ -2897,30 +2993,41 @@ void main(){
   float fade=(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.x)))*(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.y)))
             *smoothstep(0.0,0.35,d-NEAR_MIN)*smoothstep(0.0,0.16*R,R-d);
   if(fade<=0.002 || depth<0.25){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
-  // Finite point source: the incident propagation k comes from the crystal
-  // back toward the lamp, so every particle may use a different source
-  // elevation slice of the same 3D LUT.
+  // Sum the shared-LUT contribution of every active lamp. Each lamp gets its
+  // own incident direction, cone weight, visibility, power and RGB tint.
   vec3 o=normalize(uCamPos-p);
-  vec3 k=normalize(p-uLampPos);
-  float alt=asin(clamp(-k.y,-1.0,1.0))*180.0/PI;
-  // Plate crystals are mirror-symmetric top/bottom. Reflect lamp and view
-  // together for a below-lamp particle and use the same 90 elevation layers.
-  if(alt<0.0){ k.y=-k.y; o.y=-o.y; alt=-alt; }
-  vec3 up=vec3(0.0,1.0,0.0);
-  vec3 e1raw=up-dot(up,k)*k;
-  vec3 e1=length(e1raw)>1e-5 ? normalize(e1raw) : vec3(0.0,0.0,1.0);
-  vec3 e2=normalize(cross(k,e1));
-  float thv=acos(clamp(dot(o,k),-1.0,1.0));
-  float phv=atan(dot(o,e2),dot(o,e1));
-  vec3 phaseCol=lut3dSample(thv,abs(phv),clamp(alt,0.0,89.0))*uLampColor;
   float ap=2.8/max(uFStop,0.7);
   // World cells are uniform in volume, so no per-ray importance weight is
   // needed here. Above the NP cap particleSampleWeight is folded into uGlintGain.
-  float baseLum=uGlintBase*uGlintGain*aScale*ap*ap*(uZRef*uZRef)/(d*d)*fade;
-  float lampR2=max(dot(uLampPos-p,uLampPos-p),0.25);
-  baseLum*=uLampPower/lampR2;
-  baseLum*=pointLightVisibility(p,uLampPos);
-  baseLum*=coneW;
+  float glintCommon=uGlintBase*uGlintGain*aScale*ap*ap*(uZRef*uZRef)/(d*d)*fade;
+  vec3 fluxRGB=vec3(0.0);
+  for(int li=0;li<MAX_LIGHTS;li++){
+    if(li>=uLightCount) break;
+    float cw=lightConeWeight(p,li);
+    if(cw<=0.0) continue;
+    float vis=pointLightVisibility(p,li);
+    if(vis<=0.0) continue;
+    vec3 k=normalize(p-uLampPos[li]);
+    float alt=asin(clamp(-k.y,-1.0,1.0))*180.0/PI;
+    // Plate crystals are mirror-symmetric top/bottom. Reflect lamp and view
+    // together for a below-lamp particle and use the same 90 elevation layers.
+    vec3 oL=o;
+    if(alt<0.0){ k.y=-k.y; oL.y=-oL.y; alt=-alt; }
+    vec3 e1raw=vec3(0.0,1.0,0.0)-k*k.y;
+    vec3 e1=length(e1raw)>1e-5 ? normalize(e1raw) : vec3(0.0,0.0,1.0);
+    vec3 e2=normalize(cross(k,e1));
+    float thv=acos(clamp(dot(oL,k),-1.0,1.0));
+    float phv=atan(dot(oL,e2),dot(oL,e1));
+    vec3 pcol=lut3dSample(thv,abs(phv),clamp(alt,0.0,89.0))*uLampColor[li];
+    float pl=max(dot(pcol,GLINT_LUM),1e-8);
+    vec3 chroma=clamp(pcol/pl,vec3(0.26),vec3(3.8));
+    chroma=1.0+(chroma-1.0)*uChroma*1.5;
+    chroma=max(chroma,vec3(0.035));
+    float phase=log(1.0+pl*2.2)*0.72*uNearPhaseGain;
+    float r2=max(dot(uLampPos[li]-p,uLampPos[li]-p),0.25);
+    float baseLum=glintCommon*uLampPower[li]/r2*cw*vis;
+    fluxRGB+=baseLum*phase*chroma;
+  }
   vec3 rd=normalize(p-uCamPos), invRd=1.0/rd;
   vec3 hA=(uHazeMin-uCamPos)*invRd, hB=(uHazeMax-uCamPos)*invRd;
   vec3 hLo=min(hA,hB), hHi=max(hA,hB);
@@ -2931,7 +3038,7 @@ void main(){
   // so this cubic Taylor form is exact to well under a display code value and
   // avoids an expensive transcendental on every instanced vertex.
   float hazeTau=hazePath*uFogDensity;
-  baseLum*=1.0-hazeTau*(1.0-hazeTau*(0.5-hazeTau*0.16666667));
+  fluxRGB*=1.0-hazeTau*(1.0-hazeTau*(0.5-hazeTau*0.16666667));
   // Screen-space motion from the local world drift (wind + fall).
   vec3 worldVel=uWindWorld+vec3(0.0,-uFallSpeed,0.0);
   vec2 ndcVel=vec2(dot(worldVel,uCamR)/(depth*uTanHalf*uAspect),dot(worldVel,uCamU)/(depth*uTanHalf));
@@ -2939,9 +3046,11 @@ void main(){
   // Both lobes share the same world position, depth, sprite quad and LUT
   // direction. Evaluate their different sweeps/pulses once per crystal and
   // carry both radiance vectors through the single quad.
-  vec3 lobeGain0=lobeContribution(aSweepA0,aSweepB0,baseLum);
-  vec3 lobeGain1=lobeContribution(aSweepA1,aSweepB1,baseLum);
-  if(dot(lobeGain0+lobeGain1,vec3(1.0))<=1e-9){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
+  vec3 lobeGain0=lobeContribution(aSweepA0,aSweepB0);
+  vec3 lobeGain1=lobeContribution(aSweepA1,aSweepB1);
+  if(dot(fluxRGB,vec3(1.0))<=1e-9 || dot(lobeGain0+lobeGain1,vec3(1.0))<=1e-9){
+    gl_Position=vec4(3.0,3.0,3.0,1.0); return;
+  }
   float fPx=0.5*uViewport.y*uProj[1][1];
   float cocPx=(uLensFocal/max(uFStop,0.5))*fPx*abs(depth-uFocus)/(depth*max(uFocus-uLensFocal,0.03));
   cocPx=min(cocPx,84.0);
@@ -2952,10 +3061,9 @@ void main(){
   vec2 corner=vec2(float(gl_VertexID&1)*2.0-1.0,float((gl_VertexID>>1)&1)*2.0-1.0);
   cp.xy+=corner*(halfPx*2.0/uViewport)*cp.w;
   gl_Position=cp;
-  vLocal=corner*halfPx; vWorld=p; vFlux=baseLum; vCoc=cocPx;
+  vLocal=corner*halfPx; vWorld=p; vFlux=fluxRGB; vCoc=cocPx;
   vSigmaPx=sigPx;
   vLobeGain0=lobeGain0; vLobeGain1=lobeGain1;
-  vPhase=phaseCol;
   vMotion=motionPx;
 }`;
 const PARTICLE_FS = `#version 300 es
@@ -2963,15 +3071,14 @@ precision highp float;
 #define PI 3.14159265359
 in vec2 vLocal;
 in vec3 vWorld;
-in float vFlux,vCoc;
-in float vSigmaPx;
+in vec3 vFlux;
+in float vCoc,vSigmaPx;
 in vec3 vLobeGain0,vLobeGain1;
-in vec3 vPhase;
 in vec2 vMotion;
 uniform vec3 uSunDir;
 uniform mat4 uLightVP;
 uniform sampler2D uShadowMap,uLut,uMountainShadowMap;
-uniform float uShadowTexel,uChroma,uNearPhaseGain;
+uniform float uShadowTexel;
 uniform mat4 uMountainLightVP;
 uniform float uMountainShadowTexel;
 out vec4 outColor;
@@ -2983,17 +3090,9 @@ vec3 softLimitGlint(vec3 col){
   return col;
 }
 void main(){
-  // Point-light visibility is already multiplied into vFlux in the vertex stage.
-  vec3 pcol=vPhase;
-  float pl=max(dot(pcol,vec3(0.2126,0.7152,0.0722)),1e-8);
-  vec3 chroma=clamp(pcol/pl,vec3(0.26),vec3(3.8));
-  chroma=1.0+(chroma-1.0)*uChroma*1.5;
-  chroma=max(chroma,vec3(0.035));
-  // Same soft display compression as the far slab, evaluated at the view
-  // angle. This makes the near sparks statistically follow the 3D LUT too.
-  float phase=log(1.0+pl*2.2)*0.72*uNearPhaseGain;
-  float fluxSc=vFlux*phase;
-  vec3 fluxBase=vec3(fluxSc)*chroma;
+  // vFlux already contains the per-light LUT compression, chroma, colour,
+  // cone, visibility, inverse-square falloff and shared glint gain.
+  vec3 fluxBase=vFlux;
   float motionLen=length(vMotion);
   vec2 mdir=motionLen>1e-5?vMotion/motionLen:vec2(1.0,0.0);
   vec2 mperp=vec2(-mdir.y,mdir.x);
@@ -3286,10 +3385,9 @@ const RT = {
   bloomA:null, bloomB:null, bloomFa:null, bloomFb:null,
   shadowTex:null, shadowFBO:null, shadowRb:null, shadowSize:0,
   shadowFarTex:null, shadowFarFBO:null, shadowFarRb:null, shadowFarSize:0,
-  pointShadowTex:null, pointShadowFBO:null, pointShadowSize:0, pointShadowDirty:true,
+  pointShadowTex:[], pointShadowFBO:[], pointShadowSize:0, pointShadowDirty:[], pointShadowLamp:[],
 };
 const POINT_SHADOW_NEAR = 0.08, POINT_SHADOW_FAR = 1300;
-let pointShadowLamp = null;
 const POINT_SHADOW_FACES = [
   { dir: [ 1, 0, 0], up: [ 0,-1, 0] }, // +X
   { dir: [-1, 0, 0], up: [ 0,-1, 0] }, // -X
@@ -3371,25 +3469,27 @@ function makeShadowTarget(n, texKey, fboKey, rbKey){
   if(status!==gl.FRAMEBUFFER_COMPLETE) throw new Error('Shadow FBO incomplete ('+fboKey+'): 0x'+status.toString(16));
 }
 function makePointShadowTarget(n){
-  if(RT.pointShadowTex) gl.deleteTexture(RT.pointShadowTex);
-  if(RT.pointShadowFBO) gl.deleteFramebuffer(RT.pointShadowFBO);
-  const tex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex);
-  for(let i = 0; i < 6; i++){
-    gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, gl.DEPTH_COMPONENT24, n, n, 0,
-      gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+  for(let li = 0; li < MAX_LIGHTS; li++){
+    if(RT.pointShadowTex[li]) gl.deleteTexture(RT.pointShadowTex[li]);
+    if(RT.pointShadowFBO[li]) gl.deleteFramebuffer(RT.pointShadowFBO[li]);
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex);
+    for(let i = 0; i < 6; i++){
+      gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, gl.DEPTH_COMPONENT24, n, n, 0,
+        gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    }
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
+    RT.pointShadowTex[li] = tex;
+    RT.pointShadowFBO[li] = gl.createFramebuffer();
+    RT.pointShadowDirty[li] = true;
+    RT.pointShadowLamp[li] = null;
   }
-  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
-  gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
-  RT.pointShadowTex = tex;
-  RT.pointShadowFBO = gl.createFramebuffer();
   RT.pointShadowSize = n;
-  RT.pointShadowDirty = true;
-  pointShadowLamp = null;
 }
 function rebuildShadow(){
   const n = QUALITY.shadow;
@@ -3401,40 +3501,53 @@ function rebuildShadow(){
 }
 rebuildShadow();
 
-function updatePointShadow(lampPos){
-  if(!RT.pointShadowTex || !RT.pointShadowFBO) return;
-  if(!RT.pointShadowDirty && pointShadowLamp && lampPos[0] === pointShadowLamp[0] &&
-     lampPos[1] === pointShadowLamp[1] && lampPos[2] === pointShadowLamp[2]) return;
+function updatePointShadows(lights){
+  if(!RT.pointShadowTex || RT.pointShadowTex.length === 0) return;
+  const count = Math.min(lights.length, MAX_LIGHTS);
+  let anyDirty = false;
+  for(let li = 0; li < count; li++){
+    const pos = lights[li].pos, last = RT.pointShadowLamp[li];
+    if(!RT.pointShadowDirty[li] && last && pos[0] === last[0] && pos[1] === last[1] && pos[2] === last[2]) continue;
+    anyDirty = true;
+    break;
+  }
+  if(!anyDirty) return;
   const n = RT.pointShadowSize;
   const proj = mat4Perspective(90 * DEG, 1, POINT_SHADOW_NEAR, POINT_SHADOW_FAR);
-  // Detach the cube from its sampling unit before rendering into it.
-  gl.activeTexture(gl.TEXTURE5);
-  gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, RT.pointShadowFBO);
+  // Detach all cubes from their sampling units before rendering into them.
+  for(let li = 0; li < MAX_LIGHTS; li++){
+    gl.activeTexture(gl.TEXTURE5 + li);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
+  }
   gl.viewport(0, 0, n, n);
   gl.disable(gl.BLEND);
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
   gl.colorMask(false, false, false, false);
   use(P.shadow);
   gl.bindVertexArray(sceneVao);
-  for(let i = 0; i < 6; i++){
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT,
-      gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, RT.pointShadowTex, 0);
-    gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
-    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
-    if(status !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Point shadow FBO incomplete: 0x' + status.toString(16));
-    gl.clearDepth(1);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    const f = POINT_SHADOW_FACES[i];
-    const target = add3(lampPos, f.dir);
-    const vp = mat4Mul(proj, mat4LookAt(lampPos, target, f.up));
-    um4(P.shadow, 'uLightVP', vp);
-    gl.drawArrays(gl.TRIANGLES, 0, MESH_VERTEX_COUNT);
+  for(let li = 0; li < count; li++){
+    const pos = lights[li].pos, last = RT.pointShadowLamp[li];
+    if(!RT.pointShadowDirty[li] && last && pos[0] === last[0] && pos[1] === last[1] && pos[2] === last[2]) continue;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, RT.pointShadowFBO[li]);
+    for(let i = 0; i < 6; i++){
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT,
+        gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, RT.pointShadowTex[li], 0);
+      gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+      const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+      if(status !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Point shadow FBO incomplete: 0x' + status.toString(16));
+      gl.clearDepth(1);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      const f = POINT_SHADOW_FACES[i];
+      const target = add3(pos, f.dir);
+      const vp = mat4Mul(proj, mat4LookAt(pos, target, f.up));
+      um4(P.shadow, 'uLightVP', vp);
+      gl.drawArrays(gl.TRIANGLES, 0, MESH_VERTEX_COUNT);
+    }
+    RT.pointShadowLamp[li] = pos.slice();
+    RT.pointShadowDirty[li] = false;
   }
   gl.bindVertexArray(null);
   gl.colorMask(true, true, true, true);
-  pointShadowLamp = lampPos.slice();
-  RT.pointShadowDirty = false;
 }
 
 // LUT texture: sampled at runtime instead of tracing anything.
@@ -3789,8 +3902,8 @@ function renderFrame(time){
   const windAdvect = [windDispX*WIND_ADVECT_SCALE,0,windDispZ*WIND_ADVECT_SCALE];
   const particleDisp = particleAdvection();
   const cam = cameraMatrices();
-  const cone = lampConeState();
-  updateActiveParticles(cam, particleDisp, cone);
+  const lightStates = activeLightStates();
+  updateActiveParticles(cam, particleDisp, lightStates);
   const crystalBox = crystalBoxBounds();
   const hazeBox = hazeBoxBounds();
   const fogDensity = MIE_SIGMA * clamp(S.mieHaze,0,200) / 100;
@@ -3798,11 +3911,6 @@ function renderFrame(time){
   const lightVP = computeLightVP();
   const mountainLightVP = computeMountainLightVP();
   const sunH = norm3([sun[0],0,sun[2]]);
-  const lampPos = [S.lampX, S.lampY, S.lampZ];
-  const lampCol = kelvinLinear(3200);
-  const lampGlintPower = S.lampPower * 64.0;
-  const lampVolumePower = S.lampPower * 40960.0;
-  const lampScenePower = S.lampPower * 14.0;
 
   // 1) sun-only depth map ------------------------------------------------------
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.shadowFBO);
@@ -3833,7 +3941,7 @@ function renderFrame(time){
   // 1c) point-light cube depth: only refreshed when the lamp moves. The dust
   // layers sample the actual scene mesh, so the light shaft is clipped by the
   // sloped roofs, gables, fences and terrain rather than coarse AABBs.
-  updatePointShadow(lampPos);
+  updatePointShadows(lightStates);
 
   // 2) opaque HDR scene --------------------------------------------------------
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.sceneFBO);
@@ -3860,7 +3968,7 @@ function renderFrame(time){
   // lit geometry
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
   use(P.scene);
-  bindLightCone(P.scene, cone);
+  bindLightData(P.scene, lightStates, 14.0);
   um4(P.scene,'uViewProj',mat4Mul(cam.proj,cam.view));
   u3f(P.scene,'uCamPos',cam.eye); u3f(P.scene,'uSunDir',sun); u3f(P.scene,'uSunColor',atm.sunCol);
   u3f(P.scene,'uSkyAmb',atm.skyAmb); u3f(P.scene,'uGroundAmb',atm.groundAmb);
@@ -3872,7 +3980,6 @@ function renderFrame(time){
   u1f(P.scene,'uMountainShadowTexel',1/RT.shadowFarSize);
   u1f(P.scene,'uTime',time);
   u3f(P.scene,'uLamp0',LAMPS[0]); u3f(P.scene,'uLamp1',LAMPS[1]); u3f(P.scene,'uLamp2',LAMPS[2]);
-  u3f(P.scene,'uPointPos',lampPos); u3f(P.scene,'uPointColor',lampCol); u1f(P.scene,'uPointPower',lampScenePower);
   gl.bindVertexArray(sceneVao);
   gl.drawArrays(gl.TRIANGLES,0,MESH_VERTEX_COUNT);
   gl.bindVertexArray(null);
@@ -3882,10 +3989,13 @@ function renderFrame(time){
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE); gl.depthMask(false);
   use(P.lamp);
   um4(P.lamp,'uViewProj',mat4Mul(cam.proj,cam.view));
-  u3f(P.lamp,'uPointPos',lampPos); u3f(P.lamp,'uPointColor',mul3(lampCol,3.2));
   u1f(P.lamp,'uGlowPx',Math.max(44,Math.min(180,RT.h*0.16)));
   gl.bindVertexArray(emptyVao);
-  gl.drawArrays(gl.POINTS,0,1);
+  for(const L of lightStates){
+    u3f(P.lamp,'uPointPos',L.pos);
+    u3f(P.lamp,'uPointColor',mul3(L.color,3.2));
+    gl.drawArrays(gl.POINTS,0,1);
+  }
   gl.bindVertexArray(null);
   gl.disable(gl.BLEND); gl.depthMask(true);
 
@@ -3904,13 +4014,12 @@ function renderFrame(time){
   gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
   gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
   use(P.volume);
-  bindLightCone(P.volume, cone);
-  bindPointShadow(P.volume);
+  bindLightData(P.volume, lightStates, 40960.0);
+  bindPointShadows(P.volume);
   u3f(P.volume,'uCamPos',cam.eye); u3f(P.volume,'uCamF',cam.f); u3f(P.volume,'uCamR',cam.r); u3f(P.volume,'uCamU',cam.u);
   u1f(P.volume,'uTanHalf',cam.tanHalf); u1f(P.volume,'uAspect',cam.aspect);
   u1f(P.volume,'uNear',CAM_NEAR); u1f(P.volume,'uFar',CAM_FAR);
   u3f(P.volume,'uSunDir',sun); u3f(P.volume,'uSunColor',atm.sunCol);
-  u3f(P.volume,'uLampPos',lampPos); u3f(P.volume,'uLampColor',lampCol); u1f(P.volume,'uLampPower',lampVolumePower);
   u3f(P.volume,'uFogAway',atm.fogAway); u3f(P.volume,'uFogSun',atm.fogSun);
   u3f(P.volume,'uWindAdvect',windAdvect);
   um4(P.volume,'uLightVP',lightVP); u1f(P.volume,'uShadowTexel',1/RT.shadowSize);
@@ -3948,8 +4057,8 @@ function renderFrame(time){
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
     use(P.particle);
-    bindLightCone(P.particle, cone);
-    bindPointShadow(P.particle);
+    bindLightData(P.particle, lightStates, 64.0);
+    bindPointShadows(P.particle);
     um4(P.particle,'uView',cam.view); um4(P.particle,'uProj',cam.proj);
     u2f(P.particle,'uViewport',w,h);
     u3f(P.particle,'uCamPos',cam.eye); u3f(P.particle,'uCamR',cam.r); u3f(P.particle,'uCamU',cam.u); u3f(P.particle,'uCamF',cam.f);
@@ -3959,7 +4068,6 @@ function renderFrame(time){
     u3f(P.particle,'uHazeMin',hazeBox[0]); u3f(P.particle,'uHazeMax',hazeBox[1]); u1f(P.particle,'uFogDensity',fogDensity);
     u3f(P.particle,'uWindWorld',windNow);
     u3f(P.particle,'uWindWorldDisp',particleDisp);
-    u3f(P.particle,'uLampPos',lampPos); u3f(P.particle,'uLampColor',lampCol); u1f(P.particle,'uLampPower',lampGlintPower);
     u1f(P.particle,'uTime',time); u1f(P.particle,'uFocus',S.focus); u1f(P.particle,'uFStop',S.fstop);
     u1f(P.particle,'uLensFocal',LENS_FOCAL_M); u1f(P.particle,'uDefect',S.defect);
     u1f(P.particle,'uGlintBase',BASE_GLINT); u1f(P.particle,'uGlintGain',glintGainPerCrystal()); u1f(P.particle,'uGlintSigmaRad',GLINT_SIGMA_RAD); u1f(P.particle,'uZRef',GLINT_ZREF);
@@ -4096,6 +4204,17 @@ $('lutFile').addEventListener('change', async ()=>{
 function syncControls(){
   syncAllRanges();
   syncAllNumbers();
+  const lightSel = $('lightSelect');
+  if(lightSel){
+    const count = Math.max(1, Math.min(MAX_LIGHTS, Math.round(S.lightCount)));
+    if(lightSel.dataset.count !== String(count) || !lightSel.options.length){
+      let html = '';
+      for(let i = 0; i < count; i++) html += '<option value="' + i + '">光源 ' + (i + 1) + '</option>';
+      lightSel.innerHTML = html;
+      lightSel.dataset.count = String(count);
+    }
+    lightSel.value = String(Math.min(S.selLight, count - 1));
+  }
   lutSelect.value=S.lutPreset;
   lutSelect.title = lutSelect.selectedOptions[0] ? lutSelect.selectedOptions[0].textContent : '';
   $('projection').value = String(S.projection);
@@ -4139,6 +4258,14 @@ function onParamChange(key){
   } else if(key==='coneSoftPow'){
     S.coneSoftPow = clamp(S.coneSoftPow, 0.25, 8);
     syncRange('coneSoftPow');
+  } else if(key==='lampTemp'){
+    S.lampTemp = clamp(S.lampTemp, 1500, 10000);
+    syncRange('lampTemp');
+  } else if(key==='lightCount'){
+    S.lightCount = clamp(Math.round(S.lightCount), 1, MAX_LIGHTS);
+    if(S.selLight >= S.lightCount) setSelectedLight(S.lightCount - 1);
+    syncRange('lightCount');
+    syncControls();
   } else if(key==='sizeShape'){
     S.sizeShape = clamp(S.sizeShape, SIZE_SHAPE_MIN, SIZE_SHAPE_MAX);
     syncRange('sizeShape');
@@ -4151,12 +4278,14 @@ function onParamChange(key){
     rebuildShadow();
     rebuildTargets(true);
   }
+  if(LIGHT_FIELDS.includes(key)) syncSelectedLightFromS();
 }
 function applyScenePreset(name){
   const p=SCENE_PRESETS[name]; if(!p) return;
   const prevSizeShape = S.sizeShape;
   S.scene=name;
   for(const k in p) S[k]=p[k];
+  initLightsFromState();
   lutIdx=Math.max(0,LUTMETA.presets.findIndex(x=>x.id===S.lutPreset));
   if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
   updateActiveParticles(cameraMatrices());
@@ -4177,6 +4306,11 @@ $('quality').addEventListener('change',e=>{
   if(!controlsLive) return;
   S.quality=e.target.value;
   onParamChange('quality');
+  syncControls();
+});
+$('lightSelect').addEventListener('change',e=>{
+  if(!controlsLive) return;
+  setSelectedLight(Number(e.target.value));
   syncControls();
 });
 $('projection').addEventListener('change',e=>{
