@@ -3,115 +3,387 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>随笔 · Notes</title>
+<meta name="theme-color" content="#061329">
+<meta name="description" content="随笔 · Notes：关于光、冰、尘埃与天空的互动光学实验。">
+<title>随笔 · Notes — 暮色里的光学实验</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23091a33'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%23a9d7ff' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23ffe2ca'/%3E%3C/svg%3E">
 <style>
   :root{
-    --bg:#080b10; --panel:#0e141b; --line:#1e2a36; --text:#d7e2ee; --dim:#7c8fa3;
-    --accent:#4fd1c5;
+    --ink:#edf5ff;
+    --ink-soft:#c4d9f2;
+    --muted:#8faac9;
+    --dim:#6f8aa9;
+    --line:rgba(190,222,255,.14);
+    --line-strong:rgba(205,232,255,.28);
+    --glass:rgba(13,34,61,.42);
+    --glass-deep:rgba(7,21,42,.58);
+    --ice:#c8e7ff;
+    --ice-soft:#9dc9ff;
+    --dusk:#ffe0c9;
+    --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+    --sans:"Avenir Next","Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    --serif:"Iowan Old Style","Palatino Linotype","Book Antiqua","Songti SC",Georgia,serif;
   }
   *{box-sizing:border-box}
-  html,body{margin:0;min-height:100%;background:
-    radial-gradient(1200px 600px at 15% -10%, #10202a 0%, transparent 60%),
-    radial-gradient(900px 500px at 90% 0%, #131a2a 0%, transparent 55%),
-    var(--bg);
-    color:var(--text);
-    font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC",sans-serif}
-  .wrap{max-width:960px;margin:0 auto;padding:64px 22px 80px}
-  header h1{margin:0;font-size:34px;letter-spacing:.02em;font-weight:600}
-  header h1 span{color:var(--accent)}
-  header p{color:var(--dim);margin:10px 0 0;font-size:14px}
-  .rule{height:1px;background:linear-gradient(90deg,var(--line),transparent);margin:28px 0 8px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;margin-top:18px}
-  a.card{display:block;text-decoration:none;color:inherit;background:rgba(14,20,27,.85);
-    border:1px solid var(--line);border-radius:12px;padding:16px 16px 14px;
-    transition:transform .15s ease,border-color .15s ease,background .15s ease}
-  a.card:hover{transform:translateY(-2px);border-color:#2f5a66;background:rgba(16,24,32,.95)}
-  .card h3{margin:0 0 6px;font-size:16px;font-weight:600}
-  .card h3 em{font-style:normal;color:var(--accent);font-weight:500;font-size:12px;margin-left:8px}
-  .card p{margin:0;color:var(--dim);font-size:13px}
-  .meta{margin-top:10px;display:flex;gap:6px;flex-wrap:wrap}
-  .tag{font:10.5px ui-monospace,monospace;color:#8fb3c4;border:1px solid #22384a;
-    border-radius:999px;padding:1px 8px;background:#0d161e}
-  footer{margin-top:42px;color:#5f7386;font-size:12px}
-  footer a{color:#7fa6b8}
+  html{background:#030812;scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+  body{
+    margin:0;min-height:100%;overflow-x:hidden;background:transparent;color:var(--ink);
+    font:15px/1.65 var(--sans);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+  }
+  a{color:inherit}
+  ::selection{background:rgba(160,209,255,.28);color:#fff}
+
+  .sky{
+    position:fixed;inset:0;z-index:-2;pointer-events:none;overflow:hidden;
+    background:
+      radial-gradient(62% 56% at 78% 7%, rgba(91,129,207,.38), transparent 72%),
+      radial-gradient(58% 50% at 15% 35%, rgba(35,95,151,.27), transparent 76%),
+      radial-gradient(90% 50% at 50% 103%, rgba(238,172,151,.27), transparent 70%),
+      linear-gradient(180deg,#020611 0%,#051124 24%,#081d3a 48%,#11345c 70%,#2c5076 86%,#665b73 100%);
+  }
+  .sky::before{
+    content:"";position:absolute;width:min(88vw,1060px);aspect-ratio:1;right:-22%;top:-35%;border-radius:50%;
+    background:
+      radial-gradient(circle at 50% 50%, rgba(235,247,255,.19) 0 1.5%, rgba(173,212,255,.12) 1.6% 7%, transparent 18%),
+      radial-gradient(circle at 50% 50%, transparent 40.4%, rgba(200,230,255,.065) 40.6% 40.95%, transparent 41.3%),
+      radial-gradient(circle at 50% 50%, rgba(110,151,235,.18), transparent 61%);
+    filter:blur(3px);opacity:.9;
+  }
+  .sky::after{
+    content:"";position:absolute;inset:0;
+    background:linear-gradient(180deg,rgba(2,7,16,.16) 0%,transparent 22%,transparent 75%,rgba(5,15,32,.14) 100%);
+  }
+  .stars{
+    position:absolute;inset:0;opacity:.52;background-repeat:no-repeat;
+    background-image:
+      radial-gradient(1.2px 1.2px at 11% 19%, #e8f4ff 49%, transparent 52%),
+      radial-gradient(1px 1px at 21% 29%, rgba(225,241,255,.74) 49%, transparent 52%),
+      radial-gradient(1.4px 1.4px at 30% 12%, #ecf7ff 49%, transparent 52%),
+      radial-gradient(.8px .8px at 39% 24%, rgba(220,237,255,.8) 49%, transparent 52%),
+      radial-gradient(1.2px 1.2px at 48% 8%, #e9f5ff 49%, transparent 52%),
+      radial-gradient(1px 1px at 57% 21%, rgba(230,244,255,.68) 49%, transparent 52%),
+      radial-gradient(1.1px 1.1px at 66% 12%, #e8f4ff 49%, transparent 52%),
+      radial-gradient(.8px .8px at 76% 27%, rgba(230,244,255,.8) 49%, transparent 52%),
+      radial-gradient(1.3px 1.3px at 88% 16%, #eff8ff 49%, transparent 52%),
+      radial-gradient(1px 1px at 93% 34%, rgba(229,242,255,.64) 49%, transparent 52%),
+      radial-gradient(1px 1px at 8% 47%, rgba(228,243,255,.58) 49%, transparent 52%),
+      radial-gradient(1.2px 1.2px at 26% 41%, rgba(236,247,255,.72) 49%, transparent 52%),
+      radial-gradient(.8px .8px at 42% 39%, rgba(231,244,255,.66) 49%, transparent 52%),
+      radial-gradient(1px 1px at 70% 37%, rgba(231,244,255,.68) 49%, transparent 52%),
+      radial-gradient(1.2px 1.2px at 84% 44%, rgba(231,244,255,.54) 49%, transparent 52%);
+  }
+  .cursor-light{
+    position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:0;transition:opacity .6s ease;
+    background:radial-gradient(430px circle at var(--mx,50%) var(--my,30%),rgba(188,225,255,.11),transparent 66%);
+  }
+  body.has-pointer .cursor-light{opacity:1}
+
+  .shell{position:relative;z-index:1;width:min(1120px,calc(100% - 56px));margin:0 auto}
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:30px 0 24px}
+  .brand{display:inline-flex;align-items:center;gap:9px;text-decoration:none;color:#e8f3ff;font-size:14px;font-weight:500;letter-spacing:.06em}
+  .brand-orb{position:relative;flex:none;width:22px;height:22px;border-radius:50%;border:1px solid rgba(193,228,255,.34);
+    box-shadow:0 0 20px rgba(157,208,255,.18),inset 0 0 10px rgba(160,210,255,.09)}
+  .brand-orb::before{content:"";position:absolute;inset:4px;border-radius:50%;border:1px solid rgba(181,222,255,.30)}
+  .brand-orb::after{content:"";position:absolute;left:50%;top:53%;width:6px;height:6px;transform:translate(-50%,-50%);border-radius:50%;
+    background:radial-gradient(circle,#fff7ed 0 18%,#ffd0ae 39%,rgba(255,190,151,0) 74%);box-shadow:0 0 10px rgba(255,198,158,.45)}
+  .brand .slash{color:#7e9fc0;font-family:var(--serif);font-style:italic;font-weight:400;margin:0 1px}
+  .brand .latin{font-family:var(--serif);font-style:italic;font-size:13px;font-weight:400;letter-spacing:.035em;color:#aec8e3}
+  .top-nav{display:flex;align-items:center;gap:24px}
+  .top-nav a{text-decoration:none;color:#9db8d7;font:10.5px/1.4 var(--mono);letter-spacing:.12em;transition:color .2s,border-color .2s,background .2s}
+  .top-nav a:hover{color:#f0f8ff}
+  .top-nav .gh{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border:1px solid rgba(186,220,255,.16);border-radius:999px;background:rgba(16,39,68,.28)}
+  .top-nav .gh:hover{border-color:rgba(205,232,255,.35);background:rgba(24,54,90,.38)}
+
+  main{display:block}
+  .hero{display:grid;grid-template-columns:minmax(0,1.16fr) minmax(270px,.84fr);align-items:center;gap:48px;min-height:520px;padding:46px 0 58px}
+  .hero-copy{position:relative;z-index:1;min-width:0}
+  .eyebrow{display:flex;align-items:center;gap:10px;margin:0 0 22px;font:10.5px/1.4 var(--mono);letter-spacing:.2em;color:#a3c2e2}
+  .eyebrow-dot{width:6px;height:6px;border-radius:50%;background:#d9efff;box-shadow:0 0 14px rgba(176,220,255,.9)}
+  .hero h1{margin:0 0 24px;font-size:clamp(44px,6vw,76px);font-weight:400;line-height:1.14;letter-spacing:.005em;color:#f0f7ff;
+    text-shadow:0 10px 50px rgba(4,18,43,.36)}
+  .hero h1 span{
+    font-family:var(--serif);font-weight:400;letter-spacing:.025em;
+    background:linear-gradient(105deg,#f8fbff 3%,#c6deff 44%,#adc9ff 68%,#f3d9d3 100%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .lede{margin:0 0 29px;color:#b1c7e2;font-size:15px;line-height:1.85;letter-spacing:.02em}
+  .hero-meta{display:flex;flex-wrap:wrap;align-items:center;gap:13px;color:#8eaccd;font:10.5px/1.4 var(--mono);letter-spacing:.06em}
+  .hero-meta .stat{display:inline-flex;align-items:baseline;gap:6px}
+  .hero-meta strong{font:400 20px/1 var(--serif);color:#e8f4ff;letter-spacing:.02em}
+  .meta-sep{width:1px;height:13px;background:rgba(190,222,255,.22)}
+
+  .hero-art{position:relative;justify-self:end;width:min(100%,420px);aspect-ratio:1;margin-right:8px;opacity:.97}
+  .halo-art{position:absolute;inset:0;border-radius:50%;
+    background:
+      radial-gradient(circle at 50% 52%, rgba(255,250,244,.98) 0 1.5%, rgba(255,226,205,.70) 2.1% 4.4%, rgba(255,202,172,.21) 7%, transparent 18%),
+      radial-gradient(circle at 50% 50%, rgba(110,151,233,.15), transparent 61%),
+      radial-gradient(circle at 50% 50%, transparent 48%, rgba(198,228,255,.045) 49%, transparent 57%);
+    box-shadow:0 0 80px 12px rgba(168,209,255,.07);
+  }
+  .halo-art::before{
+    content:"";position:absolute;inset:1%;border-radius:50%;padding:1.5px;
+    background:conic-gradient(from -35deg,
+      rgba(192,224,255,0) 0deg,rgba(208,235,255,.78) 30deg,rgba(180,186,255,.36) 78deg,
+      rgba(255,211,182,.40) 122deg,rgba(185,217,255,.08) 168deg,rgba(174,211,255,.62) 225deg,
+      rgba(198,186,255,.26) 290deg,rgba(255,208,180,.26) 337deg,rgba(192,224,255,0) 360deg);
+    -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1px));
+    mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1px));
+    filter:blur(1.3px);opacity:.72;animation:halo-breathe 10s ease-in-out infinite alternate;
+  }
+  .halo-art::after{content:"";position:absolute;inset:12%;border-radius:50%;border:1px solid rgba(193,223,255,.15);
+    box-shadow:0 0 40px rgba(150,200,255,.065),inset 0 0 70px rgba(170,210,255,.035)}
+  .halo-core{position:absolute;left:50%;top:52%;width:12%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;
+    background:radial-gradient(circle,#fffaf3 0 9%,#ffe0c4 18%,rgba(255,192,150,.76) 37%,rgba(255,190,152,0) 72%);
+    box-shadow:0 0 58px 8px rgba(255,206,175,.28);filter:blur(.4px)}
+  .halo-dust{position:absolute;border-radius:50%;background:#f2f8ff;box-shadow:0 0 7px rgba(191,226,255,.8);opacity:.7}
+  .d1{width:3px;height:3px;left:24%;top:34%}.d2{width:2px;height:2px;left:71%;top:23%}.d3{width:2px;height:2px;left:80%;top:62%}
+  .d4{width:2px;height:2px;left:34%;top:73%}.d5{width:1.5px;height:1.5px;left:59%;top:14%}.d6{width:1.5px;height:1.5px;left:15%;top:56%}
+  .halo-caption{position:absolute;right:2%;bottom:1%;color:#7f9fc3;font:9.5px/1.4 var(--mono);letter-spacing:.2em;white-space:nowrap}
+  .halo-caption b{color:#a9c8e8;font-weight:400;margin:0 4px}
+  @keyframes halo-breathe{from{opacity:.54;transform:rotate(-1.2deg) scale(.99)}to{opacity:.8;transform:rotate(1.2deg) scale(1.01)}}
+
+  .library{padding:12px 0 0}
+  .section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:26px;padding-bottom:19px;border-bottom:1px solid rgba(196,226,255,.11)}
+  .section-kicker{margin:0 0 9px;color:#82a4c7;font:10px/1.4 var(--mono);letter-spacing:.22em}
+  .section-head h2{margin:0;font-size:clamp(26px,3vw,34px);font-weight:400;letter-spacing:.03em;color:#eaf4ff}
+  .section-note{margin:0;color:#8eaac9;font-size:12.5px;letter-spacing:.02em;text-align:right}
+  .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
+  .note-card{position:relative;display:flex;flex-direction:column;overflow:hidden;border-radius:23px;text-decoration:none;color:inherit;
+    border:1px solid rgba(199,226,255,.15);
+    background:linear-gradient(152deg,rgba(34,66,104,.42) 0%,rgba(16,43,78,.32) 36%,rgba(5,18,38,.50) 100%);
+    box-shadow:0 24px 64px rgba(1,7,20,.32),inset 0 1px 0 rgba(255,255,255,.09);
+    -webkit-backdrop-filter:blur(22px) saturate(132%);backdrop-filter:blur(22px) saturate(132%);
+    opacity:0;transform:translateY(18px);
+    transition:opacity .7s ease,transform .65s cubic-bezier(.2,.72,.2,1),border-color .3s ease,box-shadow .35s ease,background .35s ease;
+    transition-delay:calc(var(--i,0) * 65ms);
+  }
+  .note-card::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
+    background:linear-gradient(135deg,rgba(240,250,255,.30),rgba(190,225,255,.04) 30%,rgba(190,225,255,.02) 68%,rgba(184,215,255,.18));
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.6;transition:opacity .3s ease}
+  .note-card.is-visible{opacity:1;transform:translateY(0)}
+  .note-cover{position:relative;aspect-ratio:16/10;overflow:hidden;background:#071426;flex:none}
+  .note-cover img{display:block;width:100%;height:100%;object-fit:cover;object-position:center;
+    filter:saturate(.9) brightness(.92);transition:transform .8s cubic-bezier(.2,.7,.2,1),filter .5s ease}
+  .note-cover::after{content:"";position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(180deg,rgba(3,11,26,.24) 0%,rgba(3,11,26,.02) 25%,rgba(3,11,26,.03) 64%,rgba(4,15,33,.44) 100%)}
+  .note-index,.note-date{position:absolute;top:12px;z-index:1;color:#ecf6ff;font:10px/1.4 var(--mono);letter-spacing:.12em;text-shadow:0 1px 10px rgba(0,0,0,.4)}
+  .note-index{left:14px;padding:4px 8px;border:1px solid rgba(214,235,255,.20);border-radius:999px;background:rgba(5,17,35,.25)}
+  .note-date{right:14px;color:#d5e7ff;opacity:.85}
+  .note-copy{display:flex;flex:1;flex-direction:column;gap:9px;padding:17px 19px 17px;position:relative;z-index:1}
+  .note-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 10px;margin:0}
+  .note-title h3{margin:0;color:#f1f8ff;font-size:20px;font-weight:500;letter-spacing:.035em;line-height:1.35}
+  .note-en{font:italic 12px/1.4 var(--serif);letter-spacing:.03em;color:#8eaed2}
+  .note-desc{margin:0;color:#a8bfd9;font-size:12.8px;line-height:1.72;letter-spacing:.01em;flex:1}
+  .note-meta{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:4px;padding-top:12px;border-top:1px solid rgba(187,220,255,.10)}
+  .note-tags{display:flex;flex-wrap:wrap;gap:5px}
+  .tag{display:inline-flex;align-items:center;padding:2px 7px;border:1px solid rgba(190,223,255,.12);border-radius:999px;
+    background:rgba(189,222,255,.045);color:#91b0d1;font:9px/1.6 var(--mono);letter-spacing:.03em;text-transform:lowercase}
+  .note-arrow{display:grid;place-items:center;flex:none;width:27px;height:27px;border:1px solid rgba(193,225,255,.15);border-radius:50%;
+    color:#cbe4ff;font-size:13px;line-height:1;background:rgba(188,221,255,.045);transition:transform .25s ease,background .25s ease,color .25s ease,border-color .25s ease}
+  @media (hover:hover){
+    .note-card.is-visible:hover{transform:translateY(-6px);border-color:rgba(207,233,255,.35);
+      background:linear-gradient(152deg,rgba(44,80,122,.48) 0%,rgba(20,52,94,.35) 38%,rgba(5,20,43,.52) 100%);
+      box-shadow:0 30px 76px rgba(1,7,20,.40),0 0 0 1px rgba(198,228,255,.06),inset 0 1px 0 rgba(255,255,255,.12);transition-delay:0s}
+    .note-card.is-visible:hover::before{opacity:.95}
+    .note-card.is-visible:hover .note-cover img{transform:scale(1.045);filter:saturate(1.02) brightness(1)}
+    .note-card.is-visible:hover .note-arrow{transform:translate(2px,-2px);border-color:rgba(205,232,255,.35);background:rgba(196,226,255,.12);color:#fff}
+  }
+  .note-card:focus-visible{outline:2px solid rgba(171,224,255,.75);outline-offset:4px}
+  .noscript{margin:18px 0;color:var(--muted)}
+
+  .footer{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:34px 0 42px;margin-top:58px;border-top:1px solid rgba(193,222,255,.15);color:#bdd3e8;font-size:11px}
+  .footer .foot-brand{display:inline-flex;align-items:center;gap:8px;color:#dbeaf9;letter-spacing:.05em}
+  .brand-orb.tiny{width:16px;height:16px}.brand-orb.tiny::before{inset:3px}.brand-orb.tiny::after{width:5px;height:5px}
+  .footer a{color:#eef7ff;text-decoration:none}.footer a:hover{color:#fff}
+  .footer-sep{margin:0 7px;opacity:.4}
+
+  ::-webkit-scrollbar{width:10px}
+  ::-webkit-scrollbar-track{background:#030812}
+  ::-webkit-scrollbar-thumb{background:rgba(169,205,238,.22);border:3px solid #030812;border-radius:10px}
+  ::-webkit-scrollbar-thumb:hover{background:rgba(190,221,248,.34)}
+
+  @media (max-width:1020px){
+    .hero{grid-template-columns:minmax(0,1.16fr) minmax(230px,.84fr);gap:26px;min-height:470px}
+    .hero-art{width:min(100%,340px)}
+    .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+  }
+  @media (max-width:760px){
+    .shell{width:min(100% - 36px,600px)}
+    .topbar{padding-top:22px}
+    .top-nav{gap:15px}
+    .top-nav a{letter-spacing:.08em}
+    .hero{grid-template-columns:1fr;gap:6px;min-height:0;padding:34px 0 42px}
+    .hero-art{display:none}
+    .hero h1{font-size:clamp(42px,11vw,64px)}
+    .lede{font-size:14px;line-height:1.8}
+    .section-head{align-items:flex-start;flex-direction:column;gap:8px}
+    .section-note{text-align:left}
+    .grid{grid-template-columns:1fr}
+    .footer{align-items:flex-start;flex-direction:column;gap:10px;padding-bottom:32px}
+  }
+  @media (max-width:420px){
+    .shell{width:calc(100% - 28px)}
+    .top-nav a:first-child{display:none}
+    .hero h1{letter-spacing:-.005em}
+    .hero-meta{gap:10px}
+    .meta-sep{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){
+    html{scroll-behavior:auto}
+    *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+    .note-card{opacity:1!important;transform:none!important}
+  }
+  @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+    .note-card{background:linear-gradient(152deg,rgba(18,44,79,.92),rgba(5,18,38,.94))}
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <h1>随笔 <span>/</span> Notes</h1>
-    <p>把杂七杂八的想法做成小网页。</p>
+<div class="sky" aria-hidden="true"><div class="stars"></div></div>
+<div class="cursor-light" id="cursorLight" aria-hidden="true"></div>
+<div class="shell">
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="随笔首页">
+      <span class="brand-orb" aria-hidden="true"></span>
+      <span>随笔</span><span class="slash" aria-hidden="true">/</span><span class="latin">Notes</span>
+    </a>
+    <nav class="top-nav" aria-label="页面导航">
+      <a href="#library">实验索引</a>
+      <a class="gh" href="https://github.com/sedimentary-cloud/sedimentary-cloud.github.io" target="_blank" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
   </header>
-  <div class="rule"></div>
-  <div class="grid" id="grid"></div>
-  <footer>
-    <span id="count"></span> · <a href="https://github.com/sedimentary-cloud/sedimentary-cloud.github.io">GitHub</a>
+
+  <main>
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>OPTICAL FIELD NOTES</p>
+        <h1 id="hero-title">在黄昏里，<br><span>让光慢下来。</span></h1>
+        <p class="lede">把阳光、水滴、冰晶与尘埃做成可以拨动的小实验。<br>在屏幕里，看一束光如何慢慢散开。</p>
+        <div class="hero-meta">
+          <span class="stat"><strong id="count">06</strong>个实验</span>
+          <span class="meta-sep" aria-hidden="true"></span>
+          <span>WebGL2 · Realtime</span>
+          <span class="meta-sep" aria-hidden="true"></span>
+          <span>2026</span>
+        </div>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="halo-art">
+          <span class="halo-core"></span>
+          <span class="halo-dust d1"></span><span class="halo-dust d2"></span><span class="halo-dust d3"></span>
+          <span class="halo-dust d4"></span><span class="halo-dust d5"></span><span class="halo-dust d6"></span>
+        </div>
+        <span class="halo-caption">22° HALO <b>/</b> DUSK STUDY</span>
+      </div>
+    </section>
+
+    <section class="library" id="library" aria-labelledby="library-title">
+      <div class="section-head">
+        <div>
+          <p class="section-kicker">EXPERIMENT INDEX</p>
+          <h2 id="library-title">光学实验</h2>
+        </div>
+        <p class="section-note">把光拆开来看看：从雪院、水滴，到天空里的晕。</p>
+      </div>
+      <div class="grid" id="grid"></div>
+      <noscript><p class="noscript">请启用 JavaScript 查看实验索引。</p></noscript>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span class="foot-brand"><span class="brand-orb tiny" aria-hidden="true"></span>随笔 / Notes</span>
+    <span>关于光、冰与天空的小实验<span class="footer-sep">·</span><a href="https://github.com/sedimentary-cloud/sedimentary-cloud.github.io" target="_blank" rel="noopener">GitHub</a></span>
   </footer>
 </div>
+
 <script>
-// 新增一篇随笔：把 html 放进这个仓库，然后在下面加一条即可。
 const NOTES = [
   {
-    title: '钻石尘',
-    en: 'Diamond Dust',
-    desc: '只生成视野内的稠密冰晶闪光，可调数量与远近分界、对焦、光圈和散射表，看近处彩色光斑与远处尘雾。',
-    href: 'diamond_dust.html',
-    date: '2026-12',
-    tags: ['WebGL2', 'ice', 'bokeh']
+    title: '钻石尘', en: 'Diamond Dust',
+    desc: '冬日阳光穿过雪院，落下的冰晶在某个角度忽然闪亮。对焦、光圈、散射表与晶体尺度都可以亲手调整。',
+    href: 'diamond_dust.html', date: '2026.12', tags: ['WebGL2', 'ice', 'bokeh'],
+    cover: 'assets/diamond-dust.webp', alt: '雪院里的钻石尘与光晕'
   },
   {
-    title: '发散光钻石尘',
-    en: 'Divergent Dust',
-    desc: '有限距离的点光源照亮的钻石尘：可摆放多盏灯，导入 3D 散射 LUT，看近处彩色闪光与远处尘雾。',
-    href: 'divergent_dust.html',
-    date: '2026-12',
-    tags: ['WebGL2', 'dust', '3D LUT']
+    title: '发散光钻石尘', en: 'Divergent Dust',
+    desc: '有限距离的白灯与钠路灯同时照亮钻石尘。可导入 3D 散射 LUT，调节每盏灯的色温、光锥和强度。',
+    href: 'divergent_dust.html', date: '2026.12', tags: ['WebGL2', 'dust', '3D LUT'],
+    cover: 'assets/divergent-dust.webp', alt: '夜色里白色院子灯与橙色钠路灯下的钻石尘'
   },
   {
-    title: '冰晶焦散 · v2',
-    en: 'Caustics v2',
-    desc: '平行日光穿过冰晶后在天空形成的焦散线、尖点和边界。可改冰晶形状、光路、取向和太阳高度。',
-    href: 'caustic_halo_v2.html',
-    date: '2026-12',
-    tags: ['optics', 'halo', 'caustics']
+    title: '冰晶焦散 · v2', en: 'Caustics v2',
+    desc: '平行日光穿过冰晶后，在天球上留下的焦散线、尖点和边界。切换晶体与光路，看光如何汇聚。',
+    href: 'caustic_halo_v2.html', date: '2026.12', tags: ['optics', 'halo', 'caustics'],
+    cover: 'assets/cover-caustic-v2.webp', alt: '冰晶焦散 v2 的天球焦散图'
   },
   {
-    title: '水滴彩虹',
-    en: 'Rainbow',
-    desc: '光线经过水滴时折射、反射和色散形成的彩虹。可改水滴的形状、大小、分布和光源光谱。',
-    href: 'rainbow.html',
-    date: '2026-12',
-    tags: ['WebGL2', 'optics', 'rainbow']
+    title: '水滴彩虹', en: 'Rainbow',
+    desc: '光线穿过水滴，发生折射、反射与色散。改变太阳高度、雨滴形状和分布，观察主虹、副虹与彩虹环。',
+    href: 'rainbow.html', date: '2026.12', tags: ['WebGL2', 'optics', 'rainbow'],
+    cover: 'assets/cover-rainbow.webp', alt: '水滴形成的彩虹环与色散'
   },
   {
-    title: '发散光冰晕',
-    en: 'Divergent halo',
-    desc: '近处光源照射冰晶形成的冰晕。可摆放多盏灯，调位置、色温和光锥。',
-    href: 'divergent_halo.html',
-    date: '2026-12',
-    tags: ['WebGL2', 'halo', 'Monte Carlo']
+    title: '发散光冰晕', en: 'Divergent halo',
+    desc: '把太阳换成近处的灯光，观察有限距离光源照在冰晶上的冰晕。可摆放多盏灯，调位置、色温和光锥。',
+    href: 'divergent_halo.html', date: '2026.12', tags: ['WebGL2', 'halo', 'Monte Carlo'],
+    cover: 'assets/cover-divergent-halo.webp', alt: '夜色中灯下的发散光冰晕'
   },
   {
-    title: '冰晶晕',
-    en: 'Ice halo',
-    desc: '平行日光穿过六角冰晶形成的冰晕。含多次内部反射和色散，可改冰晶形状和取向。',
-    href: 'ice_halo.html',
-    date: '2026-12',
-    tags: ['WebGL2', 'optics', 'halo']
-  },
+    title: '冰晶晕', en: 'Ice halo',
+    desc: '平行日光穿过六角冰晶形成的冰晕。含多次内部反射、色散与物理光学投影，可改晶体形状和取向。',
+    href: 'ice_halo.html', date: '2026.12', tags: ['WebGL2', 'optics', 'halo'],
+    cover: 'assets/cover-ice-halo.webp', alt: '平行日光下六角冰晶的光谱投影'
+  }
 ];
 
 const grid = document.getElementById('grid');
-for(const n of NOTES){
+NOTES.forEach((n, i) => {
   const a = document.createElement('a');
-  a.className = 'card';
+  a.className = 'note-card';
   a.href = n.href;
-  const tags = (n.tags||[]).map(t=>`<span class="tag">${t}</span>`).join('');
-  a.innerHTML = `<h3>${n.title}<em>${n.en||''}</em></h3><p>${n.desc||''}</p>
-    <div class="meta"><span class="tag">${n.date||''}</span>${tags}</div>`;
+  a.style.setProperty('--i', String(i));
+  const tags = (n.tags || []).map(t => `<span class="tag">${t}</span>`).join('');
+  a.innerHTML = `
+    <div class="note-cover">
+      <img src="${n.cover}" alt="${n.alt || n.title}" loading="lazy" decoding="async">
+      <span class="note-index" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span>
+      <span class="note-date">${n.date || ''}</span>
+    </div>
+    <div class="note-copy">
+      <div class="note-title"><h3>${n.title}</h3><span class="note-en">${n.en || ''}</span></div>
+      <p class="note-desc">${n.desc || ''}</p>
+      <div class="note-meta">
+        <div class="note-tags">${tags}</div>
+        <span class="note-arrow" aria-hidden="true">↗</span>
+      </div>
+    </div>`;
   grid.appendChild(a);
+});
+document.getElementById('count').textContent = String(NOTES.length).padStart(2, '0');
+
+const cards = document.querySelectorAll('.note-card');
+if ('IntersectionObserver' in window) {
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('is-visible');
+        observer.unobserve(entry.target);
+      }
+    }
+  }, {threshold: .12, rootMargin: '0px 0px -24px 0px'});
+  cards.forEach(card => observer.observe(card));
+} else {
+  cards.forEach(card => card.classList.add('is-visible'));
 }
-document.getElementById('count').textContent = NOTES.length + ' 篇';
+
+const glow = document.getElementById('cursorLight');
+if (glow && matchMedia('(pointer:fine)').matches) {
+  window.addEventListener('pointermove', (e) => {
+    glow.style.setProperty('--mx', e.clientX + 'px');
+    glow.style.setProperty('--my', e.clientY + 'px');
+    document.body.classList.add('has-pointer');
+  }, {passive: true});
+}
 </script>
 </body>
 </html>
