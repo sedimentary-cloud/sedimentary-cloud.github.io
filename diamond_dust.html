@@ -3484,8 +3484,8 @@ function renderFrame(time){
   u1i(P.volume,'uVolSteps',QUALITY.volSteps); u1f(P.volume,'uTime',time);
   bindTex(0,RT.shadowTex); u1i(P.volume,'uShadowMap',0);
   bindTex(1,RT.sceneDepth); u1i(P.volume,'uSceneDepth',1);
-  // The average-scattering layer reads the angularly decimated table so volume
-  // sampling does not alias sharp glint lobes. The discrete layer stays full-res.
+  // Both the average-scattering layer and the discrete sprites read the same
+  // full-resolution angular table; they bind it to different texture units.
   bindTex(2,lutTex); u1i(P.volume,'uLut',2);
   bindTex(3,RT.shadowFarTex); u1i(P.volume,'uMountainShadowMap',3);
   drawFullscreen();
