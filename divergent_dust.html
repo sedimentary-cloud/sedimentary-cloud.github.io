@@ -242,7 +242,7 @@ select:hover,select:focus{border-color:var(--line2)}
 
     <div class="sideScroll">
 <details class="sec" open>
-        <summary>点光源 <span class="tiny">1–4 盏 / 共用 LUT / 仅灯光</span></summary>
+        <summary>点光源 <span class="tiny">1–4 盏 / 院子灯杆 / 共用 LUT</span></summary>
         <div class="secBody">
           <div class="ctrlGrid">
           <label class="ctrl"><div class="ctrlTop"><span>光源数量</span><output id="lightCountOut"></output></div>
@@ -250,11 +250,11 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>编辑光源</span></div>
             <select id="lightSelect" aria-label="选择要编辑的光源"></select></label>
           <label class="ctrl"><div class="ctrlTop"><span>灯 X</span><output id="lampXOut"></output></div>
-            <input id="lampX" type="range" min="-30" max="30" step="0.1"></label>
+            <input id="lampX" type="range" min="-40" max="40" step="0.1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>灯高 Y</span><output id="lampYOut"></output></div>
             <input id="lampY" type="range" min="0.3" max="30" step="0.1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>灯 Z</span><output id="lampZOut"></output></div>
-            <input id="lampZ" type="range" min="-35" max="5" step="0.1"></label>
+            <input id="lampZ" type="range" min="-45" max="30" step="0.1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>灯光强度</span><output id="lampPowerOut"></output></div>
             <input id="lampPower" type="range" min="0" max="4" step="0.05"></label>
           <label class="ctrl"><div class="ctrlTop"><span>灯色温</span><output id="lampTempOut"></output></div>
@@ -270,6 +270,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>柔边幂</span><output id="coneSoftPowOut"></output></div>
             <input id="coneSoftPow" type="range" min="0.25" max="8" step="0.05"></label>
           </div>
+          <details class="noteFold"><summary>场景说明</summary><div class="note">院子里的主灯现在落在一根铸铁灯杆上：方形石基脚、铸铁钟形底座、锥形立杆、八道凸起凹槽、四只卷叶托臂、上宽下窄的四片玻璃灯笼、外挑四坡屋顶和铜球尖饰。灯的实际坐标仍是「院子暖灯」这组参数；灯杆与玻璃是固定场景件，不随灯位置滑杆移动，拖动主灯会让光源离开灯罩。灯杆的玻璃和铸铁材质不进任何阴影图，避免点光源被自己的灯罩遮住，尘层光场仍保持原来的全向亮度。小木屋前的公路是双向沥青路，含白色连续边线、黄色虚线中线、四道深色车辙痕和由地形高度场生成的除雪雪堤；路面材质带一点冷色天空反光，保证在院子灯的 1/r² 范围之外仍能读出路面。</div></details>
           <details class="noteFold"><summary>多光源说明</summary><div class="note">「光源数量」控制 1–4 盏活动灯；「编辑光源」选择当前要调的那盏。每盏灯独立保存位置、强度、色温、光锥，但所有灯共用同一张 3D 散射 LUT。每盏灯分别求晶体/采样点的入射方向与高度层、做光锥和点光遮挡、乘 1/r² 与灯色后线性相加。色温是对 6500 K 烘焙表的后验线性 RGB 改色，暖白灯够用；强色光若要求色散角也精确随光谱变化，需要光谱基或重烘。每个灯有一张点光立方体深度图（最多 4 张预分配），灯位不动时复用。体积角度自适应取样的角度坐标仍按主灯（光源 1）生成，额外灯的远场角分辨率不由这个坐标单独保证。</div></details>
           <details class="noteFold"><summary>光锥说明</summary><div class="note">光锥以灯的位置为顶点。半角是轴线到锥边的角度，180° 为全向；倾角 0° 朝下、90° 水平、180° 朝上；方位 0° 水平指向 −X、+90° 指向 −Z（倾角为 0° 或 180° 时方位不起作用）。柔边是锥边向内的角度比例，柔边幂对 smoothstep 取幂；平台高度按相同规则归一，保持锥内总能量。圆锥过滤同时作用于场景直接受光、离散光点和平均散射。离散光点在 CPU 阶段先跳过不与圆锥相交的 1 m 晶胞，只生成/更新相交晶胞；活动槽在大面积变窄时会重排到连续低索引，使 GPU 绘制的实例数同步下降，着色器再按逐粒子权重剔除；平均散射在每个采样点先算锥权重，锥外跳过 LUT 与点光遮挡查询，仍计算消光。默认半角 180°、柔边 0，行为与没有光锥相同。</div></details>
           <details class="noteFold"><summary>实验页说明</summary><div class="note">当前是独立验证页：没有月光，场景的主照明来自同一调光系统中的 1–4 盏暖白点光源（默认 1 盏）。3D LUT 以光源方向高度角为第三维，每层基本沿用现有 901 × 451 角度网格，层间按 1° 步进插值。本版表是水平片晶取向、天顶展宽 1.5°（并混入 10% 不规则灰体），来源光源高度 0–89°；烘焙时的太阳不是点，而是直径 0.532° 的圆盘。水平片晶上下镜像对称，所以灯在晶体下方时把入射方向和出射方向一起关于水平面镜像，仍查同一组 0–89° 层；灯高 2 m、晶体到 300 m 不需要额外的下半球表。所有灯和晶体共享同一张散射核；每盏灯分别按自己的入射方向/高度层查表，再乘强度、距离平方反比、可见性和颜色后相加。光点和平均散射都采样从灯位实时渲染的立方体深度图（每个方向面 1024²，低画质 512²）；深度图使用完整场景网格，所以灯柱会被真实的屋顶、山墙、围栏和地形轮廓截断，不再使用粗略包围盒。灯位不动时不重绘，拖动灯位时下一帧刷新。场景表面的点光直接受光仍没有接入这套阴影。连续平均层另用一张 226 × 113 的低角度分辨率核；体积积分按到灯方向的散射角自适应取样，靠近最近灯方向的采样自动加密，因此灯调到 8 m 时不会靠堆高全局步数来消条纹。</div></details>
@@ -555,13 +556,15 @@ const BOX_DEFAULTS = {
   crystalXMin:-600, crystalXMax:600, crystalYMin:0.05, crystalYMax:300, crystalZMin:-1000, crystalZMax:300,
   hazeXMin:-600, hazeXMax:600, hazeYMin:0.05, hazeYMax:300, hazeZMin:-1000, hazeZMax:300,
 };
+const ROAD = { x0:-80, x1:80, z0:4.0, z1:8.4, y:0.17 };
+const YARD_POST = { x:0, z:-6.5, top:2.45 };
 const SCENE_PRESETS = {
   lamp: {
     sunAlt:45, sunAz:0, sunTemp:9000,
     windSpeed:2.0, windDir:-25, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.28, nearFar:25, crystalDensity:120, mieHaze:0, ...BOX_DEFAULTS,
     defect:10, nearBrightness:0.06, farBrightness:1.0, sizeShape:8.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:12, fstop:5.0, fov:55, exposure:0, bloom:15,
-    camX:0, camY:1.72, camZ:11.2, camYaw:0, camPitch:7, projection:0,
+    camX:0, camY:1.82, camZ:11.6, camYaw:0, camPitch:6, projection:0,
     lampX:0, lampY:2.0, lampZ:-6.5, lampPower:1.0, lampTemp:3200, lightCount:1,
     coneHalf:180, coneTilt:0, coneAz:0, coneSoft:0, coneSoftPow:1.0,
   },
@@ -569,11 +572,11 @@ const SCENE_PRESETS = {
 const MAX_LIGHTS = 4;
 const LIGHT_FIELDS = ['lampX','lampY','lampZ','lampPower','lampTemp','coneHalf','coneTilt','coneAz','coneSoft','coneSoftPow'];
 const EXTRA_LIGHT_DEFAULTS = [
-  { lampX:-3.2, lampY:4.0, lampZ:-2.0, lampPower:0.65, lampTemp:4500,
+  { name:'庭院侧灯', lampX:-3.2, lampY:4.0, lampZ:-2.0, lampPower:0.65, lampTemp:4500,
     coneHalf:180, coneTilt:0, coneAz:0, coneSoft:0, coneSoftPow:1.0 },
-  { lampX:3.4, lampY:5.0, lampZ:-2.5, lampPower:0.60, lampTemp:2600,
+  { name:'庭院侧灯 2', lampX:3.4, lampY:5.0, lampZ:-2.5, lampPower:0.60, lampTemp:2600,
     coneHalf:180, coneTilt:0, coneAz:0, coneSoft:0, coneSoftPow:1.0 },
-  { lampX:0.0, lampY:9.0, lampZ:-11.0, lampPower:0.50, lampTemp:6500,
+  { name:'高位补光', lampX:0.0, lampY:9.0, lampZ:-11.0, lampPower:0.50, lampTemp:6500,
     coneHalf:180, coneTilt:0, coneAz:0, coneSoft:0, coneSoftPow:1.0 },
 ];
 const S = Object.assign({ scene:'lamp', view:'both', quality:'auto', paused:false }, SCENE_PRESETS.lamp);
@@ -684,10 +687,12 @@ function initLightsFromState(){
   const lights = [];
   const primary = {};
   for(const k of LIGHT_FIELDS) primary[k] = S[k];
+  primary.name = '院子暖灯';
   lights.push(primary);
   for(const src of EXTRA_LIGHT_DEFAULTS){
     const o = {};
     for(const k of LIGHT_FIELDS) o[k] = src[k];
+    o.name = src.name || ('光源 ' + (lights.length + 1));
     lights.push(o);
   }
   S.lights = lights;
@@ -1024,6 +1029,7 @@ for(const id of BOX_IDS) bindNumber(id);
 const MAT = {
   SNOW:0, WOOD:1, ROOF:2, SPRUCE:3, BARK:4, WINDOW:5, MOUNTAIN:6, STONE:7,
   LOG:8, PLANK:9, ICICLE:10, DOOR:11, LANTERN:12, IRON:13, LOG_END:14, CHINK:15,
+  ASPHALT:16, PAINT:17, LAMPGLASS:18, LAMPIRON:19,
 };
 const COL = {
   ground:[0.77, 0.82, 0.90], snow:[0.76, 0.82, 0.91], roof:[0.74, 0.80, 0.91],
@@ -1033,6 +1039,8 @@ const COL = {
   chink:[0.023, 0.018, 0.014], iron:[0.028, 0.031, 0.037], brass:[0.34, 0.24, 0.11],
   ice:[0.58, 0.75, 0.89], lamp:[1.00, 0.62, 0.30],
   doorGreen:[0.045, 0.105, 0.088], doorRed:[0.125, 0.046, 0.032],
+  asphalt:[0.082, 0.092, 0.112], roadLine:[0.88, 0.79, 0.47], roadEdge:[0.80, 0.84, 0.88],
+  lampGlass:[1.00, 0.66, 0.34], lampIron:[0.055, 0.061, 0.068],
 };
 const FLOOR_Y = 0.47;
 const SITE_HOUSES = [
@@ -1050,6 +1058,7 @@ const CAMERA_BLOCKERS = (() => {
     { x0:  5.05, x1:14.15, y0:-0.25, y1:8.65, z0:-14.95, z1:1.95 },
     { x0: -3.55, x1: 3.55, y0:-0.25, y1:5.35, z0:-24.95, z1:-16.65 },
     ...FENCES.map(([x0, x1, z]) => ({ x0:x0-0.15, x1:x1+0.15, y0:-0.25, y1:1.10, z0:z-0.18, z1:z+0.18 })),
+    { x0:YARD_POST.x-0.30, x1:YARD_POST.x+0.30, y0:-0.20, y1:YARD_POST.top, z0:YARD_POST.z-0.30, z1:YARD_POST.z+0.30 },
   ];
   return raw.map(b => ({
     x0:b.x0-CAMERA_RADIUS, x1:b.x1+CAMERA_RADIUS,
@@ -1196,6 +1205,16 @@ function snowHeightAt(x,z){
     const dz=z-f[2], along=smooth(f[0]-0.5,f[0],x)*(1-smooth(f[1],f[1]+0.5,x));
     h += 0.075*Math.exp(-dz*dz/0.32)*along;
   }
+  // A ploughed road strip across the front of the cabins: flatten the snow
+  // under the asphalt and let the terrain rise again into soft snowbanks.
+  const roadZ = smooth(ROAD.z0-0.55,ROAD.z0+0.20,z)*(1-smooth(ROAD.z1-0.20,ROAD.z1+0.55,z));
+  const roadX = smooth(ROAD.x0-6,ROAD.x0+2,x)*(1-smooth(ROAD.x1-2,ROAD.x1+6,x));
+  h = lerp(h, ROAD.y-0.06, roadX*roadZ);
+  // A low ploughed windrow sits just beyond each asphalt edge. This stays in
+  // the terrain height field (rather than discrete blobs), so the snowbank
+  // reads as one continuous ridge under the yard lamp.
+  const bankZ = Math.exp(-Math.pow((z-(ROAD.z0-0.40))/0.30,2)) + Math.exp(-Math.pow((z-(ROAD.z1+0.40))/0.30,2));
+  h += bankZ*roadX*0.27;
   return clamp(h,-0.07,0.86);
 }
 function axisValues(segments){
@@ -1484,6 +1503,114 @@ function addFence(x0,x1,z,seed=1){
   addBeam([posts[0][0],0.16,z+0.055],[posts[1][0],0.61,z+0.055],0.026,0.023,6,COL.wood2,MAT.LOG,0.5,null,null,true,rng()*TAU);
   addBeam([posts[1][0],0.16,z-0.055],[posts[0][0],0.61,z-0.055],0.026,0.023,6,COL.wood2,MAT.LOG,0.5,null,null,true,rng()*TAU);
 }
+function addRoad(){
+  const rng=mulberry32(8017);
+  const y=ROAD.y+0.018, z0=ROAD.z0, z1=ROAD.z1, zm=(z0+z1)*0.5;
+  const n=48, dx=(ROAD.x1-ROAD.x0)/n;
+  for(let i=0;i<n;i++){
+    const a=ROAD.x0+i*dx, b=a+dx;
+    const c=scaleColor(COL.asphalt,0.88+0.22*rng());
+    quad([a,y,z0],[b,y,z0],[b,y,z1],[a,y,z1],[0,1,0],c,MAT.ASPHALT,0.3);
+  }
+  // Four dark, wheel-polished bands keep the broad asphalt plane from reading
+  // as a flat ribbon and follow the same layout as real two-lane traffic.
+  const trackY=y+0.003, trackC=scaleColor(COL.asphalt,0.70);
+  for(const zz of [zm-1.45,zm-0.82,zm+0.82,zm+1.45]){
+    for(let i=0;i<n;i++){
+      const a=ROAD.x0+i*dx, b=a+dx;
+      quad([a,trackY,zz-0.10],[b,trackY,zz-0.10],[b,trackY,zz+0.10],[a,trackY,zz+0.10],[0,1,0],trackC,MAT.ASPHALT,0.2);
+    }
+  }
+  const lineY=y+0.008;
+  // Continuous white edge lines; a yellow dashed centre line.
+  for(const zz of [z0+0.26,z1-0.26]){
+    for(let i=0;i<n;i++){
+      const a=ROAD.x0+i*dx, b=a+dx;
+      quad([a,lineY,zz-0.050],[b,lineY,zz-0.050],[b,lineY,zz+0.050],[a,lineY,zz+0.050],[0,1,0],COL.roadEdge,MAT.PAINT,0.65);
+    }
+  }
+  for(let x=ROAD.x0+1.2; x<ROAD.x1-1.2; x+=7.0){
+    const l=2.6;
+    quad([x,lineY,zm-0.075],[x+l,lineY,zm-0.075],[x+l,lineY,zm+0.075],[x,lineY,zm+0.075],[0,1,0],COL.roadLine,MAT.PAINT,0.8);
+  }
+  // Sparse, slim snow-depth stakes on both shoulders. Their red cap catches
+  // the warm yard light; the rest is deliberately quiet so the road stays the
+  // subject rather than a forest of signs.
+  for(const x of [-30,-18,-6,6,18,30,42,54,66]){
+    for(const side of [-1,1]){
+      const z=side<0 ? z0-0.34 : z1+0.34;
+      const base=ROAD.y+0.01;
+      addBeam([x,base,z],[x,base+1.18,z],0.027,0.022,7,COL.roadEdge,MAT.PAINT,0.25);
+      addBeam([x,base+0.82,z],[x,base+0.98,z],0.031,0.031,7,[0.62,0.10,0.045],MAT.PAINT,0.25);
+      addBeam([x,base+1.16,z],[x,base+1.28,z],0.029,0.026,7,[0.56,0.08,0.035],MAT.PAINT,0.25);
+    }
+  }
+}
+function addYardLampPost(){
+  const x=YARD_POST.x, z=YARD_POST.z;
+  const yg=snowHeightAt(x,z)-0.04;
+  const iron=COL.lampIron;
+  // Square stone footing, little iron shoe and cast-iron bell.
+  box(x-0.30,x+0.30,yg-0.04,yg+0.14,z-0.30,z+0.30,COL.stone,MAT.STONE,0.08);
+  box(x-0.32,x+0.32,yg+0.12,yg+0.19,z-0.32,z+0.32,COL.stoneLight,MAT.PAINT,0.12);
+  addBeam([x,yg+0.16,z],[x,yg+0.33,z],0.25,0.225,14,iron,MAT.LAMPIRON,0.42);
+  addBeam([x,yg+0.30,z],[x,yg+0.40,z],0.275,0.205,14,iron,MAT.LAMPIRON,0.42);
+  addBeam([x,yg+0.37,z],[x,yg+0.55,z],0.185,0.145,14,iron,MAT.LAMPIRON,0.48);
+  addBeam([x,yg+0.52,z],[x,yg+0.60,z],0.205,0.185,14,iron,MAT.LAMPIRON,0.42);
+  addBeam([x,yg+0.58,z],[x,yg+0.67,z],0.135,0.108,16,iron,MAT.LAMPIRON,0.46);
+  // Tall tapered standard and its eight raised flutes.
+  addBeam([x,yg+0.64,z],[x,1.58,z],0.092,0.061,16,iron,MAT.LAMPIRON,0.48);
+  for(let k=0;k<8;k++){
+    const a=k*TAU/8, ca=Math.cos(a), sa=Math.sin(a);
+    addBeam([x+ca*0.087,yg+0.69,z+sa*0.087],[x+ca*0.057,1.54,z+sa*0.057],0.011,0.007,6,scaleColor(iron,1.16),MAT.LAMPIRON,0.34);
+  }
+  // Stepped collars and four cast volute brackets under the lantern.
+  addBeam([x,1.54,z],[x,1.63,z],0.118,0.108,16,iron,MAT.LAMPIRON,0.46);
+  addBeam([x,1.62,z],[x,1.72,z],0.100,0.132,16,iron,MAT.LAMPIRON,0.48);
+  addBeam([x,1.70,z],[x,1.79,z],0.116,0.086,16,iron,MAT.LAMPIRON,0.45);
+  for(let k=0;k<4;k++){
+    const a=PI/4+k*PI/2, ca=Math.cos(a), sa=Math.sin(a);
+    addBeam([x+ca*0.070,1.61,z+sa*0.070],[x+ca*0.185,1.70,z+sa*0.185],0.020,0.016,8,iron,MAT.LAMPIRON,0.44);
+    addBeam([x+ca*0.185,1.70,z+sa*0.185],[x+ca*0.115,1.80,z+sa*0.115],0.016,0.013,8,iron,MAT.LAMPIRON,0.44);
+  }
+  // Tapered four-pane lantern. The lamp source sits at y = 2.0 inside it.
+  const yB=1.815, yT=2.14, hb=0.145, ht=0.215;
+  box(x-hb,x+hb,yB-0.012,yB+0.020,z-hb,z+hb,iron,MAT.LAMPIRON,0.42);
+  const pane=(p0,p1,p2,p3,hint)=>{
+    quadFacing(p0,p1,p2,p3,hint,COL.lampGlass,MAT.LAMPGLASS,0.92);
+  };
+  const yb=yB+0.020, yt=yT-0.010, gb=hb-0.010, gt=ht-0.008;
+  pane([x-gb,yb,z+hb],[x+gb,yb,z+hb],[x+gt,yt,z+ht],[x-gt,yt,z+ht],[0,0,1]);
+  pane([x+gb,yb,z-hb],[x-gb,yb,z-hb],[x-gt,yt,z-ht],[x+gt,yt,z-ht],[0,0,-1]);
+  pane([x+hb,yb,z+gb],[x+hb,yb,z-gb],[x+ht,yt,z-gt],[x+ht,yt,z+gt],[1,0,0]);
+  pane([x-hb,yb,z-gb],[x-hb,yb,z+gb],[x-ht,yt,z+gt],[x-ht,yt,z-gt],[-1,0,0]);
+  for(const sx of [-1,1]) for(const sz of [-1,1]){
+    addBeam([x+sx*hb,yB,z+sz*hb],[x+sx*ht,yT,z+sz*ht],0.018,0.014,8,iron,MAT.LAMPIRON,0.5);
+  }
+  for(const yy of [yB+0.012,yT-0.006]){
+    const hh=yy===yT-0.006?ht:hb;
+    addBeam([x-hh,yy,z-hh],[x+hh,yy,z-hh],0.020,0.020,8,iron,MAT.LAMPIRON,0.46);
+    addBeam([x-hh,yy,z+hh],[x+hh,yy,z+hh],0.020,0.020,8,iron,MAT.LAMPIRON,0.46);
+    addBeam([x-hh,yy,z-hh],[x-hh,yy,z+hh],0.020,0.020,8,iron,MAT.LAMPIRON,0.46);
+    addBeam([x+hh,yy,z-hh],[x+hh,yy,z+hh],0.020,0.020,8,iron,MAT.LAMPIRON,0.46);
+  }
+  // Flared hipped roof with overhanging eaves, a knop and a short spear finial.
+  const ry0=2.145, rh0=0.258, ry1=2.305, rh1=0.060;
+  for(const a of [0,PI/2,PI,3*PI/2]){
+    const ca=Math.cos(a), sa=Math.sin(a);
+    const ux=-sa, uz=ca;
+    const p0=[x+ca*rh0-ux*rh0,ry0,z+sa*rh0-uz*rh0];
+    const p1=[x+ca*rh0+ux*rh0,ry0,z+sa*rh0+uz*rh0];
+    const p2=[x+ca*rh1+ux*rh1,ry1,z+sa*rh1+uz*rh1];
+    const p3=[x+ca*rh1-ux*rh1,ry1,z+sa*rh1-uz*rh1];
+    quadFacing(p0,p1,p2,p3,[ca,0.7,sa],iron,MAT.LAMPIRON,0.38);
+  }
+  addLump(x,ry1+0.03,z,0.050,0.055,0.050,scaleColor(COL.brass,0.72),MAT.LAMPIRON,0.5,6,10);
+  addBeam([x,ry1+0.04,z],[x,ry1+0.16,z],0.017,0.008,8,scaleColor(COL.brass,0.72),MAT.LAMPIRON,0.5);
+  // A little snow settles around the footing, not on the lantern.
+  addLump(x-0.30,yg+0.03,z+0.07,0.30,0.105,0.25,COL.snow,MAT.ROOF,0.2,3,8);
+  addLump(x+0.29,yg+0.02,z-0.06,0.27,0.090,0.24,COL.snow,MAT.ROOF,0.2,3,8);
+}
 function lerp2(a,b,t){ return a+(b-a)*t; }
 function mixC(a,b,t){ return [lerp(a[0],b[0],t), lerp(a[1],b[1],t), lerp(a[2],b[2],t)]; }
 function mountainRidgeJS(x,z,seed){
@@ -1595,6 +1722,9 @@ function buildSceneMesh(){
   for(const l of LAMPS) addLantern(l,[0,0,1],1);
   // split-rail fences
   for(const f of FENCES) addFence(f[0],f[1],f[2],f[3]);
+  // ploughed road and the cast-iron yard lamp post in front of the cabins
+  addRoad();
+  addYardLampPost();
   // one continuous ridged alpine belt around the expanded snowfield
   MOUNTAIN_VERTEX_START = geo.length / 13;
   addMountainBelt();
@@ -2662,6 +2792,31 @@ void main(){
     float crack=smoothstep(0.79,0.95,noise2(q*vec2(13.0,5.0)+vAux*11.0));
     albedo=vColor*(0.74+0.29*rings)*(1.0-0.35*crack);
     albedo*=mix(1.0,0.50,smoothstep(0.82,0.99,rr));
+  } else if(vMat<16.5){
+    // Ploughed asphalt: granular, slightly blue-black with faint tire polish.
+    float grain=noise2(vWorld.xz*10.0+vec2(vAux*7.0,3.1));
+    albedo=vColor*(0.76+0.30*grain);
+    specScale=0.09+0.09*grain;
+    // A small cold sky-sheen keeps the wet asphalt legible beyond the 1/r²
+    // reach of the yard lamp without adding another physical light.
+    emission+=vColor*vec3(0.62,0.76,1.0)*0.32;
+  } else if(vMat<17.5){
+    // Reflective road paint and small painted metal fittings.
+    float n=noise2(vWorld.xz*5.0+vWorld.y*3.0+vec2(vAux*4.0,1.7));
+    albedo=vColor*(0.88+0.12*n);
+    specScale=0.06+0.10*vAux;
+    emission+=vColor*vAux*0.18;
+  } else if(vMat<18.5){
+    // Frosted lantern glass; the filament glow is kept modest because the
+    // point-light layer and its additive sprite already supply the halo.
+    float ripple=noise2(vWorld.xz*35.0+vWorld.y*18.0);
+    albedo=vColor*(0.72+0.14*ripple);
+    emission+=vColor*(1.25+0.35*ripple)*vAux;
+    specScale=0.16;
+  } else if(vMat<19.5){
+    // Patinated cast iron of the yard lamp standard.
+    albedo=vColor*(0.72+0.44*noise2(vec2(vWorld.x*17.0+vWorld.y*9.0,vWorld.z*23.0)));
+    specScale=0.12+0.24*vAux;
   } else {
     albedo=vColor*(0.70+0.30*noise2(vWorld.xy*7.0+vWorld.zz*5.0));
   }
@@ -2683,7 +2838,7 @@ void main(){
     float pointCone=lightConeWeight(vWorld,li);
     float pointAtt=uLampPower[li]/pointR2*pointCone;
     col+=albedo*uLampColor[li]*pointNdl*pointAtt;
-    if(vMat<2.5){
+    if(vMat<2.5 || (vMat>15.5 && vMat<17.5) || (vMat>18.5 && vMat<19.5)){
       vec3 Hp=normalize(V+Lp);
       col+=uLampColor[li]*pow(max(dot(N,Hp),0.0),48.0)*specScale*pointNdl*pointAtt;
     }
@@ -2716,8 +2871,14 @@ void main(){
 const SHADOW_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aPos;
+layout(location=4) in float aMat;
 uniform mat4 uLightVP;
-void main(){ gl_Position=uLightVP*vec4(aPos,1.0); }`;
+void main(){
+  // The yard lantern is a local fixture around its light: skip its glass and
+  // iron in every depth map so the point source inside is not self-shadowed.
+  if(aMat>17.5) gl_Position=vec4(2.0,2.0,2.0,1.0);
+  else gl_Position=uLightVP*vec4(aPos,1.0);
+}`;
 const SHADOW_FS = `#version 300 es
 precision highp float;
 out vec4 outColor;
@@ -4209,7 +4370,10 @@ function syncControls(){
     const count = Math.max(1, Math.min(MAX_LIGHTS, Math.round(S.lightCount)));
     if(lightSel.dataset.count !== String(count) || !lightSel.options.length){
       let html = '';
-      for(let i = 0; i < count; i++) html += '<option value="' + i + '">光源 ' + (i + 1) + '</option>';
+      for(let i = 0; i < count; i++){
+        const name = (S.lights[i] && S.lights[i].name) || ('光源 ' + (i + 1));
+        html += '<option value="' + i + '">' + name + '</option>';
+      }
       lightSel.innerHTML = html;
       lightSel.dataset.count = String(count);
     }
