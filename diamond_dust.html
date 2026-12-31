@@ -2120,9 +2120,14 @@ const ATMO = {
   ozoneCenter: 25000,
   ozoneHalfWidth: 15000,
   hazeScale: 200,
-  hazeExtinctionRef: 0.0010,
+  hazeExtinctionRef: 0.0002,
   transW: 256, transH: 64,
   multiW: 32, multiH: 32,
+  skyW: 192, skyH: 108,
+  irrW: 1, irrH: 1,
+  groundAlbedo: 0.30,
+  sunKelvin: 5800,
+  sunLuminance: 2.85,
 };
 const ATMO_GLSL = `
 const float ATM_PI=3.14159265359;
@@ -2172,6 +2177,19 @@ float atmRayleighPhase(float mu){
 float atmMiePhase(float mu){
   float g=ATM_MIE_G, g2=g*g;
   return (1.0-g2)/(4.0*ATM_PI*pow(max(1.0+g2-2.0*g*mu,1e-5),1.5));
+}
+const float ATM_GROUND_ALBEDO=0.30;
+vec3 atmSunFrameDir(vec3 rd,vec3 sunDir){
+  vec2 sh=sunDir.xz;
+  float l=length(sh);
+  vec3 X=l>1e-5?vec3(sh.x,0.0,sh.y)/l:vec3(1.0,0.0,0.0);
+  vec3 Y=vec3(0.0,1.0,0.0);
+  vec3 Z=cross(X,Y);
+  return vec3(dot(rd,X),rd.y,dot(rd,Z));
+}
+vec2 atmSkyViewUv(vec3 localDir){
+  return vec2(atan(localDir.z,localDir.x)/(2.0*ATM_PI)+0.5,
+              acos(clamp(localDir.y,0.0,1.0))/(0.5*ATM_PI));
 }
 `;
 const ATMO_TRANSMITTANCE_FS = `#version 300 es
@@ -2249,61 +2267,93 @@ void main(){
   outColor=vec4(sumL/float(NDIR),1.0);
 }`;
 
+const ATMO_SKYVIEW_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uTransmittanceLut,uMultiScatteringLut;
+uniform float uHazeScatter,uCamAltitude,uSunZenith;
+${ATMO_GLSL}
+void main(){
+  // The upper hemisphere maps to v=0..1. The x axis is the horizontal
+  // direction of the sun, so changing sun azimuth only rotates sampling and
+  // never dirties this LUT. Only altitude, sun elevation and the medium matter.
+  float theta=0.5*ATM_PI*vUv.y;
+  float sinT=sin(theta), cosT=cos(theta);
+  float az=(vUv.x-0.5)*2.0*ATM_PI;
+  vec3 rd=vec3(sinT*cos(az),cosT,sinT*sin(az));
+  float muS=clamp(uSunZenith,-1.0,1.0);
+  vec3 sunDir=vec3(sqrt(max(0.0,1.0-muS*muS)),muS,0.0);
+  vec3 ro=vec3(0.0,ATM_RG+max(uCamAltitude,0.0),0.0);
+  float tTop=atmRaySphereFar(ro,rd,ATM_RT);
+  if(tTop<=0.0){ outColor=vec4(0.0,0.0,0.0,1.0); return; }
+  const int N=40;
+  vec3 viewT=vec3(1.0);
+  vec3 L=vec3(0.0);
+  for(int i=0;i<N;i++){
+    float u0=float(i)/float(N),u1=float(i+1)/float(N);
+    float ta=tTop*u0*u0,tb=tTop*u1*u1;
+    float ds=tb-ta;
+    vec3 p=ro+rd*(0.5*(ta+tb));
+    float rad=length(p);
+    float hh=rad-ATM_RG;
+    float cosSun=dot(rd,sunDir);
+    float nSun=dot(p/rad,sunDir);
+    vec2 luv=atmTransmittanceUv(rad,nSun);
+    vec3 sunT=texture(uTransmittanceLut,luv).rgb;
+    vec3 ms=texture(uMultiScatteringLut,luv).rgb;
+    vec3 rayScat=ATM_BR*atmDensityRayleigh(hh);
+    vec3 mieScat=atmMieScatterDensity(hh,uHazeScatter);
+    vec3 src=(rayScat*atmRayleighPhase(cosSun)+mieScat*atmMiePhase(cosSun))*sunT
+             +(rayScat+mieScat)*ms;
+    L+=viewT*src*ds;
+    viewT*=exp(-atmExtinctionAt(hh,uHazeScatter)*ds);
+  }
+  outColor=vec4(L,1.0);
+}`;
+const ATMO_IRRADIANCE_FS = `#version 300 es
+precision highp float;
+out vec4 outColor;
+uniform sampler2D uSkyViewLut;
+${ATMO_GLSL}
+void main(){
+  const int NAZ=16;
+  const int NEL=16;
+  vec3 sum=vec3(0.0);
+  for(int iy=0;iy<NEL;iy++){
+    float v=(float(iy)+0.5)/float(NEL);
+    float theta=0.5*ATM_PI*v;
+    float s=sin(theta), c=cos(theta);
+    for(int ix=0;ix<NAZ;ix++){
+      float u=(float(ix)+0.5)/float(NAZ);
+      sum+=texture(uSkyViewLut,vec2(u,v)).rgb*c*s;
+    }
+  }
+  // E/pi for a Lambertian surface under the upper sky hemisphere.
+  outColor=vec4(sum*ATM_PI/float(NAZ*NEL),1.0);
+}`;
+
 const SKY_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
-uniform vec3 uCamPos,uCamR,uCamU,uCamF,uSunDir,uSunColor,uSunDiscColor,uZenith,uHorizon,uHorizonWarm,uFogAway,uFogSun,uHazeMin,uHazeMax;
-uniform float uTanHalf,uAspect,uTime,uSunDisc,uHazeAmount,uFar;
+uniform vec3 uCamR,uCamU,uCamF,uSunDir,uSunColor,uSunDiscColor;
+uniform float uTanHalf,uAspect,uSunDisc,uCamAltitude;
+uniform sampler2D uSkyViewLut,uTransmittanceLut;
 out vec4 outColor;
-${GLSL_NOISE}
+${ATMO_GLSL}
 void main(){
   vec2 ndc=vUv*2.0-1.0;
   vec3 rd=normalize(uCamF + uCamR*ndc.x*uTanHalf*uAspect + uCamU*ndc.y*uTanHalf);
-  vec3 invRd=1.0/rd;
-  if(abs(rd.x)<1e-7)invRd.x=1e7;
-  if(abs(rd.y)<1e-7)invRd.y=1e7;
-  if(abs(rd.z)<1e-7)invRd.z=1e7;
-  vec3 hA=(uHazeMin-uCamPos)*invRd, hB=(uHazeMax-uCamPos)*invRd;
-  vec3 hLo=min(hA,hB), hHi=max(hA,hB);
-  float hEnter=max(0.0,max(max(hLo.x,hLo.y),hLo.z));
-  float hExit=min(uFar,min(min(hHi.x,hHi.y),hHi.z));
-  float hazeSkyFactor=any(greaterThan(uHazeMin,uHazeMax)) ? 0.0 :
-    clamp(max(0.0,hExit-hEnter)/max(uFar-5.0,1.0),0.0,1.0);
-  float h=clamp(rd.y,0.0,1.0);
-  float grad=pow(h,0.40);
-  vec3 col=mix(uHorizon,uZenith,grad);
-  float sd=max(dot(rd,uSunDir),0.0);
-  vec3 up=vec3(0.0,1.0,0.0);
-  vec3 sunH=normalize(vec3(uSunDir.x,0.0,uSunDir.z));
-  vec3 rdh=normalize(vec3(rd.x,0.001,rd.z));
-  float az=max(dot(rdh,sunH),0.0);
-  float low=1.0-smoothstep(0.0,0.62,h);
-  // Mie haze also changes the sky-box background: with more aerosol the low
-  // sky gains a brighter, less saturated sunward haze; with less haze it drops
-  // toward a clearer, darker blue. 100% is the old sky gradient exactly.
-  float mh=clamp(uHazeAmount,0.0,2.0)*hazeSkyFactor;
-  // Use the 3D dot product here. The horizontal az direction has a
-  // singularity at the zenith; weighting it at high sky produces a visible
-  // gray wedge when mieHaze is turned up. sd stays continuous everywhere.
-  vec3 hazeSky=mix(uFogAway,uFogSun,0.70*sd);
-  float hazeLum=dot(hazeSky,vec3(0.2126,0.7152,0.0722));
-  hazeSky=mix(hazeSky,vec3(hazeLum),0.35)*1.18+uSunColor*0.012*az;
-  col=mix(col,hazeSky,(0.06+0.34*low)*max(mh-1.0,0.0));
-  vec3 clearSky=mix(uHorizon*0.76,uZenith,grad);
-  col=mix(col,clearSky,(0.06+0.30*low)*max(1.0-mh,0.0));
-  vec3 warm=uSunColor*(pow(sd,5.0)*0.038 + pow(sd,38.0)*0.24 + pow(sd,420.0)*0.80);
-  col += warm*(0.35+0.65*low);
-  col = mix(col, uHorizonWarm, low*pow(az,5.0)*0.34);
-  // thin, stretched high cloud streaks, quiet enough to leave the sun clean
-  vec2 cp=rd.xz/max(rd.y+0.20,0.08)*vec2(0.42,1.35) + vec2(uTime*0.0015,0.0);
-  float cl=fbm2(cp+vec2(6.2,1.7));
-  float cm=smoothstep(0.58,0.82,cl)*smoothstep(0.03,0.22,rd.y)*(1.0-smoothstep(0.35,0.72,rd.y));
-  col = mix(col, mix(uHorizon*1.04,uHorizonWarm,0.45*pow(az,2.0)), cm*0.065);
-  // the sun itself
-  float ang=acos(clamp(dot(rd,uSunDir),-1.0,1.0));
-  float disc=1.0-smoothstep(0.0044,0.0055,ang);
-  col += uSunDiscColor*disc*uSunDisc;
-  col = mix(col, uHorizon*0.22, smoothstep(0.0,-0.09,rd.y));
+  vec3 localDir=atmSunFrameDir(rd,uSunDir);
+  vec3 col=texture(uSkyViewLut,atmSkyViewUv(localDir)).rgb*uSunColor;
+
+  // The sun disc is sub-texel in the Sky-view LUT. Add its resolved direct
+  // radiance analytically and attenuate it with the same transmittance LUT.
+  float cosAng=dot(rd,uSunDir);
+  float disc=smoothstep(cos(0.0055),cos(0.0044),cosAng);
+  vec2 tuv=atmTransmittanceUv(ATM_RG+max(uCamAltitude,0.0),clamp(uSunDir.y,-1.0,1.0));
+  vec3 sunT=texture(uTransmittanceLut,tuv).rgb;
+  col+=uSunDiscColor*disc*uSunDisc*sunT;
   outColor=vec4(col,1.0);
 }`;
 
@@ -2328,7 +2378,7 @@ precision highp float;
 in vec3 vWorld,vNormal,vColor;
 in vec2 vUV;
 in float vMat,vAux;
-uniform vec3 uCamPos,uSunDir,uSunColor,uSkyAmb,uGroundAmb;
+uniform vec3 uCamPos,uSunDir,uSunColor;
 uniform vec3 uLamp0,uLamp1,uLamp2;
 uniform mat4 uLightVP;
 uniform sampler2D uShadowMap;
@@ -2336,10 +2386,12 @@ uniform float uShadowTexel,uTime;
 uniform mat4 uMountainLightVP;
 uniform sampler2D uMountainShadowMap;
 uniform float uMountainShadowTexel;
+uniform sampler2D uTransmittanceLut,uSkyIrradiance;
 out vec4 outColor;
 ${GLSL_NOISE}
 ${GLSL_SHADOW}
 ${GLSL_MOUNTAIN_SHADOW}
+${ATMO_GLSL}
 float trailCenterX(float z){ return 0.58*sin((z+5.0)*0.17)+0.22*sin(z*0.47+1.2); }
 float trailMask(vec2 p, out float footprint){
   float dx=p.x-trailCenterX(p.y);
@@ -2553,27 +2605,33 @@ void main(){
   float ndl=max(dot(N,uSunDir),0.0);
   float vis=shadowPCF(vWorld+N*0.045,0.0009,1.0);
   vis*=mountainShadow(vWorld+N*0.70,0.00060,1.75);
-  vec3 amb=mix(uGroundAmb,uSkyAmb,0.5+0.5*N.y);
-  vec3 col=albedo*(amb+uSunColor*ndl*vis)+emission;
+  float atmoAlt=max(vWorld.y,0.0);
+  vec3 sunTrans=texture(uTransmittanceLut,
+    atmTransmittanceUv(ATM_RG+atmoAlt,clamp(uSunDir.y,-1.0,1.0))).rgb;
+  vec3 sunLight=uSunColor*sunTrans;
+  vec3 skyAmb=texture(uSkyIrradiance,vec2(0.5)).rgb*uSunColor;
+  vec3 groundAmb=skyAmb*ATM_GROUND_ALBEDO;
+  vec3 amb=mix(groundAmb,skyAmb,0.5+0.5*N.y);
+  vec3 col=albedo*(amb+sunLight*ndl*vis)+emission;
   col+=lampFill(vWorld,albedo);
   vec3 V=normalize(uCamPos-vWorld);
   if(vMat<2.5){
     vec3 H=normalize(V+uSunDir);
     float sp=pow(max(dot(N,H),0.0),48.0)*vis*ndl;
-    col+=uSunColor*sp*specScale;
+    col+=sunLight*sp*specScale;
   } else if(vMat>9.5 && vMat<10.5){
     vec3 H=normalize(V+uSunDir);
     float sp=pow(max(dot(N,H),0.0),96.0)*vis*ndl;
     float fr=pow(1.0-max(dot(N,V),0.0),2.5);
     float back=max(dot(-N,uSunDir),0.0);
-    col+=uSunColor*sp*1.1+vec3(0.25,0.38,0.56)*fr*(0.15+0.25*ndl)+uSunColor*vec3(0.34,0.50,0.72)*back*vis*0.42;
+    col+=sunLight*sp*1.1+vec3(0.25,0.38,0.56)*fr*(0.15+0.25*ndl)+sunLight*vec3(0.34,0.50,0.72)*back*vis*0.42;
   } else if(vMat>4.5 && vMat<5.5){
     float fr=pow(1.0-max(dot(N,V),0.0),3.0);
     col+=vec3(0.15,0.24,0.39)*fr*0.30;
   } else if(vMat>12.5 && vMat<13.5){
     vec3 H=normalize(V+uSunDir);
     float sp=pow(max(dot(N,H),0.0),36.0)*vis*ndl;
-    col+=uSunColor*sp*specScale;
+    col+=sunLight*sp*specScale;
   }
   // Atmosphere is composed once in the volume/composite pass: this pass
   // outputs unattenuated object radiance so Mie haze and dust cannot be
@@ -3010,6 +3068,8 @@ const P = {
   sky: makeProgram(FS_VS, SKY_FS, 'sky'),
   atmoTransmittance: makeProgram(FS_VS, ATMO_TRANSMITTANCE_FS, 'atmo-transmittance'),
   atmoMulti: makeProgram(FS_VS, ATMO_MULTI_FS, 'atmo-multi-scattering'),
+  atmoSkyView: makeProgram(FS_VS, ATMO_SKYVIEW_FS, 'atmo-sky-view'),
+  atmoIrradiance: makeProgram(FS_VS, ATMO_IRRADIANCE_FS, 'atmo-irradiance'),
   scene: makeProgram(SCENE_VS, SCENE_FS, 'scene'),
   shadow: makeProgram(SHADOW_VS, SHADOW_FS, 'shadow'),
   volume: makeProgram(FS_VS, VOLUME_FS, 'volume'),
@@ -3252,7 +3312,8 @@ rebuildShadow();
 // Hillaire-style atmosphere caches. These two tables depend only on the
 // spherically symmetric medium, not on the sun direction: the 2D coordinates
 // are (cosine of the view/sun zenith, sqrt(normalised altitude)).
-const ATMO_LUT = { trans:null, transFbo:null, multi:null, multiFbo:null, baseKey:'' };
+const ATMO_LUT = { trans:null, transFbo:null, multi:null, multiFbo:null,
+  sky:null, skyFbo:null, irr:null, irrFbo:null, baseKey:'', skyKey:'' };
 function atmosphereHazeScatter(){
   return ATMO.hazeExtinctionRef * clamp(S.mieHaze,0,200) / 100;
 }
@@ -3262,6 +3323,10 @@ function ensureAtmosphereLuts(){
   ATMO_LUT.transFbo = makeFBO([ATMO_LUT.trans], null, null, ATMO.transW, ATMO.transH);
   ATMO_LUT.multi = makeColorTex(ATMO.multiW, ATMO.multiH);
   ATMO_LUT.multiFbo = makeFBO([ATMO_LUT.multi], null, null, ATMO.multiW, ATMO.multiH);
+  ATMO_LUT.sky = makeColorTex(ATMO.skyW, ATMO.skyH);
+  ATMO_LUT.skyFbo = makeFBO([ATMO_LUT.sky], null, null, ATMO.skyW, ATMO.skyH);
+  ATMO_LUT.irr = makeColorTex(ATMO.irrW, ATMO.irrH);
+  ATMO_LUT.irrFbo = makeFBO([ATMO_LUT.irr], null, null, ATMO.irrW, ATMO.irrH);
 }
 function bakeAtmosphereBase(){
   ensureAtmosphereLuts();
@@ -3281,6 +3346,35 @@ function bakeAtmosphereBase(){
   drawFullscreen();
   gl.bindVertexArray(null);
   ATMO_LUT.baseKey = key;
+}
+function bakeAtmosphereSky(sun, camAltitude){
+  const muS = clamp(sun[1], -1, 1);
+  const alt = Math.max(0, Math.round(camAltitude * 2) / 2);
+  const key = muS.toFixed(6) + '|' + alt.toFixed(1) + '|' + atmosphereHazeScatter().toFixed(9);
+  if(ATMO_LUT.skyKey === key) return;
+  ensureAtmosphereLuts();
+  const hazeScatter = atmosphereHazeScatter();
+  gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
+  gl.colorMask(true,true,true,true);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, ATMO_LUT.skyFbo);
+  gl.viewport(0,0,ATMO.skyW,ATMO.skyH);
+  use(P.atmoSkyView);
+  bindTex(0,ATMO_LUT.trans); u1i(P.atmoSkyView,'uTransmittanceLut',0);
+  bindTex(1,ATMO_LUT.multi); u1i(P.atmoSkyView,'uMultiScatteringLut',1);
+  u1f(P.atmoSkyView,'uHazeScatter',hazeScatter);
+  u1f(P.atmoSkyView,'uCamAltitude',alt);
+  u1f(P.atmoSkyView,'uSunZenith',muS);
+  drawFullscreen();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, ATMO_LUT.irrFbo);
+  gl.viewport(0,0,ATMO.irrW,ATMO.irrH);
+  use(P.atmoIrradiance); bindTex(0,ATMO_LUT.sky); u1i(P.atmoIrradiance,'uSkyViewLut',0);
+  drawFullscreen();
+  gl.bindVertexArray(null);
+  ATMO_LUT.skyKey = key;
+}
+function updateAtmosphereCaches(sun, camAltitude){
+  bakeAtmosphereBase();
+  bakeAtmosphereSky(sun, camAltitude);
 }
 
 // LUT texture: sampled at runtime instead of tracing anything.
@@ -3494,8 +3588,11 @@ function computeMountainLightVP(){
   return mat4Mul(proj,view);
 }
 function atmosphere(sd){
-  const sunLin=kelvinLinear(S.sunTemp);
-  const sunCol=mul3(sunLin,2.85);
+  // With a participating atmosphere the top-of-atmosphere sun must be close
+  // to white; the warm ground light at low altitude comes from transmittance,
+  // not from pre-tinting the sun. Scenario sunTemp remains as UI metadata only.
+  const sunLin=kelvinLinear(ATMO.sunKelvin);
+  const sunCol=mul3(sunLin,ATMO.sunLuminance);
   const skyAmb=mul3([0.145,0.220,0.385],0.95);
   const groundAmb=[0.046,0.056,0.078];
   // Clear-sky Rayleigh correction. Kasten–Young air mass along the solar beam
@@ -3611,25 +3708,24 @@ function renderFrame(time){
   const sl=dot3(atm.sunCol,[0.2126,0.7152,0.0722]), dc=[1.0,0.96,0.88];
   const discCol=mul3(dc, sl/Math.max(dot3(dc,[0.2126,0.7152,0.0722]),1e-5));
   u3f(P.sky,'uSunDiscColor',discCol);
-  u3f(P.sky,'uZenith',atm.zenith); u3f(P.sky,'uHorizon',atm.horizon); u3f(P.sky,'uHorizonWarm',atm.horizonWarm);
-  u3f(P.sky,'uFogAway',atm.fogAway); u3f(P.sky,'uFogSun',atm.fogSun);
-  u1f(P.sky,'uHazeAmount',clamp(S.mieHaze,0,200) / 100);
-  u3f(P.sky,'uCamPos',cam.eye); u1f(P.sky,'uFar',CAM_FAR);
-  u3f(P.sky,'uHazeMin',hazeBox[0]); u3f(P.sky,'uHazeMax',hazeBox[1]);
-  u1f(P.sky,'uTime',time); u1f(P.sky,'uSunDisc',3.5);
+  u1f(P.sky,'uSunDisc',3.5);
+  u1f(P.sky,'uCamAltitude',Math.max(0,cam.eye[1]));
+  bindTex(0,ATMO_LUT.sky); u1i(P.sky,'uSkyViewLut',0);
+  bindTex(1,ATMO_LUT.trans); u1i(P.sky,'uTransmittanceLut',1);
   drawFullscreen();
   // lit geometry
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
   use(P.scene);
   um4(P.scene,'uViewProj',mat4Mul(cam.proj,cam.view));
   u3f(P.scene,'uCamPos',cam.eye); u3f(P.scene,'uSunDir',sun); u3f(P.scene,'uSunColor',atm.sunCol);
-  u3f(P.scene,'uSkyAmb',atm.skyAmb); u3f(P.scene,'uGroundAmb',atm.groundAmb);
   um4(P.scene,'uLightVP',lightVP);
   bindTex(0,RT.shadowTex); u1i(P.scene,'uShadowMap',0);
   u1f(P.scene,'uShadowTexel',1/RT.shadowSize);
   um4(P.scene,'uMountainLightVP',mountainLightVP);
   bindTex(1,RT.shadowFarTex); u1i(P.scene,'uMountainShadowMap',1);
   u1f(P.scene,'uMountainShadowTexel',1/RT.shadowFarSize);
+  bindTex(2,ATMO_LUT.trans); u1i(P.scene,'uTransmittanceLut',2);
+  bindTex(3,ATMO_LUT.irr); u1i(P.scene,'uSkyIrradiance',3);
   u1f(P.scene,'uTime',time);
   u3f(P.scene,'uLamp0',LAMPS[0]); u3f(P.scene,'uLamp1',LAMPS[1]); u3f(P.scene,'uLamp2',LAMPS[2]);
   gl.bindVertexArray(sceneVao);
@@ -4096,7 +4192,7 @@ function frame(now){
   updateCameraFlight(dt);
   lastMotionDt = S.paused ? 0 : dt;
   rebuildTargets(false);
-  bakeAtmosphereBase();
+  updateAtmosphereCaches(sunDirection(), cameraEye()[1]);
   renderFrame(simTime);
   const instFps=1/Math.max(dt,0.0001);
   stats.fps=stats.fps*0.92+instFps*0.08;
@@ -4123,7 +4219,7 @@ syncControls();
 rebuildTargets(true);
 uploadActiveLut();
 updateActiveParticles(cameraMatrices());
-bakeAtmosphereBase();
+updateAtmosphereCaches(sunDirection(), cameraEye()[1]);
 if(QS.get('view') && ['both','far','near'].includes(QS.get('view'))){ S.view=QS.get('view'); syncControls(); }
 window.__DD__ = {
   get state(){ return S; },
@@ -4175,12 +4271,21 @@ window.__DD__ = {
   importDdsct(buffer, fileName){ return installImportedDdsct(buffer, fileName); },
   readDdsct(buffer){ return readDdsctBuffer(buffer); },
   get lutDims(){ return { thetaBins:TH, phiBins:PH, index:lutIdx, id:S.lutPreset }; },
-  get atmosphereLuts(){ return { transmittance:[ATMO.transW,ATMO.transH], multiScattering:[ATMO.multiW,ATMO.multiH], hazeScatter:atmosphereHazeScatter(), baseKey:ATMO_LUT.baseKey }; },
+  get atmosphereLuts(){ return {
+    transmittance:[ATMO.transW,ATMO.transH], multiScattering:[ATMO.multiW,ATMO.multiH],
+    skyView:[ATMO.skyW,ATMO.skyH], irradiance:[ATMO.irrW,ATMO.irrH],
+    hazeScatter:atmosphereHazeScatter(), baseKey:ATMO_LUT.baseKey, skyKey:ATMO_LUT.skyKey
+  }; },
   readAtmosphereLut(kind,x,y){
-    const isTrans = kind === 'transmittance';
-    if(!isTrans && kind !== 'multiScattering') return null;
-    const fbo = isTrans ? ATMO_LUT.transFbo : ATMO_LUT.multiFbo;
-    const w = isTrans ? ATMO.transW : ATMO.multiW, h = isTrans ? ATMO.transH : ATMO.multiH;
+    const targets = {
+      transmittance:[ATMO_LUT.transFbo,ATMO.transW,ATMO.transH],
+      multiScattering:[ATMO_LUT.multiFbo,ATMO.multiW,ATMO.multiH],
+      skyView:[ATMO_LUT.skyFbo,ATMO.skyW,ATMO.skyH],
+      irradiance:[ATMO_LUT.irrFbo,ATMO.irrW,ATMO.irrH],
+    };
+    const target = targets[kind];
+    if(!target) return null;
+    const [fbo,w,h] = target;
     if(!fbo) return null;
     const old = gl.getParameter(gl.FRAMEBUFFER_BINDING);
     gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
