@@ -249,7 +249,9 @@ select:hover,select:focus{border-color:var(--line2)}
         <div class="secBody">
           <label class="ctrl"><div class="ctrlTop"><span>太阳方位</span><output id="sunAzOut"></output></div>
             <input id="sunAz" type="range" min="-45" max="45" step="1"></label>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">太阳高度跟随所选散射表的固定烘焙值（混合 12.5°、水平片晶 8°、随机冰柱 14°），只保留太阳方位可调。顶层太阳光谱按场景预设：金尘 5000 K、蓝调 9000 K、散景 5600 K；低空暖色由真实大气透过率产生。大气使用 Rayleigh/Mie/臭氧消光与全球高度分层 Mie 气溶胶；太阳直射和天空通过 Transmittance、Multi-scattering 与 Sky-view LUT 计算，Aerial-perspective 体积 LUT 负责远山与近地面霾的空气透视，不再使用手调天空渐变、云层或固定雾色。</div></details>
+          <label class="ctrl"><div class="ctrlTop"><span>太阳色温</span><output id="sunTempOut"></output></div>
+            <input id="sunTemp" type="range" min="2500" max="12000" step="50" value="5000" aria-label="顶层太阳色温（K）"></label>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">太阳高度跟随所选散射表的固定烘焙值（混合 12.5°、水平片晶 8°、随机冰柱 14°）；太阳方位与顶层太阳色温可调（初始预设金尘 5000 K、蓝调 9000 K、散景 5600 K，色温范围 2500–12000 K）。低空暖色由真实大气透过率产生。大气使用 Rayleigh/Mie/臭氧消光与全球高度分层 Mie 气溶胶；太阳直射和天空通过 Transmittance、Multi-scattering 与 Sky-view LUT 计算，Aerial-perspective 体积 LUT 负责远山与近地面霾的空气透视，不再使用手调天空渐变、云层或固定雾色。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -508,6 +510,7 @@ let MOUNTAIN_GRID = null;
 const BOX_DEFAULTS = {
   crystalXMin:-1200, crystalXMax:1200, crystalYMin:0, crystalYMax:750, crystalZMin:-1200, crystalZMax:1200,
 };
+const SUN_TEMP_MIN = 2500, SUN_TEMP_MAX = 12000;
 const SCENE_PRESETS = {
   gold: {
     sunAlt:12.5, sunAz:-13, sunTemp:5000,
@@ -602,7 +605,7 @@ if(S.scene && SCENE_PRESETS[S.scene]){
   }
 }
 if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
-for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearFar','crystalDensity','mieHaze','defect','nearBrightness','farBrightness','sizeShape','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','pulseTint','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection','crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax']){
+for(const k of ['sunAz','sunTemp','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearFar','crystalDensity','mieHaze','defect','nearBrightness','farBrightness','sizeShape','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','pulseTint','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection','crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax']){
   if(QS.get(k) !== null && Number.isFinite(Number(QS.get(k)))) S[k] = Number(QS.get(k));
 }
 for(const k in CAM_LIMITS) S[k] = clamp(S[k], CAM_LIMITS[k][0], CAM_LIMITS[k][1]);
@@ -614,6 +617,7 @@ const FAR_BRIGHT_MIN = 0.0, FAR_BRIGHT_MAX = 10.0;
 S.farBrightness = clamp(S.farBrightness, FAR_BRIGHT_MIN, FAR_BRIGHT_MAX);
 S.sizeShape = clamp(S.sizeShape, 0.5, 8);
 for(const k of ['crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax']) S[k] = clamp(S[k], -1200, 1200);
+S.sunTemp = clamp(S.sunTemp, SUN_TEMP_MIN, SUN_TEMP_MAX);
 S.projection = clamp(Math.round(S.projection), 0, 2);
 S.motionBlur = clamp(S.motionBlur, 0, 360);
 S.windSpeed = clamp(S.windSpeed, 0, 10);
@@ -836,6 +840,7 @@ function glintGainPerCrystal(){
 }
 const RANGE_BINDINGS = [
   ['sunAz', 'sunAz', v => (v > 0 ? '+' : '') + Math.round(v) + '°'],
+  ['sunTemp', 'sunTemp', v => Math.round(v) + ' K'],
   ['windSpeed', 'windSpeed', v => v.toFixed(2) + ' m/s'],
   ['windDir', 'windDir', v => Math.round(v) + '°'],
   ['windGust', 'windGust', v => Math.round(v) + '%'],
@@ -4058,6 +4063,9 @@ function onParamChange(key){
     syncRange(key);
   } else if(key==='sunAlt'){
     uploadActiveLut();
+  } else if(key==='sunTemp'){
+    S.sunTemp = clamp(S.sunTemp, SUN_TEMP_MIN, SUN_TEMP_MAX);
+    syncRange('sunTemp');
   } else if(key==='lutPreset'){
     lutIdx=Math.max(0,LUTMETA.presets.findIndex(p=>p.id===S.lutPreset));
     // Each table is baked at one fixed sun height; switching tables follows it.
