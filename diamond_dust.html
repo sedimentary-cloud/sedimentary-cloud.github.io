@@ -250,8 +250,8 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>太阳方位</span><output id="sunAzOut"></output></div>
             <input id="sunAz" type="range" min="-45" max="45" step="1"></label>
           <label class="ctrl"><div class="ctrlTop"><span>太阳色温</span><output id="sunTempOut"></output></div>
-            <input id="sunTemp" type="range" min="2500" max="12000" step="50" value="5000" aria-label="顶层太阳色温（K）"></label>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">太阳高度跟随所选散射表的固定烘焙值（混合 12.5°、水平片晶 8°、随机冰柱 14°）；太阳方位与顶层太阳色温可调（初始预设金尘 5000 K、蓝调 9000 K、散景 5600 K，色温范围 2500–12000 K）。低空暖色由真实大气透过率产生。大气使用 Rayleigh/Mie/臭氧消光与全球高度分层 Mie 气溶胶；太阳直射和天空通过 Transmittance、Multi-scattering 与 Sky-view LUT 计算，Aerial-perspective 体积 LUT 负责远山与近地面霾的空气透视，不再使用手调天空渐变、云层或固定雾色。</div></details>
+            <input id="sunTemp" type="range" min="2500" max="12000" step="50" value="8000" aria-label="顶层太阳色温（K）"></label>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">太阳高度跟随所选散射表的固定烘焙值（混合 12.5°、水平片晶 8°、随机冰柱 14°）；太阳方位与顶层太阳色温可调（三个初始预设均为 8000 K，色温范围 2500–12000 K）。低空暖色由真实大气透过率产生。大气使用 Rayleigh/Mie/臭氧消光与全球高度分层 Mie 气溶胶；太阳直射和天空通过 Transmittance、Multi-scattering 与 Sky-view LUT 计算，Aerial-perspective 体积 LUT 负责远山与近地面霾的空气透视，不再使用手调天空渐变、云层或固定雾色。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -282,7 +282,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>Mie 霾浓度</span><output id="mieHazeOut"></output></div>
             <input id="mieHaze" type="range" min="0" max="200" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">同一片钻石尘分成两层叠加：「平均散射亮度」控制从相机前 0.3 m 起、沿每条视线一直到冰晶盒出口或实体表面的连续平均散射；连续层与离散光点使用同一张全分辨率散射表，不降采样。离散光点从 0.75 m 开始，并在「光点远界」前的最后约 16% 距离平滑淡到零。改变「光点远界」不会截断平均散射，两层共用冰晶密度、日光和遮挡；它切换的是表示方式，不是降低晶体密度。离散层把晶体保存在固定于世界坐标的 1 m 晶胞中，每个晶胞按当前密度放固定数量；相机只选择可见晶胞，风与下落整场位移，额外的单颗随机漂移有界。「近场亮度」缩放离散闪光，「平均散射亮度」缩放连续层，两者共同决定总亮度。超过 100 万颗时按可见晶胞数比例加权剩余贡献，不把总亮度固定。「Mie 霾浓度」控制全球高度分层气溶胶的散射系数：0% 关闭附加边界层霾，100% 的基准值为 0.0002/m，200% 为 0.0004/m，标高 200m。它通过同一套 Rayleigh/Mie/臭氧介质影响天空、远山和光点消光；不再有独立的 X/Z 霾盒。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">同一片钻石尘分成两层叠加：「平均散射亮度」控制从相机前 0.3 m 起、沿每条视线一直到冰晶盒出口或实体表面的连续平均散射；连续层与离散光点使用同一张全分辨率散射表，不降采样。离散光点从 0.75 m 开始，并在「光点远界」前的最后约 16% 距离平滑淡到零。改变「光点远界」不会截断平均散射，两层共用冰晶密度、日光和遮挡；它切换的是表示方式，不是降低晶体密度。离散层把晶体保存在固定于世界坐标的 1 m 晶胞中，每个晶胞按当前密度放固定数量；相机只选择可见晶胞，风与下落整场位移，额外的单颗随机漂移有界。「近场亮度」缩放离散闪光，「平均散射亮度」缩放连续层，两者共同决定总亮度。超过 100 万颗时按可见晶胞数比例加权剩余贡献，不把总亮度固定。「Mie 霾浓度」控制全球高度分层气溶胶的散射系数：0% 关闭附加边界层霾，100% 的基准值为 0.0002/m，200% 为 0.0004/m，标高 200m。它通过同一套 Rayleigh/Mie/臭氧介质影响天空、远山和光点消光；不再有独立的 X/Z 霾盒。当前三个预设的初值：Mie 霾浓度 50%、冰晶密度 70 颗/m³、平均散射亮度 2×。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -513,23 +513,23 @@ const BOX_DEFAULTS = {
 const SUN_TEMP_MIN = 2500, SUN_TEMP_MAX = 12000;
 const SCENE_PRESETS = {
   gold: {
-    sunAlt:12.5, sunAz:-13, sunTemp:5000,
-    windSpeed:1.20, windDir:-28, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
-    lutPreset:'mixed', defect:10, nearBrightness:0.025, farBrightness:1.0, sizeShape:2.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    sunAlt:12.5, sunAz:-13, sunTemp:8000,
+    windSpeed:1.20, windDir:-28, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:70, mieHaze:50, ...BOX_DEFAULTS,
+    lutPreset:'mixed', defect:10, nearBrightness:0.025, farBrightness:2.0, sizeShape:2.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:52, exposure:0, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-2, camPitch:3.6, projection:0,
   },
   blue: {
-    sunAlt:8.0, sunAz:11, sunTemp:9000,
-    windSpeed:1.20, windDir:-16, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
-    lutPreset:'plates', defect:10, nearBrightness:0.025, farBrightness:1.0, sizeShape:2.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    sunAlt:8.0, sunAz:11, sunTemp:8000,
+    windSpeed:1.20, windDir:-16, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:70, mieHaze:50, ...BOX_DEFAULTS,
+    lutPreset:'plates', defect:10, nearBrightness:0.025, farBrightness:2.0, sizeShape:2.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:50, exposure:0.1, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:5, camPitch:2.4, projection:0,
   },
   bokeh: {
-    sunAlt:14.0, sunAz:-20, sunTemp:5600,
-    windSpeed:1.20, windDir:-35, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
-    lutPreset:'columns', defect:10, nearBrightness:0.025, farBrightness:1.0, sizeShape:2.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
+    sunAlt:14.0, sunAz:-20, sunTemp:8000,
+    windSpeed:1.20, windDir:-35, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:70, mieHaze:50, ...BOX_DEFAULTS,
+    lutPreset:'columns', defect:10, nearBrightness:0.025, farBrightness:2.0, sizeShape:2.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:45, exposure:0.15, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-3.5, camPitch:3.7, projection:0,
   },
@@ -2325,10 +2325,15 @@ precision highp float;
 in vec2 vUv;
 out vec4 outColor;
 uniform sampler2D uTransmittanceLut,uMultiScatteringLut;
+uniform sampler2D uShadowMap,uMountainShadowMap;
+uniform mat4 uLightVP,uMountainLightVP;
+uniform float uShadowTexel,uMountainShadowTexel;
 uniform vec3 uCamPos,uCamF,uCamR,uCamU,uSunDir;
 uniform float uTanHalf,uAspect,uHazeScatter,uSliceDepth;
 uniform int uAPSamples;
 ${ATMO_GLSL}
+${GLSL_SHADOW}
+${GLSL_MOUNTAIN_SHADOW}
 void main(){
   vec2 ndc=vUv*2.0-1.0;
   vec3 rd=normalize(uCamF+uCamR*ndc.x*uTanHalf*uAspect+uCamU*ndc.y*uTanHalf);
@@ -2343,7 +2348,9 @@ void main(){
     float u0=float(i)/float(uAPSamples),u1=float(i+1)/float(uAPSamples);
     float ta=tEnd*u0*u0,tb=tEnd*u1*u1;
     float ds=tb-ta;
-    vec3 p=ro+rd*(0.5*(ta+tb));
+    float ts=0.5*(ta+tb);
+    vec3 p=ro+rd*ts;
+    vec3 pos=uCamPos+rd*ts;
     float rad=length(p);
     float hh=max(rad-ATM_RG,0.0);
     float cosSun=dot(rd,uSunDir);
@@ -2353,7 +2360,8 @@ void main(){
     vec3 ms=texture(uMultiScatteringLut,luv).rgb;
     vec3 rayScat=ATM_BR*atmDensityRayleigh(hh);
     vec3 mieScat=atmMieScatterDensity(hh,uHazeScatter);
-    vec3 src=(rayScat*atmRayleighPhase(cosSun)+mieScat*atmMiePhase(cosSun))*sunT
+    float vis=shadowVol(pos+uSunDir*0.045,0.0011)*mountainShadowVol(pos+uSunDir*0.045,0.00035);
+    vec3 src=(rayScat*atmRayleighPhase(cosSun)+mieScat*atmMiePhase(cosSun))*sunT*vis
              +(rayScat+mieScat)*ms;
     L+=viewT*src*ds;
     viewT*=exp(-atmExtinctionAt(hh,uHazeScatter)*ds);
@@ -3452,7 +3460,7 @@ function bakeAerialPerspective(cam,sun){
   const hazeScatter=atmosphereHazeScatter();
   const key=[cam.eye[0],cam.eye[1],cam.eye[2],cam.f[0],cam.f[1],cam.f[2],
     cam.r[0],cam.r[1],cam.r[2],cam.u[0],cam.u[1],cam.u[2],
-    cam.tanHalf,cam.aspect,sun[0],sun[1],sun[2],hazeScatter,QUALITY.aerialSteps,w,h,d]
+    cam.tanHalf,cam.aspect,sun[0],sun[1],sun[2],hazeScatter,QUALITY.aerialSteps,w,h,d,RT.shadowSize,RT.shadowFarSize]
     .map(v=>typeof v==='number'?v.toFixed(5):v).join('|');
   if(ATMO_LUT.aerialKey===key) return;
   gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
@@ -3462,6 +3470,11 @@ function bakeAerialPerspective(cam,sun){
   use(P.atmoAerial);
   bindTex(0,ATMO_LUT.trans); u1i(P.atmoAerial,'uTransmittanceLut',0);
   bindTex(1,ATMO_LUT.multi); u1i(P.atmoAerial,'uMultiScatteringLut',1);
+  bindTex(2,RT.shadowTex); u1i(P.atmoAerial,'uShadowMap',2);
+  bindTex(3,RT.shadowFarTex); u1i(P.atmoAerial,'uMountainShadowMap',3);
+  const lightVP=computeLightVP(), mountainLightVP=computeMountainLightVP();
+  um4(P.atmoAerial,'uLightVP',lightVP); u1f(P.atmoAerial,'uShadowTexel',1/RT.shadowSize);
+  um4(P.atmoAerial,'uMountainLightVP',mountainLightVP); u1f(P.atmoAerial,'uMountainShadowTexel',1/RT.shadowFarSize);
   u3f(P.atmoAerial,'uCamPos',cam.eye);
   u3f(P.atmoAerial,'uCamF',cam.f); u3f(P.atmoAerial,'uCamR',cam.r); u3f(P.atmoAerial,'uCamU',cam.u);
   u3f(P.atmoAerial,'uSunDir',sun);
@@ -3478,6 +3491,9 @@ function bakeAerialPerspective(cam,sun){
   }
   gl.bindVertexArray(null);
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  // Leave depth writes enabled: the following scene clear must be able to
+  // clear its depth attachment (depthMask=false would silently skip it).
+  gl.depthMask(true);
   ATMO_LUT.aerialKey=key;
 }
 
@@ -3750,7 +3766,6 @@ function renderFrame(time){
   updateActiveParticles(cam, particleDisp);
   const crystalBox = crystalBoxBounds();
   const atm = atmosphere(sun);
-  bakeAerialPerspective(cam,sun);
   const lightVP = computeLightVP();
   const mountainLightVP = computeMountainLightVP();
   const sunH = norm3([sun[0],0,sun[2]]);
@@ -3780,11 +3795,16 @@ function renderFrame(time){
   gl.drawArrays(gl.TRIANGLES, MOUNTAIN_VERTEX_START, MOUNTAIN_VERTEX_COUNT);
   gl.bindVertexArray(null);
   gl.colorMask(true,true,true,true);
+  // Scene shadows now exist, so the AP volume can suppress direct in-scatter
+  // from air that is actually in a building's or mountain's shadow.
+  bakeAerialPerspective(cam,sun);
 
   // 2) opaque HDR scene --------------------------------------------------------
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.sceneFBO);
   gl.viewport(0,0,w,h);
   gl.disable(gl.BLEND);
+  gl.colorMask(true,true,true,true);
+  gl.depthMask(true);
   gl.clearColor(0,0,0,1); gl.clearDepth(1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   // sky first, without depth writes
