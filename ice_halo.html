@@ -395,7 +395,7 @@ body.pgomMode .pgShare{display:block}
           </div>
           <button id="btnGeoTable" type="button" class="btnBlock">烘焙并导出散射表</button>
           <div class="hint" id="geoTableState">默认 5000 万条光线；高分辨率或高光线数会更慢。</div>
-          <div class="note">文件是 <b>DDSCT/2</b>（PGF16v1 容器）：小端 uint16LE 对数编码的 <code>rgb_r / rgb_g / rgb_b</code> 与 <code>scalar</code> 数组，每个数组带独立的 <code>lo / hi</code>。q=0 表示精确零，q=1–65535 覆盖该通道峰值以下的 32 个自然对数单位动态范围。θ 从入射方向（−太阳方向）起算，φ 是钻石尘运行时的折叠方位角 |φ|（0–180°，φ=0 为投影天顶）。分辨率和光线数独立于上面的相机/逐帧设置；导出时会把当前冰晶配置、太阳高度、色温、太阳角直径和最大内反射次数写入头信息。</div>
+          <div class="note">文件是 <b>DDSCT/2</b>（PGF16v1 容器）：小端 uint16LE 对数编码的 <code>rgb_r / rgb_g / rgb_b</code> 与 <code>scalar</code> 数组，每个数组带独立的 <code>lo / hi</code>。q=0 表示精确零，q=1–65535 覆盖该通道峰值以下的 32 个自然对数单位动态范围。RGB 写成每立体角的相对线性强度（每格出射权重除以 sinθ·dθ·2d|φ|）；<code>scalar</code> 仍保留每格出射计数。θ 从入射方向（−太阳方向）起算，φ 是钻石尘运行时的折叠方位角 |φ|（0–180°，φ=0 为投影天顶）。分辨率和光线数独立于上面的相机/逐帧设置；导出时会把当前冰晶配置、太阳高度、色温、太阳角直径和最大内反射次数写入头信息。</div>
           <details class="sub" id="geo3dExport" open>
             <summary>3D 散射 LUT → Divergent Dust</summary>
             <div class="note"><b>导出 3D LUT：</b>使用同一套当前冰晶列表、追踪参数、太阳角和光源色温，对每个太阳高度层重新烘焙一张几何光学直方图；输出 <b>DDLUT3D/1</b>，可直接交给 <b>divergent_dust.html</b> 的「3D 散射 LUT」导入。θ/φ 分辨率和批大小沿用上面的设置，光线数按<b>每层</b>独立设置；θ、φ 为 0–180° 的折叠表，φ=0 为投影天顶，alt 层从 0° 开始每层 1°。</div>
@@ -405,7 +405,7 @@ body.pgomMode .pgShare{display:block}
             </div>
             <button id="btnGeo3dTable" type="button" class="btnBlock">烘焙并导出 3D LUT</button>
             <div class="hint" id="geo3dTableState">默认 90 层 × 500 万条 = 4.5 亿条光线；高分辨率或高光线数会更慢。</div>
-            <div class="note">3D 文件只有完整 RGB8 表，不附带粗表；导入 Divergent Dust 时会自动在<b>线性域</b>派生出约 1/4 分辨率的低阶层。导出前会按亮度立体角积分把各层散射功率归一化到平均 1，并保留层间相对功率；这是相对相函数表，不是绝对物理辐亮度。格式为 8 B <code>DDLUT3D\0</code> + uint32LE JSON 头长度 + UTF-8 JSON 头 + <code>alt→theta→phi→RGB</code> RGB8 载荷；q=0 为精确零，q&gt;0 使用 <code>exp(lo+(q−1)/254×(hi−lo))</code>。没有角向平滑，低光线数时请增加每层光线数；色温按当前值烘焙，Divergent Dust 的灯色温会再乘一次，通常建议导出时用 6500 K 中性白光。导出使用当前冰晶配置；默认的随机晶体会给出较均匀的远场，若要复现 Divergent Dust 默认的片晶日晕，请在冰晶列表中使用水平片晶预设。规格与生成示例见仓库的 <a href="DDLUT3D-FORMAT.md">DDLUT3D-FORMAT.md</a>。</div>
+            <div class="note">3D 文件只有完整 RGB8 表，不附带粗表；导入 Divergent Dust 时会自动在<b>线性域</b>派生出约 1/4 分辨率的低阶层。导出时先把每格出射计数除以格立体角 sinθ·dθ·2d|φ| 变成相对角密度，再按亮度立体角积分把各层散射功率归一化到平均 1，并保留层间相对功率；这是相对相函数表，不是绝对物理辐亮度。格式为 8 B <code>DDLUT3D\0</code> + uint32LE JSON 头长度 + UTF-8 JSON 头 + <code>alt→theta→phi→RGB</code> RGB8 载荷；q=0 为精确零，q&gt;0 使用 <code>exp(lo+(q−1)/254×(hi−lo))</code>。没有角向平滑，低光线数时请增加每层光线数；色温按当前值烘焙，Divergent Dust 的灯色温会再乘一次，通常建议导出时用 6500 K 中性白光。导出使用当前冰晶配置；默认的随机晶体会给出较均匀的远场，若要复现 Divergent Dust 默认的片晶日晕，请在冰晶列表中使用水平片晶预设。规格与生成示例见仓库的 <a href="DDLUT3D-FORMAT.md">DDLUT3D-FORMAT.md</a>。</div>
           </details>
         </div>
       </details>
@@ -7072,10 +7072,20 @@ async function buildGeoScatterTable(opts){
   const res=await window.__geoBakeTable({rays,thetaBins,phiBins,batchLog2});
   const W=res.width,H=res.height,N=W*H,px=res.data;
   const rr=new Float32Array(N),rg=new Float32Array(N),rb=new Float32Array(N),sc=new Float32Array(N);
-  for(let i=0;i<N;i++){
-    const o=i*4;
-    rr[i]=Math.max(0,Number(px[o])||0); rg[i]=Math.max(0,Number(px[o+1])||0);
-    rb[i]=Math.max(0,Number(px[o+2])||0); sc[i]=Math.max(0,Number(px[o+3])||0);
+  // GPU 直方图每格存的是该 θ/φ 格的出射权重总和，且已把 ±φ 折叠到同一格。
+  // DDSCT/2 的 RGB 被消费端当作每立体角的线性散射强度，所以这里要除以该格
+  // 的立体角 sinθ·dθ·2dφ；否则 θ≈0/180° 的格会因 sinθ→0 被严重压暗。
+  // scalar 仍保留原始的每格出射计数，不参与亮度归一。
+  const dTheta=Math.PI/H, dPhi=Math.PI/W;
+  for(let iy=0;iy<H;iy++){
+    const omega=Math.max(Math.sin((iy+0.5)/H*Math.PI),1e-6)*dTheta*2*dPhi;
+    for(let ix=0;ix<W;ix++){
+      const i=iy*W+ix, o=i*4;
+      rr[i]=Math.max(0,Number(px[o])||0)/omega;
+      rg[i]=Math.max(0,Number(px[o+1])||0)/omega;
+      rb[i]=Math.max(0,Number(px[o+2])||0)/omega;
+      sc[i]=Math.max(0,Number(px[o+3])||0);
+    }
   }
   const source=ddsctSource(res,'geometric-optics');
   source.rayWeightThreshold=typeof state!=='undefined'&&Number.isFinite(Number(state.wmin))?Number(state.wmin):null;
@@ -7085,10 +7095,10 @@ async function buildGeoScatterTable(opts){
       {name:'rgb_r',data:rr,role:'relative linear RGB, red channel'},
       {name:'rgb_g',data:rg,role:'relative linear RGB, green channel'},
       {name:'rgb_b',data:rb,role:'relative linear RGB, blue channel'},
-      {name:'scalar',data:sc,role:'unweighted exit count (histogram alpha)'},
+      {name:'scalar',data:sc,role:'raw per-bin exit count (histogram alpha)'},
     ],
     source, stats:{rays:res.rays,thetaBins:res.thetaBins,phiBins:res.phiBins,timeMs:res.timeMs,batchLog2,backend:'webgl2'},
-    processing:{smoothingPasses:1},
+    processing:{smoothingPasses:1,angularDensity:'RGB only: per-solid-angle linear intensity; scalar is the raw per-bin exit count'},
     extra:{result:{kind:'geometric-histogram',backend:'webgl2',quantity:'intensity',foldedPhi:true}},
   });
   const filename=ddsctFname('ice_halo_scatter_geo',res,res.rays);
@@ -7100,18 +7110,6 @@ const DDLUT3D_LOG_RANGE=24;
 function ddlut3dFname(altCount,thetaBins,phiBins,rays){
   const mr=rays>=1e6 ? (rays/1e6).toFixed(1).replace(/\.0$/,'')+'m' : String(rays);
   return 'ice_halo_geo3d_'+altCount+'x'+thetaBins+'x'+phiBins+'_'+mr+'.ddlut3d';
-}
-function ddlut3dRawUpperBounds(rays){
-  const bandMax=[0,0,0];
-  for(let b=0;b<NBANDS;b++){
-    for(let c=0;c<3;c++){
-      const v=Math.abs(Number(bandData[b*4+c])||0);
-      if(v>bandMax[c]) bandMax[c]=v;
-    }
-  }
-  // Every ray contributes at most one band-weighted exit propagation to a
-  // bin. Eight-times headroom covers Fresnel/path splitting and floating point.
-  return bandMax.map(m=>Math.log(Math.max(rays*Math.max(m,1e-30)*8,1e-30)));
 }
 async function buildGeo3dLut(opts){
   opts=opts||{};
@@ -7138,9 +7136,19 @@ async function buildGeo3dLut(opts){
   const powers=new Float64Array(A);
   const dTh=Math.PI/H, dPh=Math.PI/W, cell=2*dTh*dPh;
   const sinT=new Float32Array(H);
-  for(let iy=0;iy<H;iy++) sinT[iy]=Math.sin((iy+0.5)/H*Math.PI);
-  const rawHi=ddlut3dRawUpperBounds(rays);
-  const rawLo=rawHi.map(v=>v-DDLUT3D_LOG_RANGE);
+  const omegaRow=new Float64Array(H);
+  for(let iy=0;iy<H;iy++){
+    sinT[iy]=Math.sin((iy+0.5)/H*Math.PI);
+    omegaRow[iy]=Math.max(sinT[iy],1e-6)*dTh*2*dPh;
+  }
+  // 直方图每格是 θ/|φ| 格内的出射权重总和；DDLUT3D 要的是每立体角的
+  // 相对相函数。先除以格立体角，再按亮度积分把每层均值归一到 1。
+  // 不同太阳高度层的峰值可能不同，因此逐层放宽每通道对数上界，最后
+  // 统一平移此前各层的 8 位码，保持固定的 24 e-fold 编码窗口。
+  const qStep=DDLUT3D_LOG_RANGE/254;
+  const hiLog=[-Infinity,-Infinity,-Infinity];
+  const hiSteps=[0,0,0];
+  const layerHiSteps=new Float64Array(A*3);
   let overflow=false;
   const t0=performance.now();
   try{
@@ -7150,20 +7158,52 @@ async function buildGeo3dLut(opts){
       const res=await window.__geoBakeTable({rays,thetaBins,phiBins,batchLog2});
       if(!res||res.width!==W||res.height!==H) throw new Error('几何直方图尺寸不匹配');
       const px=res.data, layerBase=a*N*3;
+      const layerMax=[0,0,0];
       let power=0;
-      window.__geo3dProgress={layer:a,layers:A,alt:a,rays,phase:'encode',done:a+1};
       for(let iy=0;iy<H;iy++){
-        const st=sinT[iy], rowBase=layerBase+iy*W*3;
+        const st=sinT[iy], omega=omegaRow[iy];
         for(let ix=0;ix<W;ix++){
           const i=(iy*W+ix)*4;
-          const r=Math.max(0,Number(px[i])||0), g=Math.max(0,Number(px[i+1])||0), b=Math.max(0,Number(px[i+2])||0);
+          const r=Math.max(0,Number(px[i])||0)/omega;
+          const g=Math.max(0,Number(px[i+1])||0)/omega;
+          const b=Math.max(0,Number(px[i+2])||0)/omega;
+          if(r>layerMax[0]) layerMax[0]=r;
+          if(g>layerMax[1]) layerMax[1]=g;
+          if(b>layerMax[2]) layerMax[2]=b;
           power+=(0.2126*r+0.7152*g+0.0722*b)*st;
+        }
+      }
+      for(let c=0;c<3;c++){
+        const mx=layerMax[c];
+        if(mx>0){
+          if(!Number.isFinite(hiLog[c])) hiLog[c]=Math.log(mx);
+          else {
+            const need=Math.log(mx)-hiLog[c];
+            if(need>1e-9){
+              const steps=Math.ceil(need/qStep);
+              hiLog[c]+=steps*qStep;
+              hiSteps[c]+=steps;
+            }
+          }
+        }
+        layerHiSteps[a*3+c]=hiSteps[c];
+      }
+      window.__geo3dProgress={layer:a,layers:A,alt:a,rays,phase:'encode',done:a+1};
+      const layerLo=hiLog.map(v=>v-DDLUT3D_LOG_RANGE);
+      for(let iy=0;iy<H;iy++){
+        const rowBase=layerBase+iy*W*3, omega=omegaRow[iy];
+        for(let ix=0;ix<W;ix++){
+          const i=(iy*W+ix)*4;
+          const vals=[
+            Math.max(0,Number(px[i])||0)/omega,
+            Math.max(0,Number(px[i+1])||0)/omega,
+            Math.max(0,Number(px[i+2])||0)/omega,
+          ];
           const o=rowBase+ix*3;
-          const vals=[r,g,b];
           for(let c=0;c<3;c++){
             const v=vals[c];
             if(v>0){
-              let q=1+Math.round((Math.log(v)-rawLo[c])/DDLUT3D_LOG_RANGE*254);
+              let q=1+Math.round((Math.log(v)-layerLo[c])/DDLUT3D_LOG_RANGE*254);
               if(q>255){ overflow=true; q=255; }
               if(q<1) q=1;
               bytes[o+c]=q;
@@ -7181,8 +7221,21 @@ async function buildGeo3dLut(opts){
     const meanPower=sum/A;
     if(!(meanPower>0)) throw new Error('几何光学 3D 表总散射积分为 0，无法归一化');
     const logScale=-Math.log(meanPower);
-    const lo=rawLo.map(v=>v+logScale), hi=rawHi.map(v=>v+logScale);
+    for(let c=0;c<3;c++) if(!Number.isFinite(hiLog[c])) hiLog[c]=0;
+    const hi=hiLog.map(v=>v+logScale), lo=hi.map(v=>v-DDLUT3D_LOG_RANGE);
     if(overflow) throw new Error('几何直方图峰值超出编码量程，未导出');
+    // 后层把编码上界提高后，此前各层的光亮度码整体下移同样的整数步数。
+    for(let a=0;a<A;a++){
+      for(let c=0;c<3;c++){
+        const shift=hiSteps[c]-layerHiSteps[a*3+c];
+        if(!(shift>0)) continue;
+        const start=a*N*3+c, end=(a+1)*N*3;
+        for(let o=start;o<end;o+=3){
+          const q=bytes[o];
+          if(q>0) bytes[o]=Math.max(1,q-shift);
+        }
+      }
+    }
     const crystalName=state.crystals.length===1 ? String(state.crystals[0].name||'冰晶') : state.crystals.length+' 种冰晶';
     const name=('几何光学 · '+crystalName+' · '+Math.round(Number(state.temp)||6500)+'K').slice(0,120);
     const description=(
@@ -7190,7 +7243,8 @@ async function buildGeo3dLut(opts){
       '° at 1° step; '+rays.toLocaleString('en-US')+' rays/layer ('+(rays*A).toLocaleString('en-US')+' total); '+
       'sun diameter '+(Number.isFinite(Number(state.dia))?Number(state.dia):'?')+'°; source '+(Number.isFinite(Number(state.temp))?Math.round(state.temp):'?')+
       'K; max internal reflections '+state.hits+'; theta from incident propagation; phi=folded |phi|; up=+Y; '+
-      'luminance solid-angle integral normalised to mean layer power 1, relative layer power preserved; raw histogram, no angular smoothing.'
+      'relative angular density per steradian (divided by folded cell solid angle); luminance solid-angle integral '+
+      'normalised to mean layer power 1, relative layer power preserved; no angular smoothing.'
     ).slice(0,500);
     const header={
       format:DDLUT3D_PROTOCOL,
@@ -7208,6 +7262,7 @@ async function buildGeo3dLut(opts){
         maxInternalReflections:Number(state.hits), seed:Number(state.seed),
         crystals:ddsctCrystals(), foldedPhi:true, up:'+Y',
         normalization:'luminance solid-angle integral; mean layer power 1; relative layer power preserved',
+        angularDensity:'RGB per steradian; folded |phi| cell covers both phi signs',
         angularSmoothing:'none',
       },
     };
