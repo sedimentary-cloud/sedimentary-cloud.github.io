@@ -249,7 +249,7 @@ select:hover,select:focus{border-color:var(--line2)}
         <div class="secBody">
           <label class="ctrl"><div class="ctrlTop"><span>太阳方位</span><output id="sunAzOut"></output></div>
             <input id="sunAz" type="range" min="-45" max="45" step="1"></label>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">太阳高度跟随所选散射表的固定烘焙值（混合 12.5°、水平片晶 8°、随机冰柱 14°），只保留太阳方位可调。大气使用 5800 K 的顶层太阳光谱、Rayleigh/Mie/臭氧消光与全球高度分层 Mie 气溶胶；太阳直射和天空共用的 Transmittance、Multi-scattering 与 Sky-view LUT 负责天空亮度和日光暖色，Aerial-perspective 体积 LUT 负责远山与近地面霾的空气透视，不再使用手调天空渐变、云层或固定雾色。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">太阳高度跟随所选散射表的固定烘焙值（混合 12.5°、水平片晶 8°、随机冰柱 14°），只保留太阳方位可调。顶层太阳光谱按场景预设：金尘 5000 K、蓝调 9000 K、散景 5600 K；低空暖色由真实大气透过率产生。大气使用 Rayleigh/Mie/臭氧消光与全球高度分层 Mie 气溶胶；太阳直射和天空通过 Transmittance、Multi-scattering 与 Sky-view LUT 计算，Aerial-perspective 体积 LUT 负责远山与近地面霾的空气透视，不再使用手调天空渐变、云层或固定雾色。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -510,21 +510,21 @@ const BOX_DEFAULTS = {
 };
 const SCENE_PRESETS = {
   gold: {
-    sunAlt:12.5, sunAz:-13, sunTemp:4300,
+    sunAlt:12.5, sunAz:-13, sunTemp:5000,
     windSpeed:1.20, windDir:-28, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
     lutPreset:'mixed', defect:10, nearBrightness:0.025, farBrightness:1.0, sizeShape:2.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:52, exposure:0, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:-2, camPitch:3.6, projection:0,
   },
   blue: {
-    sunAlt:8.0, sunAz:11, sunTemp:3650,
+    sunAlt:8.0, sunAz:11, sunTemp:9000,
     windSpeed:1.20, windDir:-16, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
     lutPreset:'plates', defect:10, nearBrightness:0.025, farBrightness:1.0, sizeShape:2.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:50, exposure:0.1, bloom:10,
     camX:0, camY:1.72, camZ:11.2, camYaw:5, camPitch:2.4, projection:0,
   },
   bokeh: {
-    sunAlt:14.0, sunAz:-20, sunTemp:4750,
+    sunAlt:14.0, sunAz:-20, sunTemp:5600,
     windSpeed:1.20, windDir:-35, windGust:30, windVeer:20, windPeriod:12, fallSpeed:0.55, nearFar:25, crystalDensity:34.5, mieHaze:100, ...BOX_DEFAULTS,
     lutPreset:'columns', defect:10, nearBrightness:0.025, farBrightness:1.0, sizeShape:2.0, chroma:0.50, glintSweepRandom:1.0, motionBlur:40, driftRandom:1.0, pulseFrequency:0.8, pulseStrength:75, pulseDuration:80, pulseTint:50,
     focus:100, fstop:3.0, fov:45, exposure:0.15, bloom:10,
@@ -595,6 +595,8 @@ if(lutIdx < 0){ lutIdx = 0; S.lutPreset = LUTMETA.presets[0].id; }
 if(S.scene && SCENE_PRESETS[S.scene]){
   const base = SCENE_PRESETS[S.scene];
   for(const k in base) S[k] = base[k];
+  lutIdx = Math.max(0, LUTMETA.presets.findIndex(p => p.id === S.lutPreset));
+  if(lutIdx < 0){ lutIdx = 0; S.lutPreset = LUTMETA.presets[0].id; }
   if(QS.get('preset') && LUTMETA.presets.some(p => p.id === QS.get('preset'))){
     S.lutPreset = QS.get('preset'); lutIdx = LUTMETA.presets.findIndex(p => p.id === S.lutPreset);
   }
@@ -2105,7 +2107,6 @@ const ATMO = {
   skyW: 192, skyH: 108,
   irrW: 1, irrH: 1,
   groundAlbedo: 0.30,
-  sunKelvin: 5800,
   sunLuminance: 2.85,
   apNear: 0.10,
   apFar: 1400.0,
@@ -3685,10 +3686,9 @@ function computeMountainLightVP(){
   return mat4Mul(proj,view);
 }
 function atmosphere(sd){
-  // With a participating atmosphere the top-of-atmosphere sun must be close
-  // to white; the warm ground light at low altitude comes from transmittance,
-  // not from pre-tinting the sun. Scenario sunTemp remains as UI metadata only.
-  const sunLin=kelvinLinear(ATMO.sunKelvin);
+  // The scene supplies the top-of-atmosphere blackbody spectrum. Low-altitude
+  // warmth then comes from atmospheric transmittance, not a painted gradient.
+  const sunLin=kelvinLinear(S.sunTemp);
   const sunCol=mul3(sunLin,ATMO.sunLuminance);
   return {sunLin,sunCol};
 }
