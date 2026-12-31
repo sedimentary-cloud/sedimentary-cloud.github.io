@@ -249,7 +249,7 @@ select:hover,select:focus{border-color:var(--line2)}
         <div class="secBody">
           <label class="ctrl"><div class="ctrlTop"><span>太阳方位</span><output id="sunAzOut"></output></div>
             <input id="sunAz" type="range" min="-45" max="45" step="1"></label>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">太阳高度与色温不单独调节：色温由场景固定（金尘 4300 K、蓝调 3650 K、散景 4750 K），高度跟随所选散射表的固定烘焙值（混合 12.5°、水平片晶 8°、随机冰柱 14°）。只保留太阳方位可调。蓝天底色按 Kasten–Young 空气质量与 Rayleigh 光学厚度随太阳高度校正：太阳越低，蓝光衰减越多，天空越灰白偏暖；12.5° 是配色基准（金尘保持不变），高度也会随导入散射表变化。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">太阳高度跟随所选散射表的固定烘焙值（混合 12.5°、水平片晶 8°、随机冰柱 14°），只保留太阳方位可调。大气使用 5800 K 的顶层太阳光谱、Rayleigh/Mie/臭氧消光与全球高度分层 Mie 气溶胶；太阳直射和天空共用的 Transmittance、Multi-scattering 与 Sky-view LUT 负责天空亮度和日光暖色，Aerial-perspective 体积 LUT 负责远山与近地面霾的空气透视，不再使用手调天空渐变、云层或固定雾色。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -280,11 +280,11 @@ select:hover,select:focus{border-color:var(--line2)}
           <label class="ctrl"><div class="ctrlTop"><span>Mie 霾浓度</span><output id="mieHazeOut"></output></div>
             <input id="mieHaze" type="range" min="0" max="200" step="1"></label>
           </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">同一片钻石尘分成两层叠加：「平均散射亮度」控制从相机前 0.3 m 起、沿每条视线一直到冰晶盒出口或实体表面的连续平均散射；连续层与离散光点使用同一张全分辨率散射表，不降采样。离散光点从 0.75 m 开始，并在「光点远界」前的最后约 16% 距离平滑淡到零。改变「光点远界」不会截断平均散射，两层共用冰晶密度、日光和遮挡；它切换的是表示方式，不是降低晶体密度。离散层把晶体保存在固定于世界坐标的 1 m 晶胞中，每个晶胞按当前密度放固定数量；相机只选择可见晶胞，风与下落整场位移，额外的单颗随机漂移有界。「近场亮度」缩放离散闪光，「平均散射亮度」缩放连续层，两者共同决定总亮度。超过 100 万颗时按可见晶胞数比例加权剩余贡献，不把总亮度固定。「Mie 霾浓度」也改变背景天空，0% 更清透偏深蓝，100% 为当前渐变，200% 更偏灰白；Mie 基准消光系数为 0.0010/m。冰晶和霾的空间范围都在下方的「区域盒子」中设置。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">同一片钻石尘分成两层叠加：「平均散射亮度」控制从相机前 0.3 m 起、沿每条视线一直到冰晶盒出口或实体表面的连续平均散射；连续层与离散光点使用同一张全分辨率散射表，不降采样。离散光点从 0.75 m 开始，并在「光点远界」前的最后约 16% 距离平滑淡到零。改变「光点远界」不会截断平均散射，两层共用冰晶密度、日光和遮挡；它切换的是表示方式，不是降低晶体密度。离散层把晶体保存在固定于世界坐标的 1 m 晶胞中，每个晶胞按当前密度放固定数量；相机只选择可见晶胞，风与下落整场位移，额外的单颗随机漂移有界。「近场亮度」缩放离散闪光，「平均散射亮度」缩放连续层，两者共同决定总亮度。超过 100 万颗时按可见晶胞数比例加权剩余贡献，不把总亮度固定。「Mie 霾浓度」控制全球高度分层气溶胶的散射系数：0% 关闭附加边界层霾，100% 的基准值为 0.0002/m，200% 为 0.0004/m，标高 200m。它通过同一套 Rayleigh/Mie/臭氧介质影响天空、远山和光点消光；不再有独立的 X/Z 霾盒。</div></details>
         </div>
       </details>
 <details class="sec">
-        <summary>区域盒子 <span class="tiny">世界坐标 AABB / 视锥求交</span></summary>
+        <summary>冰晶区域盒子 <span class="tiny">世界坐标 AABB / 视锥求交</span></summary>
         <div class="secBody">
           <div class="boxHead"><span>冰晶盒</span><span class="tiny">世界坐标 · 单位 m</span></div>
           <div class="boxNums">
@@ -299,20 +299,7 @@ select:hover,select:focus{border-color:var(--line2)}
           <input class="boxNum" id="crystalZMin" type="number" min="-1200" max="1200" step="1" inputmode="decimal" autocomplete="off" aria-label="冰晶盒 Z 最小（米）">
           <input class="boxNum" id="crystalZMax" type="number" min="-1200" max="1200" step="1" inputmode="decimal" autocomplete="off" aria-label="冰晶盒 Z 最大（米）">
           </div>
-          <div class="boxHead"><span>霾盒</span><span class="tiny">独立于冰晶盒 · 世界坐标</span></div>
-          <div class="boxNums">
-          <span></span><span class="boxColHead">最小</span><span class="boxColHead">最大</span>
-          <span class="axisLabel">X</span>
-          <input class="boxNum" id="hazeXMin" type="number" min="-1200" max="1200" step="1" inputmode="decimal" autocomplete="off" aria-label="霾盒 X 最小（米）">
-          <input class="boxNum" id="hazeXMax" type="number" min="-1200" max="1200" step="1" inputmode="decimal" autocomplete="off" aria-label="霾盒 X 最大（米）">
-          <span class="axisLabel">Y</span>
-          <input class="boxNum" id="hazeYMin" type="number" min="-1200" max="1200" step="1" inputmode="decimal" autocomplete="off" aria-label="霾盒 Y 最小（米）">
-          <input class="boxNum" id="hazeYMax" type="number" min="-1200" max="1200" step="1" inputmode="decimal" autocomplete="off" aria-label="霾盒 Y 最大（米）">
-          <span class="axisLabel">Z</span>
-          <input class="boxNum" id="hazeZMin" type="number" min="-1200" max="1200" step="1" inputmode="decimal" autocomplete="off" aria-label="霾盒 Z 最小（米）">
-          <input class="boxNum" id="hazeZMax" type="number" min="-1200" max="1200" step="1" inputmode="decimal" autocomplete="off" aria-label="霾盒 Z 最大（米）">
-          </div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">「冰晶盒 / 霾盒」都是固定在场景世界坐标里的轴对齐盒，不随相机移动或旋转；每个盒只包含三个轴上最小≤坐标≤最大的点。平均散射从相机前 0.3 m 起沿视线穿过整个冰晶盒直到盒出口或实体表面，不受「光点远界」影响。离散光点由视场与 0.75 m–光点远界范围内、与冰晶盒相交的固定 1 m 晶胞提供；晶胞内按当前密度放固定数量的晶体，相机只选择可见晶胞。晶胞与视场没有交集时不会生成逐晶光点；超过 100 万颗时按可见晶胞数比例加权剩余贡献，不把总亮度固定下来。霾盒独立影响消光与散射：体积中的霾和平均散射分别沿视线与各自盒子求交，只积分实际相交的区段；位于离散光点前方的霾会按该段透过率削弱光点，背景天空的霾色也按视线穿过霾盒的路径长度缩放。两个盒互不裁剪；若某个轴的最小值大于最大值，该盒为空，对应层不贡献。</div></details>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">冰晶盒固定在场景世界坐标中，不随相机移动或旋转，只包含三个轴上最小≤坐标≤最大的点。平均散射从相机前 0.3 m 起沿视线穿过整个冰晶盒直到盒出口或实体表面，不受「光点远界」影响；离散光点由视场与 0.75 m–光点远界范围内、与冰晶盒相交的固定 1 m 晶胞提供。晶胞内按当前密度放固定数量的晶体，相机只选择可见晶胞；超过 100 万颗时按可见晶胞数比例加权剩余贡献。霾不再使用 X/Z 盒子：它是全球高度分层的 Mie 气溶胶，由 Rayleigh/Mie/臭氧大气与 Sky-view、Aerial-perspective LUT 统一计算；若某轴最小值大于最大值，冰晶盒为空。</div></details>
         </div>
       </details>
 <details class="sec">
@@ -516,11 +503,10 @@ const FAST_FLIGHT_SPEED = 25.0;   // double-tap W toggle
 let MOUNTAIN_GRID = null;
 
 // ── Presets & mutable state ──────────────────────────────────────────────────
-// Roomy world-space boxes: X/Z cover the rendered domain. Crystal extents reach
-// high sky (750 m); haze defaults to the lower 200 m layer.
+// Roomy world-space crystal box: X/Z cover the rendered domain; extents reach
+// high sky (750 m). Atmospheric haze is now globally height-stratified.
 const BOX_DEFAULTS = {
   crystalXMin:-1200, crystalXMax:1200, crystalYMin:0, crystalYMax:750, crystalZMin:-1200, crystalZMax:1200,
-  hazeXMin:-1200, hazeXMax:1200, hazeYMin:0, hazeYMax:200, hazeZMin:-1200, hazeZMax:1200,
 };
 const SCENE_PRESETS = {
   gold: {
@@ -614,7 +600,7 @@ if(S.scene && SCENE_PRESETS[S.scene]){
   }
 }
 if(LUTMETA.presets[lutIdx] && Number.isFinite(LUTMETA.presets[lutIdx].altDeg)) S.sunAlt = LUTMETA.presets[lutIdx].altDeg;
-for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearFar','crystalDensity','mieHaze','defect','nearBrightness','farBrightness','sizeShape','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','pulseTint','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection','crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax','hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax']){
+for(const k of ['sunAz','windSpeed','windDir','windGust','windVeer','windPeriod','fallSpeed','nearFar','crystalDensity','mieHaze','defect','nearBrightness','farBrightness','sizeShape','chroma','glintSweepRandom','motionBlur','driftRandom','pulseFrequency','pulseStrength','pulseDuration','pulseTint','focus','fstop','fov','exposure','bloom','camX','camY','camZ','camYaw','camPitch','projection','crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax']){
   if(QS.get(k) !== null && Number.isFinite(Number(QS.get(k)))) S[k] = Number(QS.get(k));
 }
 for(const k in CAM_LIMITS) S[k] = clamp(S[k], CAM_LIMITS[k][0], CAM_LIMITS[k][1]);
@@ -625,7 +611,7 @@ S.crystalDensity = clamp(S.crystalDensity, 0, 200);
 const FAR_BRIGHT_MIN = 0.0, FAR_BRIGHT_MAX = 10.0;
 S.farBrightness = clamp(S.farBrightness, FAR_BRIGHT_MIN, FAR_BRIGHT_MAX);
 S.sizeShape = clamp(S.sizeShape, 0.5, 8);
-for(const k of ['crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax','hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax']) S[k] = clamp(S[k], -1200, 1200);
+for(const k of ['crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax']) S[k] = clamp(S[k], -1200, 1200);
 S.projection = clamp(Math.round(S.projection), 0, 2);
 S.motionBlur = clamp(S.motionBlur, 0, 360);
 S.windSpeed = clamp(S.windSpeed, 0, 10);
@@ -904,7 +890,6 @@ for(const b of RANGE_BINDINGS) bindRange(b[0], b[1], b[2]);
 function syncAllRanges(){ for(const b of RANGE_BINDINGS) syncRange(b[0]); }
 const BOX_IDS = [
   'crystalXMin','crystalXMax','crystalYMin','crystalYMax','crystalZMin','crystalZMax',
-  'hazeXMin','hazeXMax','hazeYMin','hazeYMax','hazeZMin','hazeZMax',
 ];
 const boundNumbers = new Map();
 function syncNumber(id){
@@ -1675,12 +1660,6 @@ function crystalBoxBounds(){
     [S.crystalXMax, S.crystalYMax, S.crystalZMax],
   ];
 }
-function hazeBoxBounds(){
-  return [
-    [S.hazeXMin, S.hazeYMin, S.hazeZMin],
-    [S.hazeXMax, S.hazeYMax, S.hazeZMax],
-  ];
-}
 // Slab test for a world-space AABB. `out` is reused to avoid allocating in the
 // per-frame volume quadrature.
 function rayBoxInterval(ro, rd, lo, hi, out){
@@ -2128,6 +2107,8 @@ const ATMO = {
   groundAlbedo: 0.30,
   sunKelvin: 5800,
   sunLuminance: 2.85,
+  apNear: 0.10,
+  apFar: 1400.0,
 };
 const ATMO_GLSL = `
 const float ATM_PI=3.14159265359;
@@ -2331,6 +2312,66 @@ void main(){
   }
   // E/pi for a Lambertian surface under the upper sky hemisphere.
   outColor=vec4(sum*ATM_PI/float(NAZ*NEL),1.0);
+}`;
+
+const ATMO_AERIAL_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uTransmittanceLut,uMultiScatteringLut;
+uniform vec3 uCamPos,uCamF,uCamR,uCamU,uSunDir;
+uniform float uTanHalf,uAspect,uHazeScatter,uSliceDepth;
+uniform int uAPSamples;
+${ATMO_GLSL}
+void main(){
+  vec2 ndc=vUv*2.0-1.0;
+  vec3 rd=normalize(uCamF+uCamR*ndc.x*uTanHalf*uAspect+uCamU*ndc.y*uTanHalf);
+  float fwd=max(dot(rd,uCamF),1e-4);
+  float tEnd=max(uSliceDepth,1e-4)/fwd;
+  // World y=0 is sea level; Earth centre is at (0,-RG,0).
+  vec3 ro=uCamPos+vec3(0.0,ATM_RG,0.0);
+  const int MAX_STEPS=32;
+  vec3 viewT=vec3(1.0), L=vec3(0.0);
+  for(int i=0;i<MAX_STEPS;i++){
+    if(i>=uAPSamples) break;
+    float u0=float(i)/float(uAPSamples),u1=float(i+1)/float(uAPSamples);
+    float ta=tEnd*u0*u0,tb=tEnd*u1*u1;
+    float ds=tb-ta;
+    vec3 p=ro+rd*(0.5*(ta+tb));
+    float rad=length(p);
+    float hh=max(rad-ATM_RG,0.0);
+    float cosSun=dot(rd,uSunDir);
+    float nSun=dot(p/rad,uSunDir);
+    vec2 luv=atmTransmittanceUv(rad,nSun);
+    vec3 sunT=texture(uTransmittanceLut,luv).rgb;
+    vec3 ms=texture(uMultiScatteringLut,luv).rgb;
+    vec3 rayScat=ATM_BR*atmDensityRayleigh(hh);
+    vec3 mieScat=atmMieScatterDensity(hh,uHazeScatter);
+    vec3 src=(rayScat*atmRayleighPhase(cosSun)+mieScat*atmMiePhase(cosSun))*sunT
+             +(rayScat+mieScat)*ms;
+    L+=viewT*src*ds;
+    viewT*=exp(-atmExtinctionAt(hh,uHazeScatter)*ds);
+  }
+  // RGB in-scatter + luminance transmittance, Hillaire camera-volume layout.
+  outColor=vec4(L,dot(viewT,vec3(0.2126,0.7152,0.0722)));
+}`;
+const AERIAL_COMPOSITE_FS = `#version 300 es
+precision highp float;
+precision highp sampler3D;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uSource,uSceneDepth;
+uniform sampler3D uAerialLut;
+uniform vec3 uSunColor;
+uniform float uNear,uFar,uAPNear,uAPFar;
+void main(){
+  vec4 src=texture(uSource,vUv);
+  float d=texture(uSceneDepth,vUv).r;
+  if(d>=0.99999){ outColor=src; return; }
+  float viewZ=2.0*uNear*uFar/(uFar+uNear-(d*2.0-1.0)*(uFar-uNear));
+  float w=log(max(viewZ,uAPNear)/uAPNear)/log(uAPFar/uAPNear);
+  vec4 ap=texture(uAerialLut,vec3(vUv,clamp(w,0.0,1.0)));
+  outColor=vec4(src.rgb*ap.a+ap.rgb*uSunColor,1.0);
 }`;
 
 const SKY_FS = `#version 300 es
@@ -2658,9 +2699,9 @@ uniform mat4 uLightVP;
 uniform float uShadowTexel;
 uniform mat4 uMountainLightVP;
 uniform float uMountainShadowTexel;
-uniform vec3 uCamPos,uCamF,uCamR,uCamU,uSunDir,uSunColor,uFogAway,uFogSun,uWindAdvect;
-uniform vec3 uCrystalMin,uCrystalMax,uHazeMin,uHazeMax;
-uniform float uTanHalf,uAspect,uNear,uFar,uDustSigma,uFarBrightness,uFogDensity,uTime;
+uniform vec3 uCamPos,uCamF,uCamR,uCamU,uSunDir,uSunColor,uWindAdvect;
+uniform vec3 uCrystalMin,uCrystalMax;
+uniform float uTanHalf,uAspect,uNear,uFar,uDustSigma,uFarBrightness,uTime;
 uniform int uVolSteps;
 out vec4 outColor;
 ${GLSL_NOISE}
@@ -2686,23 +2727,10 @@ void main(){
   float tStart=max(0.30,cEnter);
   float tStop=min(tEnd,cExit);
   float skyMask=step(0.99999,depth);
-
-  // Unified atmosphere, Mie-haze component. The old empirical fog is now
-  // extinction + in-scatter in one continuous optical path rather than a
-  // color mix baked into object lighting. Sky pixels are boundary radiance
-  // from SKY_FS and are not attenuated a second time.
-  vec3 rdh=normalize(vec3(rd.x,0.0,rd.z));
-  vec3 sunH=normalize(vec3(uSunDir.x,0.0,uSunDir.z));
-  float sunSide=pow(max(dot(rdh,sunH),0.0),5.0);
-  vec3 hazeCol=mix(uFogAway,uFogSun,sunSide*0.8);
-  vec3 hA=(uHazeMin-uCamPos)*invRd, hB=(uHazeMax-uCamPos)*invRd;
-  vec3 hLo=min(hA,hB), hHi=max(hA,hB);
-  float hEnter=max(max(hLo.x,hLo.y),hLo.z), hExit=min(min(hHi.x,hHi.y),hHi.z);
-  float hazePath=any(greaterThan(uHazeMin,uHazeMax)) ? 0.0 :
-    max(0.0,min(tEnd,hExit)-max(0.0,hEnter));
-  float hazeT=exp(-hazePath*uFogDensity);
-  float hazeOpacity=(1.0-skyMask)*(1.0-hazeT);
-  vec3 col=hazeCol*hazeOpacity;
+  // The old colour-mixed atmosphere pass is gone. This pass now only
+  // integrates crystal-dust in-scattering/extinction; atmospheric haze is
+  // applied after it from the shared Aerial-perspective volume LUT.
+  vec3 col=vec3(0.0);
   float dustT=1.0;
   // Integrate every positive density. A small sigma cutoff here used to make
   // the whole far halo pop in around 33 crystals/m³ instead of fading in.
@@ -2737,10 +2765,10 @@ void main(){
     col+=uSunColor*phase*(tauScatter*uDustSigma*uFarBrightness);
     dustT=exp(-tauExtinct*uDustSigma);
   }
-  // For sky, transmittance is 1 and alpha is 0 so the sky boundary is kept and
-  // the dust contribution stays additive. For objects, alpha = 1-T lets the
-  // same atmosphere extinguish the geometry before adding its scattered light.
-  float trans=mix(hazeT*dustT,1.0,skyMask);
+  // For sky, alpha is 0 so the sky boundary is kept and the dust contribution
+  // stays additive. For objects, alpha=1-T lets the dust extinguish geometry
+  // before adding its scattered light.
+  float trans=mix(dustT,1.0,skyMask);
   outColor=vec4(col,1.0-trans);
 }`;
 
@@ -2753,6 +2781,7 @@ void main(){ outColor=texture(uVol,vUv); }`;
 
 const PARTICLE_VS = `#version 300 es
 precision highp float;
+precision highp sampler3D;
 #define PI 3.14159265359
 const float NEAR_MIN=0.75;
 float pulseHash(vec2 p){ vec3 p3=fract(vec3(p.xyx)*0.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
@@ -2766,10 +2795,11 @@ layout(location=6) in vec4 aSweepB1;
 uniform mat4 uView,uProj;
 uniform vec2 uViewport;
 uniform vec3 uCamPos,uCamR,uCamU,uCamF,uCamVel,uSunDir,uFrameK,uFrameE1,uFrameE2,uWindWorld,uWindWorldDisp;
-uniform vec3 uCrystalMin,uCrystalMax,uHazeMin,uHazeMax;
+uniform vec3 uCrystalMin,uCrystalMax;
 uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uWindSpinRate,uFocus,uFStop,uLensFocal,uDefect,uGlintBase,uGlintGain,uGlintSigmaRad,uZRef,uFieldNdc,uSweepRandom,uDriftRandom,uExposureTime;
 uniform float uPulseFrequency,uPulseStrength,uPulseDuration,uPulseTint;
-uniform float uFogDensity;
+uniform float uAPNear,uAPFar;
+uniform sampler3D uAerialLut;
 out vec2 vLocal;
 out vec3 vWorld;
 out float vFlux,vCoc,vSigmaPx;
@@ -2862,7 +2892,7 @@ void main(){
   float fade=(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.x)))*(1.0-smoothstep(0.94*uFieldNdc,uFieldNdc,abs(ndc.y)))
             *smoothstep(0.0,0.35,d-NEAR_MIN)*smoothstep(0.0,0.16*R,R-d);
   if(fade<=0.002 || depth<0.25){ gl_Position=vec4(3.0,3.0,3.0,1.0); return; }
-  vec3 rd=normalize(p-uCamPos), invRd=1.0/rd;
+  vec3 rd=normalize(p-uCamPos);
   // Sample the same folded (theta, phi) frame as the average scattering LUT:
   // uFrameK=-sun, o=-rd is the exit propagation, e1=projected zenith.
   vec3 o=-rd;
@@ -2871,16 +2901,11 @@ void main(){
   float phv=atan(dot(o,uFrameE2),dot(o,uFrameE1));
   float ap=2.8/max(uFStop,0.7);
   float baseLum=uGlintBase*uGlintGain*aScale*ap*ap*(uZRef*uZRef)/(d*d)*fade;
-  vec3 hA=(uHazeMin-uCamPos)*invRd, hB=(uHazeMax-uCamPos)*invRd;
-  vec3 hLo=min(hA,hB), hHi=max(hA,hB);
-  float hEnter=max(max(hLo.x,hLo.y),hLo.z), hExit=min(min(hHi.x,hHi.y),hHi.z);
-  float hazePath=any(greaterThan(uHazeMin,uHazeMax)) ? 0.0 :
-    max(0.0,min(d,hExit)-max(0.0,hEnter));
-  // Within the near-field cap the per-glint haze optical depth is at most 0.12,
-  // so this cubic Taylor form is exact to well under a display code value and
-  // avoids an expensive transcendental on every instanced vertex.
-  float hazeTau=hazePath*uFogDensity;
-  baseLum*=1.0-hazeTau*(1.0-hazeTau*(0.5-hazeTau*0.16666667));
+  // The camera-to-glint transmittance comes from the same aerial-perspective
+  // volume LUT that applies atmosphere and global height haze to the scene.
+  float apW=log(max(depth,uAPNear)/uAPNear)/log(uAPFar/uAPNear);
+  float aerialT=texture(uAerialLut,vec3(clamp(ndc*0.5+0.5,0.0,1.0),clamp(apW,0.0,1.0))).a;
+  baseLum*=aerialT;
   // Both lobes share the same world position, depth, sprite quad and LUT
   // direction. Evaluate their different sweeps/pulses once per crystal and
   // carry both radiance vectors through the single quad.
@@ -3070,6 +3095,8 @@ const P = {
   atmoMulti: makeProgram(FS_VS, ATMO_MULTI_FS, 'atmo-multi-scattering'),
   atmoSkyView: makeProgram(FS_VS, ATMO_SKYVIEW_FS, 'atmo-sky-view'),
   atmoIrradiance: makeProgram(FS_VS, ATMO_IRRADIANCE_FS, 'atmo-irradiance'),
+  atmoAerial: makeProgram(FS_VS, ATMO_AERIAL_FS, 'atmo-aerial'),
+  aerialComposite: makeProgram(FS_VS, AERIAL_COMPOSITE_FS, 'aerial-composite'),
   scene: makeProgram(SCENE_VS, SCENE_FS, 'scene'),
   shadow: makeProgram(SHADOW_VS, SHADOW_FS, 'shadow'),
   volume: makeProgram(FS_VS, VOLUME_FS, 'volume'),
@@ -3223,33 +3250,39 @@ const RT = {
   w:0, h:0, vw:0, vh:0, bw:0, bh:0,
   sceneColor:null, sceneDepth:null, sceneFBO:null,
   postColor:null, postRb:null, postFBO:null,
+  aerialColor:null, aerialFBO:null,
   volColor:null, volFBO:null,
   bloomA:null, bloomB:null, bloomFa:null, bloomFb:null,
   shadowTex:null, shadowFBO:null, shadowRb:null, shadowSize:0,
   shadowFarTex:null, shadowFarFBO:null, shadowFarRb:null, shadowFarSize:0,
 };
-let QUALITY = { dprCap:1.5, shadow:2048, volScale:0.5, volSteps:18 };
+let QUALITY = { dprCap:1.5, shadow:2048, volScale:0.5, volSteps:18,
+  aerialX:32, aerialY:32, aerialZ:24, aerialSteps:18 };
 function readQuality(){
   const auto = S.quality === 'auto';
   const coarse = matchMedia('(pointer:coarse)').matches || innerWidth < 820;
   const low = S.quality === 'low' || (auto && coarse);
   const high = S.quality === 'high';
-  QUALITY = low ? { dprCap:1.0, shadow:1024, volScale:0.38, volSteps:12 }
-                : high ? { dprCap:1.75, shadow:2048, volScale:0.58, volSteps:24 }
-                       : { dprCap:1.5, shadow:2048, volScale:0.5, volSteps:18 };
+  QUALITY = low ? { dprCap:1.0, shadow:1024, volScale:0.38, volSteps:12,
+                    aerialX:24, aerialY:24, aerialZ:16, aerialSteps:12 }
+                : high ? { dprCap:1.75, shadow:2048, volScale:0.58, volSteps:24,
+                           aerialX:64, aerialY:64, aerialZ:32, aerialSteps:24 }
+                       : { dprCap:1.5, shadow:2048, volScale:0.5, volSteps:18,
+                           aerialX:32, aerialY:32, aerialZ:24, aerialSteps:18 };
   return low;
 }
 readQuality();
 function destroyTargets(){
-  const dele=[RT.sceneColor,RT.sceneDepth,RT.postColor,RT.volColor,RT.bloomA,RT.bloomB];
+  const dele=[RT.sceneColor,RT.sceneDepth,RT.postColor,RT.aerialColor,RT.volColor,RT.bloomA,RT.bloomB];
   for(const t of dele) if(t) gl.deleteTexture(t);
   if(RT.sceneColor) gl.deleteFramebuffer(RT.sceneFBO);
   if(RT.postColor) gl.deleteFramebuffer(RT.postFBO);
+  if(RT.aerialColor) gl.deleteFramebuffer(RT.aerialFBO);
   if(RT.volColor) gl.deleteFramebuffer(RT.volFBO);
   if(RT.bloomA) gl.deleteFramebuffer(RT.bloomFa);
   if(RT.bloomB) gl.deleteFramebuffer(RT.bloomFb);
   if(RT.postRb) gl.deleteRenderbuffer(RT.postRb);
-  RT.sceneColor=RT.sceneDepth=RT.postColor=RT.volColor=RT.bloomA=RT.bloomB=null;
+  RT.sceneColor=RT.sceneDepth=RT.postColor=RT.aerialColor=RT.volColor=RT.bloomA=RT.bloomB=null;
 }
 function lensSupersample(){
   if(S.projection <= 0.5) return 1;
@@ -3273,6 +3306,8 @@ function rebuildTargets(force=false){
   RT.postColor = makeColorTex(w,h);
   RT.postRb = makeDepthRb(w,h);
   RT.postFBO = makeFBO([RT.postColor], null, RT.postRb, w, h);
+  RT.aerialColor = makeColorTex(w,h);
+  RT.aerialFBO = makeFBO([RT.aerialColor], null, null, w, h);
   RT.vw = Math.max(1, Math.round(w * QUALITY.volScale));
   RT.vh = Math.max(1, Math.round(h * QUALITY.volScale));
   RT.volColor = makeColorTex(RT.vw, RT.vh);
@@ -3313,7 +3348,8 @@ rebuildShadow();
 // spherically symmetric medium, not on the sun direction: the 2D coordinates
 // are (cosine of the view/sun zenith, sqrt(normalised altitude)).
 const ATMO_LUT = { trans:null, transFbo:null, multi:null, multiFbo:null,
-  sky:null, skyFbo:null, irr:null, irrFbo:null, baseKey:'', skyKey:'' };
+  sky:null, skyFbo:null, irr:null, irrFbo:null, baseKey:'', skyKey:'',
+  aerial:null, aerialFbo:null, aerialW:0, aerialH:0, aerialD:0, aerialKey:'' };
 function atmosphereHazeScatter(){
   return ATMO.hazeExtinctionRef * clamp(S.mieHaze,0,200) / 100;
 }
@@ -3376,6 +3412,60 @@ function updateAtmosphereCaches(sun, camAltitude){
   bakeAtmosphereBase();
   bakeAtmosphereSky(sun, camAltitude);
 }
+function ensureAerialLut(w,h,d){
+  if(ATMO_LUT.aerial && ATMO_LUT.aerialW===w && ATMO_LUT.aerialH===h && ATMO_LUT.aerialD===d) return;
+  if(ATMO_LUT.aerial) gl.deleteTexture(ATMO_LUT.aerial);
+  if(ATMO_LUT.aerialFbo) gl.deleteFramebuffer(ATMO_LUT.aerialFbo);
+  const t=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_3D,t);
+  gl.texImage3D(gl.TEXTURE_3D,0,HDR_FMT,w,h,d,0,gl.RGBA,HDR_TYPE,null);
+  gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_WRAP_R,gl.CLAMP_TO_EDGE);
+  const f=gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER,f);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.bindTexture(gl.TEXTURE_3D,null);
+  ATMO_LUT.aerial=t; ATMO_LUT.aerialFbo=f;
+  ATMO_LUT.aerialW=w; ATMO_LUT.aerialH=h; ATMO_LUT.aerialD=d; ATMO_LUT.aerialKey='';
+}
+function bakeAerialPerspective(cam,sun){
+  const w=QUALITY.aerialX,h=QUALITY.aerialY,d=QUALITY.aerialZ;
+  ensureAerialLut(w,h,d);
+  const hazeScatter=atmosphereHazeScatter();
+  const key=[cam.eye[0],cam.eye[1],cam.eye[2],cam.f[0],cam.f[1],cam.f[2],
+    cam.r[0],cam.r[1],cam.r[2],cam.u[0],cam.u[1],cam.u[2],
+    cam.tanHalf,cam.aspect,sun[0],sun[1],sun[2],hazeScatter,QUALITY.aerialSteps,w,h,d]
+    .map(v=>typeof v==='number'?v.toFixed(5):v).join('|');
+  if(ATMO_LUT.aerialKey===key) return;
+  gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
+  gl.colorMask(true,true,true,true);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,ATMO_LUT.aerialFbo);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+  use(P.atmoAerial);
+  bindTex(0,ATMO_LUT.trans); u1i(P.atmoAerial,'uTransmittanceLut',0);
+  bindTex(1,ATMO_LUT.multi); u1i(P.atmoAerial,'uMultiScatteringLut',1);
+  u3f(P.atmoAerial,'uCamPos',cam.eye);
+  u3f(P.atmoAerial,'uCamF',cam.f); u3f(P.atmoAerial,'uCamR',cam.r); u3f(P.atmoAerial,'uCamU',cam.u);
+  u3f(P.atmoAerial,'uSunDir',sun);
+  u1f(P.atmoAerial,'uTanHalf',cam.tanHalf); u1f(P.atmoAerial,'uAspect',cam.aspect);
+  u1f(P.atmoAerial,'uHazeScatter',hazeScatter);
+  u1i(P.atmoAerial,'uAPSamples',QUALITY.aerialSteps);
+  for(let k=0;k<d;k++){
+    gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,ATMO_LUT.aerial,0,k);
+    const status=gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    if(status!==gl.FRAMEBUFFER_COMPLETE) throw new Error('Aerial LUT FBO incomplete: 0x'+status.toString(16));
+    gl.viewport(0,0,w,h);
+    u1f(P.atmoAerial,'uSliceDepth',ATMO.apNear*Math.pow(ATMO.apFar/ATMO.apNear,(k+0.5)/d));
+    drawFullscreen();
+  }
+  gl.bindVertexArray(null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  ATMO_LUT.aerialKey=key;
+}
 
 // LUT texture: sampled at runtime instead of tracing anything.
 const lutTex = gl.createTexture();
@@ -3402,7 +3492,6 @@ function uploadActiveLut(){
 
 // ── Camera, sun & atmosphere quantities ──────────────────────────────────────
 const CAM_NEAR = 0.08, CAM_FAR = 1150;
-const MIE_SIGMA = 0.0010; // 1/m extinction of the background aerosol haze
 const LENS_FOCAL_M = 0.04, CAMERA_UP = [0, 1, 0];
 const FOV_MIN = 15, FOV_MAX = 120;
 function clampCameraPlan(){
@@ -3593,24 +3682,7 @@ function atmosphere(sd){
   // not from pre-tinting the sun. Scenario sunTemp remains as UI metadata only.
   const sunLin=kelvinLinear(ATMO.sunKelvin);
   const sunCol=mul3(sunLin,ATMO.sunLuminance);
-  const skyAmb=mul3([0.145,0.220,0.385],0.95);
-  const groundAmb=[0.046,0.056,0.078];
-  // Clear-sky Rayleigh correction. Kasten–Young air mass along the solar beam
-  // multiplies sea-level Rayleigh optical depths at R/G/B; the effective
-  // correction is kept modest because the painted blue already includes an
-  // artistic multiple-scattering lift. Reference 12.5° preserves the gold sky.
-  const altDeg=clamp(Math.asin(clamp(sd[1],-1,1))*RAD,0.5,90);
-  const airMass=a=>1/(Math.sin(clamp(a,0.5,90)*DEG)+0.50572*Math.pow(clamp(a,0.5,90)+6.07995,-1.6364));
-  const dAM=airMass(altDeg)-airMass(12.5);
-  const rTint=Math.exp(-0.039*dAM*0.65), gTint=Math.exp(-0.097*dAM*0.65), bTint=Math.exp(-0.238*dAM*0.65);
-  // A slight green-leaning bias keeps the painted blue just clear of magenta.
-  const skyR=0.96, skyG=1.06;
-  const zenith=[0.0065*skyR*rTint,0.020*skyG*gTint,0.062*bTint];
-  const horizon=[0.064*skyR*rTint,0.105*skyG*gTint,0.208*bTint];
-  const horizonWarm=add3(mul3(horizon,0.56),mul3(sunLin,0.125));
-  const fogAway=add3(mul3(horizon,0.86),[0.006,0.010,0.020]);
-  const fogSun=add3(mul3(horizon,0.50),mul3(sunLin,0.25));
-  return {sunLin,sunCol,skyAmb,groundAmb,zenith,horizon,horizonWarm,fogAway,fogSun};
+  return {sunLin,sunCol};
 }
 
 // ── 2D scattering-table preview in the sidebar ───────────────────────────────
@@ -3660,9 +3732,8 @@ function renderFrame(time){
   const particleDisp = particleAdvection();
   updateActiveParticles(cam, particleDisp);
   const crystalBox = crystalBoxBounds();
-  const hazeBox = hazeBoxBounds();
-  const fogDensity = MIE_SIGMA * clamp(S.mieHaze,0,200) / 100;
   const atm = atmosphere(sun);
+  bakeAerialPerspective(cam,sun);
   const lightVP = computeLightVP();
   const mountainLightVP = computeMountainLightVP();
   const sunH = norm3([sun[0],0,sun[2]]);
@@ -3751,15 +3822,12 @@ function renderFrame(time){
   u1f(P.volume,'uTanHalf',cam.tanHalf); u1f(P.volume,'uAspect',cam.aspect);
   u1f(P.volume,'uNear',CAM_NEAR); u1f(P.volume,'uFar',CAM_FAR);
   u3f(P.volume,'uSunDir',sun); u3f(P.volume,'uSunColor',atm.sunCol);
-  u3f(P.volume,'uFogAway',atm.fogAway); u3f(P.volume,'uFogSun',atm.fogSun);
   u3f(P.volume,'uWindAdvect',windAdvect);
   um4(P.volume,'uLightVP',lightVP); u1f(P.volume,'uShadowTexel',1/RT.shadowSize);
   um4(P.volume,'uMountainLightVP',mountainLightVP); u1f(P.volume,'uMountainShadowTexel',1/RT.shadowFarSize);
   u1f(P.volume,'uDustSigma',dustOn ? S.crystalDensity * CRYSTAL_SIGMA : 0);
   u1f(P.volume,'uFarBrightness',S.farBrightness);
-  u1f(P.volume,'uFogDensity',fogDensity);
   u3f(P.volume,'uCrystalMin',crystalBox[0]); u3f(P.volume,'uCrystalMax',crystalBox[1]);
-  u3f(P.volume,'uHazeMin',hazeBox[0]); u3f(P.volume,'uHazeMax',hazeBox[1]);
   u1i(P.volume,'uVolSteps',QUALITY.volSteps); u1f(P.volume,'uTime',time);
   bindTex(0,RT.shadowTex); u1i(P.volume,'uShadowMap',0);
   bindTex(1,RT.sceneDepth); u1i(P.volume,'uSceneDepth',1);
@@ -3776,6 +3844,26 @@ function renderFrame(time){
   use(P.composite);
   bindTex(0,RT.volColor); u1i(P.composite,'uVol',0);
   drawFullscreen();
+  gl.disable(gl.BLEND);
+
+  // 3b) aerial-perspective composite. Sky pixels (depth=1) already contain
+  // their boundary radiance; opaque pixels receive scene*T + in-scatter from
+  // the same Rayleigh/Mie/ozone/haze medium as the sky-view LUT.
+  gl.bindFramebuffer(gl.FRAMEBUFFER,RT.aerialFBO);
+  gl.viewport(0,0,w,h);
+  gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
+  use(P.aerialComposite);
+  bindTex(0,RT.postColor); u1i(P.aerialComposite,'uSource',0);
+  bindTex(1,RT.sceneDepth); u1i(P.aerialComposite,'uSceneDepth',1);
+  bindTex(2,ATMO_LUT.aerial,gl.TEXTURE_3D); u1i(P.aerialComposite,'uAerialLut',2);
+  u3f(P.aerialComposite,'uSunColor',atm.sunCol);
+  u1f(P.aerialComposite,'uNear',CAM_NEAR); u1f(P.aerialComposite,'uFar',CAM_FAR);
+  u1f(P.aerialComposite,'uAPNear',ATMO.apNear); u1f(P.aerialComposite,'uAPFar',ATMO.apFar);
+  drawFullscreen();
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER,RT.aerialFBO);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,RT.postFBO);
+  gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,RT.postFBO);
   gl.disable(gl.BLEND);
 
   // 4) near crystals: both lobes share one position/quad, so the vertex shader
@@ -3796,7 +3884,7 @@ function renderFrame(time){
     u1f(P.particle,'uTanHalf',cam.tanHalf); u1f(P.particle,'uAspect',cam.aspect);
     u1f(P.particle,'uNearBoundary',S.nearFar); u1f(P.particle,'uFallSpeed',S.fallSpeed); u1f(P.particle,'uFieldNdc',FIELD_NDC);
     u3f(P.particle,'uCrystalMin',crystalBox[0]); u3f(P.particle,'uCrystalMax',crystalBox[1]);
-    u3f(P.particle,'uHazeMin',hazeBox[0]); u3f(P.particle,'uHazeMax',hazeBox[1]); u1f(P.particle,'uFogDensity',fogDensity);
+    u1f(P.particle,'uAPNear',ATMO.apNear); u1f(P.particle,'uAPFar',ATMO.apFar);
     u3f(P.particle,'uWindWorld',windNow);
     u3f(P.particle,'uWindWorldDisp',particleDisp);
     u3f(P.particle,'uSunDir',sun);
@@ -3820,6 +3908,7 @@ function renderFrame(time){
     bindTex(0,RT.shadowTex); u1i(P.particle,'uShadowMap',0);
     bindTex(1,lutTex); u1i(P.particle,'uLut',1);
     bindTex(2,RT.shadowFarTex); u1i(P.particle,'uMountainShadowMap',2);
+    bindTex(3,ATMO_LUT.aerial,gl.TEXTURE_3D); u1i(P.particle,'uAerialLut',3);
     gl.bindVertexArray(particleVao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, particleDrawCount);
     gl.bindVertexArray(null);
@@ -4204,7 +4293,7 @@ function frame(now){
       const de=$('diag'); de.style.display='block';
       de.textContent=JSON.stringify({t:+simTime.toFixed(2),frame:stats.frame,fps:Math.round(stats.fps),active:activeParticles,draw:particleDrawCount,cells:particleCells.size,
         w:RT.w,h:RT.h,vol:[RT.vw,RT.vh,QUALITY.volSteps],shadow:RT.shadowSize,lut:LUTMETA.presets[lutIdx].id,
-        alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,farBrightness:S.farBrightness,sizeShape:S.sizeShape,gain:glintGainPerCrystal(),crystalDensity:S.crystalDensity,crystalBox:[S.crystalXMin,S.crystalXMax,S.crystalYMin,S.crystalYMax,S.crystalZMin,S.crystalZMax],hazeBox:[S.hazeXMin,S.hazeXMax,S.hazeYMin,S.hazeYMax,S.hazeZMin,S.hazeZMax],expected:+expectedCrystalCount.toFixed(2),samples:Math.round(requiredSampleCount),hit:+hitFraction.toFixed(5),weight:+particleSampleWeight.toFixed(5),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,pulseFrequency:S.pulseFrequency,pulseStrength:S.pulseStrength,pulseDuration:S.pulseDuration,pulseTint:S.pulseTint,motionBlur:S.motionBlur,camX:S.camX,camY:S.camY,camZ:S.camZ,glError:gl.getError()});
+        alt:S.sunAlt,defect:S.defect,brightness:S.nearBrightness,farBrightness:S.farBrightness,sizeShape:S.sizeShape,gain:glintGainPerCrystal(),crystalDensity:S.crystalDensity,crystalBox:[S.crystalXMin,S.crystalXMax,S.crystalYMin,S.crystalYMax,S.crystalZMin,S.crystalZMax],expected:+expectedCrystalCount.toFixed(2),samples:Math.round(requiredSampleCount),hit:+hitFraction.toFixed(5),weight:+particleSampleWeight.toFixed(5),chroma:S.chroma,focus:S.focus,nearFar:S.nearFar,pulseFrequency:S.pulseFrequency,pulseStrength:S.pulseStrength,pulseDuration:S.pulseDuration,pulseTint:S.pulseTint,motionBlur:S.motionBlur,camX:S.camX,camY:S.camY,camZ:S.camZ,glError:gl.getError()});
     }
   }
   if(!loadingHidden){
@@ -4274,7 +4363,10 @@ window.__DD__ = {
   get atmosphereLuts(){ return {
     transmittance:[ATMO.transW,ATMO.transH], multiScattering:[ATMO.multiW,ATMO.multiH],
     skyView:[ATMO.skyW,ATMO.skyH], irradiance:[ATMO.irrW,ATMO.irrH],
-    hazeScatter:atmosphereHazeScatter(), baseKey:ATMO_LUT.baseKey, skyKey:ATMO_LUT.skyKey
+    aerial:[ATMO_LUT.aerialW,ATMO_LUT.aerialH,ATMO_LUT.aerialD],
+    apNear:ATMO.apNear, apFar:ATMO.apFar,
+    hazeScatter:atmosphereHazeScatter(), baseKey:ATMO_LUT.baseKey, skyKey:ATMO_LUT.skyKey,
+    aerialKey:ATMO_LUT.aerialKey
   }; },
   readAtmosphereLut(kind,x,y){
     const targets = {
@@ -4298,6 +4390,25 @@ window.__DD__ = {
       const b = new Uint8Array(4);
       gl.readPixels(clamp(Math.round(x),0,w-1),clamp(Math.round(y),0,h-1),1,1,gl.RGBA,gl.UNSIGNED_BYTE,b);
       out = Array.from(b, v => v / 255);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER,old);
+    return out;
+  },
+  readAerialLut(x,y,z){
+    if(!ATMO_LUT.aerial) return null;
+    const old = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,ATMO_LUT.aerialFbo);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+    gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,ATMO_LUT.aerial,0,clamp(Math.round(z),0,ATMO_LUT.aerialD-1));
+    let out;
+    if(HDR_OK){
+      const f=new Float32Array(4);
+      gl.readPixels(clamp(Math.round(x),0,ATMO_LUT.aerialW-1),clamp(Math.round(y),0,ATMO_LUT.aerialH-1),1,1,gl.RGBA,gl.FLOAT,f);
+      out=Array.from(f);
+    } else {
+      const b=new Uint8Array(4);
+      gl.readPixels(clamp(Math.round(x),0,ATMO_LUT.aerialW-1),clamp(Math.round(y),0,ATMO_LUT.aerialH-1),1,1,gl.RGBA,gl.UNSIGNED_BYTE,b);
+      out=Array.from(b,v=>v/255);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER,old);
     return out;
