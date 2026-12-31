@@ -2694,7 +2694,7 @@ void main(){ outColor=vec4(1.0); }`;
 const VOLUME_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
-uniform sampler2D uSceneDepth,uShadowMap,uLut,uMountainShadowMap;
+uniform sampler2D uSceneDepth,uShadowMap,uLut,uMountainShadowMap,uTransmittanceLut;
 uniform mat4 uLightVP;
 uniform float uShadowTexel;
 uniform mat4 uMountainLightVP;
@@ -2707,6 +2707,7 @@ out vec4 outColor;
 ${GLSL_NOISE}
 ${GLSL_SHADOW}
 ${GLSL_MOUNTAIN_SHADOW}
+${ATMO_GLSL}
 void main(){
   vec2 ndc=vUv*2.0-1.0;
   vec3 rd=normalize(uCamF+uCamR*ndc.x*uTanHalf*uAspect+uCamU*ndc.y*uTanHalf);
@@ -2746,7 +2747,8 @@ void main(){
     // densely while still extending to the crystal-box exit or solid surface.
     float logSpan=log(tStop/tStart);
     float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
-    float tauScatter=0.0, tauExtinct=0.0;
+    vec3 tauScatter=vec3(0.0);
+    float tauExtinct=0.0;
     for(int i=0;i<32;i++){
       if(i>=uVolSteps) break;
       float u0=float(i)/float(uVolSteps), u1=float(i+1)/float(uVolSteps);
@@ -2757,7 +2759,8 @@ void main(){
       float n=0.72+0.28*noise3(p*vec3(0.27,0.33,0.27)-wind);
       float n2=0.83+0.17*noise3(p*vec3(0.75,0.80,0.70)+wind*1.9);
       float vis=shadowVol(p+uSunDir*0.045,0.0011)*mountainShadowVol(p+uSunDir*0.045,0.00035);
-      tauScatter+=n*n2*vis*ds;
+      vec3 sunT=texture(uTransmittanceLut,atmTransmittanceUv(ATM_RG+max(p.y,0.0),clamp(uSunDir.y,-1.0,1.0))).rgb;
+      tauScatter+=n*n2*vis*sunT*ds;
       tauExtinct+=n*n2*ds;
     }
     // This gain scales the whole average-scattering layer. Density still sets
@@ -2800,10 +2803,13 @@ uniform float uTanHalf,uAspect,uNearBoundary,uFallSpeed,uTime,uWindSpinRate,uFoc
 uniform float uPulseFrequency,uPulseStrength,uPulseDuration,uPulseTint;
 uniform float uAPNear,uAPFar;
 uniform sampler3D uAerialLut;
+uniform sampler2D uTransmittanceLut;
+${ATMO_GLSL}
 out vec2 vLocal;
 out vec3 vWorld;
 out float vFlux,vCoc,vSigmaPx;
 out vec3 vLobeGain0,vLobeGain1;
+out vec3 vSunT;
 out vec2 vLutUv;
 out vec2 vMotion;
 const vec3 GLINT_LUM=vec3(0.2126,0.7152,0.0722);
@@ -2906,6 +2912,7 @@ void main(){
   float apW=log(max(depth,uAPNear)/uAPNear)/log(uAPFar/uAPNear);
   float aerialT=texture(uAerialLut,vec3(clamp(ndc*0.5+0.5,0.0,1.0),clamp(apW,0.0,1.0))).a;
   baseLum*=aerialT;
+  vSunT=texture(uTransmittanceLut,atmTransmittanceUv(ATM_RG+max(p.y,0.0),clamp(uSunDir.y,-1.0,1.0))).rgb;
   // Both lobes share the same world position, depth, sprite quad and LUT
   // direction. Evaluate their different sweeps/pulses once per crystal and
   // carry both radiance vectors through the single quad.
@@ -2951,6 +2958,7 @@ in vec2 vLocal;
 in vec3 vWorld;
 in float vFlux,vCoc,vSigmaPx;
 in vec3 vLobeGain0,vLobeGain1;
+in vec3 vSunT;
 in vec2 vLutUv;
 in vec2 vMotion;
 uniform vec3 uSunDir;
@@ -2979,7 +2987,7 @@ void main(){
   // angle. This makes the near sparks statistically follow the 2D LUT too.
   float phase=log(1.0+pl*2.2)*0.72*uNearPhaseGain;
   float fluxSc=vis*vFlux*phase;
-  vec3 fluxBase=vec3(fluxSc)*chroma;
+  vec3 fluxBase=vec3(fluxSc)*chroma*vSunT;
   float motionLen=length(vMotion);
   vec2 mdir=motionLen>1e-5?vMotion/motionLen:vec2(1.0,0.0);
   vec2 mperp=vec2(-mdir.y,mdir.x);
@@ -3456,8 +3464,8 @@ function bakeAerialPerspective(cam,sun){
   u1i(P.atmoAerial,'uAPSamples',QUALITY.aerialSteps);
   for(let k=0;k<d;k++){
     gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,ATMO_LUT.aerial,0,k);
-    const status=gl.checkFramebufferStatus(gl.FRAMEBUFFER);
-    if(status!==gl.FRAMEBUFFER_COMPLETE) throw new Error('Aerial LUT FBO incomplete: 0x'+status.toString(16));
+    if(k===0 && gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)
+      throw new Error('Aerial LUT FBO incomplete');
     gl.viewport(0,0,w,h);
     u1f(P.atmoAerial,'uSliceDepth',ATMO.apNear*Math.pow(ATMO.apFar/ATMO.apNear,(k+0.5)/d));
     drawFullscreen();
@@ -3835,6 +3843,7 @@ function renderFrame(time){
   // full-resolution angular table; they bind it to different texture units.
   bindTex(2,lutTex); u1i(P.volume,'uLut',2);
   bindTex(3,RT.shadowFarTex); u1i(P.volume,'uMountainShadowMap',3);
+  bindTex(4,ATMO_LUT.trans); u1i(P.volume,'uTransmittanceLut',4);
   drawFullscreen();
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.postFBO);
   gl.viewport(0,0,w,h);
@@ -3909,6 +3918,7 @@ function renderFrame(time){
     bindTex(1,lutTex); u1i(P.particle,'uLut',1);
     bindTex(2,RT.shadowFarTex); u1i(P.particle,'uMountainShadowMap',2);
     bindTex(3,ATMO_LUT.aerial,gl.TEXTURE_3D); u1i(P.particle,'uAerialLut',3);
+    bindTex(4,ATMO_LUT.trans); u1i(P.particle,'uTransmittanceLut',4);
     gl.bindVertexArray(particleVao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, particleDrawCount);
     gl.bindVertexArray(null);
