@@ -162,7 +162,7 @@ select:hover,select:focus{border-color:var(--line2)}
 .chip:hover{border-color:var(--line2);color:var(--text)}
 .chip.on{border-color:rgba(167,232,255,.48);background:rgba(57,99,128,.28);color:#e7f7ff}
 .prevWrap{margin:4px 0 0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#08101a}
-#lutPrev{display:block;width:100%;height:64px}
+#lutPrev{display:block;width:100%;height:112px}
 .prevCap{display:flex;justify-content:space-between;gap:8px;padding:4px 8px;border-top:1px solid var(--line);
   font:9.5px/1.35 var(--mono);color:var(--dim)}
 .prevCap b{color:#b4cee1;font-weight:500}
@@ -260,9 +260,9 @@ select:hover,select:focus{border-color:var(--line2)}
               <button id="btnImportLut" type="button" class="importBtn" title="导入 ice_halo.html 导出的 DDSCT/2 .pgf16 散射表">导入</button></div></div>
           <input id="lutFile" type="file" accept=".pgf16,.pgf32,.bin,application/octet-stream" hidden>
           <div class="lutImportMsg" id="lutImportState" hidden></div>
-          <div class="prevWrap"><canvas id="lutPrev" aria-label="当前 2D 散射表预览"></canvas>
-            <div class="prevCap"><span>相对太阳的 2D 散射</span><b id="lutAltCap"></b></div></div>
-          <details class="noteFold"><summary>参数说明</summary><div class="note">表来自 GPU 几何光学 Monte Carlo 的出射方向统计（WebGL2 变换反馈 + GPU 角直方图，每张 50 亿条光线，含折射、内反射与 9 波段色散）；固定太阳高度，901 × 451 采样（约 0.2° × 0.4°）。三张预设各混入 10% 不规则灰体冰晶（g = 0.75），所有天顶角展宽采用与高斯同方差的拉普拉斯分布。每颗闪光的颜色取自它所在散射方向的色散色，而不是统一涂白。页面运行时只查表，不追迹冰晶。预烘焙表每通道使用 16 位对数编码，32 个自然对数单位动态范围，0 码保留精确零。 「导入」读取 ice_halo.html 的「导出散射表」文件（DDSCT/2，PGF16v1 uint16 log16；同时兼容旧 DDSCT/1 PGF32v1 float32）：保留其 θ/φ 分辨率，自动折叠 φ、按亮度积分归一，并做三通道灰度世界白平衡；物理光学全天空表在折叠时会平均 ±φ。</div></details>
+          <div class="prevWrap"><canvas id="lutPrev" aria-label="当前 2D 散射表全天球预览，纵轴散射角 0 到 180 度，横轴方位角正负 180 度"></canvas>
+            <div class="prevCap"><span>相对太阳的 2D 散射 · 全天球</span><b id="lutAltCap"></b></div></div>
+          <details class="noteFold"><summary>参数说明</summary><div class="note">表来自 GPU 几何光学 Monte Carlo 的出射方向统计（WebGL2 变换反馈 + GPU 角直方图，每张 50 亿条光线，含折射、内反射与 9 波段色散）；固定太阳高度，901 × 451 采样（约 0.2° × 0.4°）。侧栏预览显示完整全天球：纵轴散射角 θ 从 0°（太阳方向）到 180°（背向），横轴方位角 φ 从 -180° 到 180°。三张预设各混入 10% 不规则灰体冰晶（g = 0.75），所有天顶角展宽采用与高斯同方差的拉普拉斯分布。每颗闪光的颜色取自它所在散射方向的色散色，而不是统一涂白。页面运行时只查表，不追迹冰晶。预烘焙表每通道使用 16 位对数编码，32 个自然对数单位动态范围，0 码保留精确零。 「导入」读取 ice_halo.html 的「导出散射表」文件（DDSCT/2，PGF16v1 uint16 log16；同时兼容旧 DDSCT/1 PGF32v1 float32）：保留其 θ/φ 分辨率，自动折叠 φ、按亮度积分归一，并做三通道灰度世界白平衡；物理光学全天空表在折叠时会平均 ±φ。</div></details>
         </div>
       </details>
 <details class="sec" open>
@@ -3702,7 +3702,7 @@ function drawLutPreview(){
   if(cv.width!==w||cv.height!==h){ cv.width=w; cv.height=h; }
   const ctx=cv.getContext('2d');
   const img=ctx.createImageData(w,h);
-  const maxTheta=60*DEG, rgb=new Float64Array(3);
+  const maxTheta=PI, toneTheta=60*DEG, rgb=new Float64Array(3);
   for(let y=0;y<h;y++){
     const th=(y+0.5)/h*maxTheta;
     for(let x=0;x<w;x++){
@@ -3710,7 +3710,7 @@ function drawLutPreview(){
       sampleLut(activeLut, th, Math.abs(ph), rgb, 0);
       const o=(y*w+x)*4;
       for(let c=0;c<3;c++){
-        const srgb=Math.pow(1-Math.exp(-rgb[c]*0.68*Math.pow(maxTheta/Math.max(th,0.15),0.25)),1/2.2);
+        const srgb=Math.pow(1-Math.exp(-rgb[c]*0.68*Math.pow(toneTheta/Math.max(th,0.15),0.25)),1/2.2);
         img.data[o+c]=Math.round(clamp(srgb,0,1)*255);
       }
       img.data[o+3]=255;
@@ -3720,6 +3720,10 @@ function drawLutPreview(){
   ctx.putImageData(img,0,0);
   const cap=$('lutAltCap');
   if(cap) cap.textContent='太阳 '+S.sunAlt.toFixed(1)+'°';
+  cv.dataset.thetaMinDeg='0';
+  cv.dataset.thetaMaxDeg='180';
+  cv.dataset.phiMinDeg='-180';
+  cv.dataset.phiMaxDeg='180';
 }
 
 // ── Frame rendering ───────────────────────────────────────────────────────────
