@@ -32,7 +32,7 @@
 
 ![冰晶晕的几何光学模式](assets/ice-halo-geometry.png)
 
-![冰晶晕的物理光学光谱投影](assets/ice-halo-pgom.png)
+![圆形视野中的冰晶晕物理光学光谱投影](assets/ice-halo-pgom.png?v=2)
 
 ## 水滴彩虹
 
