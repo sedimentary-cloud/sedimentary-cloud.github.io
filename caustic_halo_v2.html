@@ -6,7 +6,7 @@
 <title>冰晶焦散 v2 · Caustics</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="assets/icons/caustic-halo-v2.svg">
 <style>
-:root{--bg:#070d13;--panel:#0c141d;--line:#1b2c3b;--text:#d7e6f0;--dim:#7890a4;--accent:#5fd3c4;--accent2:#ffb35c}
+/* Shared surface/type tokens are in assets/ui/theme.css. */
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
 body{display:flex;min-height:100vh;overflow:hidden}
@@ -47,7 +47,7 @@ button{width:100%;margin-top:10px;background:#12222e;color:var(--text);border:1p
 button:hover{background:#192f40}
 #btnAutoOrient{width:auto;margin:6px 0 2px;padding:3px 9px;font-size:11px}
 @keyframes spin{to{transform:rotate(360deg)}}
-@media (max-aspect-ratio:1/1),(max-width:780px){
+@media (max-width:860px){
   body{flex-direction:column;height:100vh}
   #stage{flex:1;height:52vh}
   aside{width:100%;height:48vh;border-left:none;border-top:1px solid var(--line)}
@@ -63,6 +63,8 @@ button:hover{background:#192f40}
 .cvrow.dim{color:#6d8698}
 #actions{padding:0 16px 13px}
 </style>
+<link rel="stylesheet" href="assets/ui/theme.css">
+<script defer src="assets/ui/ui.js"></script>
 </head>
 <body>
 <div id="stage">
@@ -80,12 +82,15 @@ TIR kink kTirKink ┈ 橙
 太阳 ☀ · 地平线 ○ · 参考圈 22°/46°</div>
 </div>
 <aside>
+  <header class="sideHead ui-panel-head">
+    <div class="ui-head-row">
+      <div class="brandKicker ui-kicker">FIELD NOTE · 几何光学</div>
+      <a class="ghostLink ui-back" href="./">← 随笔</a>
+    </div>
+    <h1 class="ui-page-title">冰晶焦散<span class="ui-title-en" lang="en">Caustics v2</span></h1>
+    <p class="sub ui-tagline">几何内核：PathIntrinsic (M, n_a, Mᵀn_b) → 姿态流形 → Jet AD → 曲线分类。<br>当前：1D 家族 <b>plate / parry</b>；2D <b>column / lowitz</b> 的 fold + 轴对齐 collapse（P2 草稿；边界/TIR kink 为 52 次二分细化的网格等值线，无 walker）。</p>
+  </header>
   <div id="scroll">
-    <header>
-      <h1>冰晶焦散 <span>v2 · Analyze 风格</span></h1>
-      <a class="back" href="index.html">← 随笔</a>
-    </header>
-    <div class="sub">几何内核：PathIntrinsic (M, n_a, Mᵀn_b) → 姿态流形 → Jet AD → 曲线分类。<br>当前：1D 家族 <b>plate / parry</b>；2D <b>column / lowitz</b> 的 fold + 轴对齐 collapse（P2 草稿；边界/TIR kink 为 52 次二分细化的网格等值线，无 walker）。</div>
 
     <details class="sec" open>
       <summary>冰晶 <span class="sumv" id="sumShape"></span></summary>
@@ -197,7 +202,7 @@ TIR kink kTirKink ┈ 橙
       </div>
     </details>
   </div>
-  <div id="actions"><button id="btnRecompute">重新计算</button></div>
+  <div id="actions"><button id="btnRecompute" class="primary">重新计算</button></div>
 </aside>
 
 <script>

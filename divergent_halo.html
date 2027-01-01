@@ -18,16 +18,7 @@
 .lbl.sel{color:#dfeefb;border-color:#3b5f80;background:rgba(9,15,21,.9);transform:translate(-50%,-165%)}
 .lbl b{color:#ffd9a0}
 .lbl.axis{background:rgba(9,15,21,.85);font-weight:600;transform:translate(-50%,-50%)}
-:root{
-  --bg:#0b1016; --panel:#111923; --panel2:#0e151e; --line:#1e2a38; --text:#dbe6f0; --dim:#8296aa;
-  --accent:#3fd0c0; --accent-soft:#7fe6da; --accent2:#ffb454; --danger:#e0606a; --radius:10px;
-  /* —— 语义 token：渲染器侧栏与灯光地图生成器共用；改这里两处一起生效 —— */
-  --btn-bg:#16222e; --btn-hover:#1c2b39;
-  --primary-bg:#1d4b45; --primary-bd:#2f8a7f; --primary-fg:#d9fff9;
-  --danger-bg:#2a1618; --danger-bd:#5a2a30; --danger-fg:#ffb3ba;
-  --input-bg:#0c131b; --card-bg:#0b1117; --row-bg:#0e141b;
-  --link-fg:#8fb3c4; --link-bg:rgba(9,15,21,.6);
-}
+/* Shared surface/type tokens: assets/ui/theme.css (side panel + map tool). */
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);
   font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
@@ -200,7 +191,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .stat b{color:var(--text)}
 .sep{height:1px;background:var(--line);margin:10px 0}
   /* 竖屏/窄屏：侧栏改为底部面板，上方留 3D/渲染区域 */
-  @media (max-aspect-ratio: 1/1), (max-width: 760px){
+  @media (max-width: 860px){
     #app{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 46dvh}
     aside{height:100%;min-height:0;border-left:none;border-top:1px solid var(--line);padding:10px 12px 0}
     aside h1{font-size:14px}
@@ -212,8 +203,10 @@ button:disabled{opacity:.4;cursor:not-allowed}
   }
 
 </style>
+<link rel="stylesheet" href="assets/ui/theme.css">
+<script defer src="assets/ui/ui.js"></script>
 </head>
-<body>
+<body class="ui-stage-tabs">
 <div id="app">
   <div id="stage">
     <canvas id="view3d"></canvas>
@@ -227,11 +220,15 @@ button:disabled{opacity:.4;cursor:not-allowed}
   </div>
 
   <aside>
-    <div class="h1row">
-      <h1>Divergent Halo</h1>
-      <a href="./" class="linkBtn">← 随笔</a>
-    </div>
-    <div class="tagline">有限距离光源 · 光锥 · 单散射冰晕</div>
+    <header class="sideHead ui-panel-head">
+      <div class="ui-head-row">
+        <div class="brandKicker ui-kicker">FIELD NOTE · 冰晕光学</div>
+        <a href="./" class="ghostLink ui-back">← 随笔</a>
+      </div>
+      <h1 class="ui-page-title">发散光冰晕<span class="ui-title-en" lang="en">Divergent Halo</span></h1>
+      <p class="tagline ui-tagline">有限距离光源 · 光锥 · 单散射冰晕</p>
+    </header>
+    <div class="sideScroll">
     <div class="row sceneRow">
       <label>场景</label>
       <select id="sceneSel">
@@ -306,6 +303,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
       <summary>致谢 <span class="hint">Lumice · GalliumBoride</span></summary>
       <div class="secBody"><div class="credits" id="aboutCredits">致谢：<a href="https://github.com/LoveDaisy/Lumice/releases/tag/v5.0.0" target="_blank" rel="noopener">Lumice</a>（LoveDaisy 开发的冰晕引擎） · <a href="https://github.com/GalliumBoride" target="_blank" rel="noopener">GalliumBoride</a>（发散光模拟代码）</div></div>
     </details>
+    </div>
 
     <div id="actionBar">
       <div class="pbar" id="pbarWrap"><i id="pbar"></i></div>

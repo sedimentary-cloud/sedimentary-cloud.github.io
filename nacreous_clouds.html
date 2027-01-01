@@ -9,14 +9,8 @@
 <link rel="icon" type="image/svg+xml" sizes="any" href="assets/icons/nacreous-clouds.svg">
 <style>
 :root{
-  --bg:#070c14;--panel:#0b1521;--panel-2:#09131e;--well:#08111b;--active:#102336;
-  --card:#090f18;--line:rgba(157,198,232,.14);--line-2:rgba(157,198,232,.27);
-  --text:#eaf3fc;--soft:#c2d6e8;--muted:#9cb2c8;--dim:#7e96ae;--faint:#617990;
-  --ice:#a5dcff;--ice-2:#d3f1ff;--warm:#ffc89e;--rose:#f3c5da;--lilac:#c6b7ff;--mint:#bce8da;
-  --good:#8fe7cc;--danger:#ff9ca5;--focus:#b6e5ff;
-  --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
-  --sans:"Avenir Next","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-  --panel-w:clamp(336px,24vw,354px);
+  /* Optical-only colours. Shared surface/type tokens are in assets/ui/theme.css. */
+  --rose:#f3c5da;--lilac:#c6b7ff;--mint:#bce8da;
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);
@@ -202,7 +196,7 @@ body.ui-hidden #restoreUi{display:inline-flex}
 @media (hover:hover){
   .presetBtn:not([aria-pressed="true"]):hover{transform:translateY(-1px)}
 }
-@media (max-aspect-ratio:1/1),(max-width:840px){
+@media (max-width:860px){
   #app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(260px,44dvh)}
   aside{height:100%;min-height:0;border-left:0;border-top:1px solid var(--line);box-shadow:0 -14px 40px rgba(0,0,0,.18)}
   .sideHead{padding:9px 14px 7px}
@@ -221,7 +215,7 @@ body.ui-hidden #restoreUi{display:inline-flex}
   #restoreUi{right:10px;top:10px}
   #toast{bottom:12px}
 }
-@media (max-height:540px) and (min-width:841px){
+@media (max-height:540px) and (min-width:861px){
   .tagline{display:none}.sideHead{padding-top:9px;padding-bottom:7px}
   .presetBtn small{display:none}
 }
@@ -232,6 +226,8 @@ body.ui-hidden #restoreUi{display:inline-flex}
   .stageGlass,#toast,#restoreUi{background:rgba(7,15,25,.86)}
 }
 </style>
+<link rel="stylesheet" href="assets/ui/theme.css">
+<script defer src="assets/ui/ui.js"></script>
 </head>
 <body>
 <a class="skip-link" href="#panel">跳到控制面板</a>
@@ -264,15 +260,13 @@ body.ui-hidden #restoreUi{display:inline-flex}
   </main>
 
   <aside id="panel" aria-labelledby="panelTitle">
-    <header class="sideHead">
-      <div class="brandRow">
-        <div>
-          <div class="brandKicker">FIELD NOTE · 极地平流层</div>
-          <h1 id="panelTitle">贝母云<span class="latin" lang="en">Nacreous Clouds</span></h1>
-        </div>
-        <a class="ghostLink" href="./">← 随笔</a>
+    <header class="sideHead ui-panel-head">
+      <div class="ui-head-row">
+        <div class="brandKicker ui-kicker">FIELD NOTE · 极地平流层</div>
+        <a class="ghostLink ui-back" href="./">← 随笔</a>
       </div>
-      <p class="tagline">日落之后，平流层冰晶接住最后一束光。调太阳、云层与波动，看颜色从光谱里长出来。</p>
+      <h1 class="ui-page-title" id="panelTitle">贝母云<span class="ui-title-en latin" lang="en">Nacreous Clouds</span></h1>
+      <p class="tagline ui-tagline">日落之后，平流层冰晶接住最后一束光。调太阳、云层与波动，看颜色从光谱里长出来。</p>
       <div class="presetRow" id="presetRow" role="group" aria-label="观测预设">
         <button class="presetBtn" type="button" data-preset="ice-pearl" aria-pressed="true" title="恢复唯一保存的默认配置">默认配置<small>RESTORE THIS LOOK</small></button>
       </div>

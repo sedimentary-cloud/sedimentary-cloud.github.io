@@ -37,15 +37,7 @@
    2) 基础元素：button / input / select / range
    3) 共享组件：.row .card .hint .note .stat .cryRow .linkBtn .renderActions 等
    4) 布局：舞台 / 可滚动侧栏 / sticky 底部操作条 / 窄屏底部面板 */
-:root{
-  --bg:#0b1016; --panel:#111923; --panel2:#0e151e; --line:#1e2a38; --text:#dbe6f0; --dim:#8296aa;
-  --accent:#3fd0c0; --accent-soft:#7fe6da; --accent2:#ffb454; --danger:#e0606a; --radius:10px;
-  --btn-bg:#16222e; --btn-hover:#1c2b39;
-  --primary-bg:#1d4b45; --primary-bd:#2f8a7f; --primary-fg:#d9fff9;
-  --danger-bg:#2a1618; --danger-bd:#5a2a30; --danger-fg:#ffb3ba;
-  --input-bg:#0c131b; --card-bg:#0b1117; --row-bg:#0e141b;
-  --link-fg:#8fb3c4; --link-bg:rgba(9,15,21,.6);
-}
+/* Shared surface/type tokens: assets/ui/theme.css. */
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);
   font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
@@ -192,7 +184,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,.linkBtn:focus-vis
 .renderActions button.primary{flex:1;min-width:0}
 .renderActions .savePng{flex:0 0 auto}
 /* 竖屏 / 窄屏：侧栏改为底部面板，上方保留舞台 */
-@media (max-aspect-ratio: 1/1), (max-width: 760px), (max-height: 560px){
+@media (max-width: 860px){
   #app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 46dvh;height:100dvh}
   aside{height:100%;min-height:0;border-left:none;border-top:1px solid var(--line)}
   .sideScroll{padding:10px 12px 0}
@@ -211,7 +203,6 @@ button:focus-visible,select:focus-visible,input:focus-visible,.linkBtn:focus-vis
 }
 /* 横放手机：底部面板再高一点，保证主要控件可用 */
 @media (max-height: 480px) and (max-width: 1000px){
-  #app{grid-template-rows:minmax(0,1fr) 52dvh}
   #crystalPrev{height:104px}
 }
 @media (prefers-reduced-motion: reduce){
@@ -246,11 +237,13 @@ body.pgomMode .pgShare{display:block}
   border-radius:7px;color:var(--text);font:12px ui-monospace,Consolas,monospace}
 .orientSampleRow .hint{flex:1;line-height:1.4}
 .pgSliderNote{display:flex;justify-content:space-between;color:var(--dim);font-size:10px;margin-top:-2px}
-@media (max-aspect-ratio:1/1), (max-width:760px), (max-height:560px){
+@media (max-width:860px){
   .sideTop{padding:10px 12px 0}
   .sideScroll{padding-top:8px}
 }
 </style>
+<link rel="stylesheet" href="assets/ui/theme.css">
+<script defer src="assets/ui/ui.js"></script>
 </head>
 <body>
 <div id="app">
@@ -263,17 +256,18 @@ body.pgomMode .pgShare{display:block}
   </div>
 
   <aside aria-label="Ice Halo 控制面板">
-    <div class="sideTop">
-      <div class="h1row">
-        <h1>Ice Halo</h1>
-        <a href="./" class="linkBtn">← 随笔</a>
+    <header class="sideTop ui-panel-head">
+      <div class="ui-head-row">
+        <div class="brandKicker ui-kicker">FIELD NOTE · 冰晕光学</div>
+        <a href="./" class="ghostLink ui-back">← 随笔</a>
       </div>
-      <div class="tagline" id="tagline">平行日光 · 六角冰晶 · 折射 / 全反射 / 菲涅尔 · GPU 蒙特卡洛</div>
+      <h1 class="ui-page-title">冰晶晕<span class="ui-title-en" lang="en">Ice Halo</span></h1>
+      <p class="tagline ui-tagline" id="tagline">平行日光 · 六角冰晶 · 折射 / 全反射 / 菲涅尔 · GPU 蒙特卡洛</p>
       <div class="workspaceTabs" role="tablist" aria-label="工作模式">
         <button type="button" id="modeGeo" class="workspaceTab" role="tab" aria-selected="true">几何光学<small>实时冰晕</small></button>
         <button type="button" id="modePgom" class="workspaceTab" role="tab" aria-selected="false">物理光学<small>PGOM-lite</small></button>
       </div>
-    </div>
+    </header>
     <div class="sideScroll">
 
       <details class="sec" id="secSource" open>

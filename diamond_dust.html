@@ -6,15 +6,7 @@
 <title>Diamond Dust — 雪院里的钻石尘</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="assets/icons/diamond-dust.svg">
 <style>
-:root{
-  --bg:#070c14; --panel:#0b1420; --panel2:#0e1927; --card:#0a121d;
-  --line:rgba(157,198,232,.14); --line2:rgba(157,198,232,.26);
-  --text:#e8f1fa; --muted:#91a7bc; --dim:#637a92; --faint:#40546a;
-  --ice:#9ddcff; --ice2:#cdefff; --warm:#ffc37e; --accent:#a7e8ff;
-  --good:#8fe7cc; --danger:#ff9ca5; --radius:13px;
-  --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
-  --sans:"Avenir Next","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-}
+/* Shared surface/type tokens are in assets/ui/theme.css. */
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);
   font:13px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
@@ -178,7 +170,7 @@ select:hover,select:focus{border-color:var(--line2)}
 .sideFoot button.primary{border-color:rgba(153,220,255,.42);color:#eaf8ff;
   background:linear-gradient(180deg,rgba(67,118,148,.5),rgba(35,77,104,.52))}
 .sideFoot button:focus-visible,.presetBtn:focus-visible,.chip:focus-visible,.ghostLink:focus-visible{outline:2px solid rgba(167,232,255,.65);outline-offset:2px}
-@media (max-aspect-ratio:1/1),(max-width:860px){
+@media (max-width:860px){
   #app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(250px,43dvh)}
   aside{height:100%;min-height:0;border-left:none;border-top:1px solid var(--line)}
   .sideHead{padding:10px 14px 8px}
@@ -200,6 +192,8 @@ select:hover,select:focus{border-color:var(--line2)}
   *{scroll-behavior:auto}
 }
 </style>
+<link rel="stylesheet" href="assets/ui/theme.css">
+<script defer src="assets/ui/ui.js"></script>
 </head>
 <body>
 <div id="app">
@@ -228,15 +222,13 @@ select:hover,select:focus{border-color:var(--line2)}
   </section>
 
   <aside aria-label="钻石尘控制面板">
-    <header class="sideHead">
-      <div class="brandRow">
-        <div>
-          <div class="brandKicker">FIELD NOTE · 冰晶光学</div>
-          <h1>Diamond Dust</h1>
-        </div>
-        <a class="ghostLink" href="./">← 随笔</a>
+    <header class="sideHead ui-panel-head">
+      <div class="ui-head-row">
+        <div class="brandKicker ui-kicker">FIELD NOTE · 冰晶光学</div>
+        <a class="ghostLink ui-back" href="./">← 随笔</a>
       </div>
-      <p class="tagline">把一颗冰晶想成一个会闪的光点，而不是一座要逐面追迹的小房子。</p>
+      <h1 class="ui-page-title">钻石尘<span class="ui-title-en" lang="en">Diamond Dust</span></h1>
+      <p class="tagline ui-tagline">把一颗冰晶想成一个会闪的光点，而不是一座要逐面追迹的小房子。</p>
       <div class="presetRow" id="presetRow">
         <button class="presetBtn on" data-scene="gold">金尘逆光<small>GOLDEN HOUR</small></button>
         <button class="presetBtn" data-scene="blue">蓝调雪院<small>BLUE HOUR</small></button>

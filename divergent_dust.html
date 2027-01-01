@@ -6,15 +6,7 @@
 <title>Divergent Dust — 灯下的钻石尘</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="assets/icons/divergent-dust.svg">
 <style>
-:root{
-  --bg:#070c14; --panel:#0b1420; --panel2:#0e1927; --card:#0a121d;
-  --line:rgba(157,198,232,.14); --line2:rgba(157,198,232,.26);
-  --text:#e8f1fa; --muted:#91a7bc; --dim:#637a92; --faint:#40546a;
-  --ice:#9ddcff; --ice2:#cdefff; --warm:#ffc37e; --accent:#a7e8ff;
-  --good:#8fe7cc; --danger:#ff9ca5; --radius:13px;
-  --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
-  --sans:"Avenir Next","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-}
+/* Shared surface/type tokens are in assets/ui/theme.css. */
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);
   font:13px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
@@ -175,19 +167,19 @@ select:hover,select:focus{border-color:var(--line2)}
   box-shadow:inset 0 1px 0 rgba(206,238,255,.035)}
 .lut3dCardHead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 1px 8px}
 .lut3dCardHead strong{font-size:11px;font-weight:550;color:#b6cfe1;letter-spacing:.01em}
-.lut3dBadge{font:9px/1 var(--mono);letter-spacing:.055em;color:#97e3de;padding:4px 6px;border:1px solid rgba(99,210,205,.22);
-  border-radius:5px;background:rgba(63,208,192,.07)}
+.lut3dBadge{font:9px/1 var(--mono);letter-spacing:.055em;color:var(--ui-accent);padding:4px 6px;border:1px solid rgba(165,220,255,.22);
+  border-radius:5px;background:rgba(165,220,255,.07)}
 .lutDropZone{display:flex;align-items:center;width:100%;gap:10px;padding:10px;text-align:left;color:var(--text);
-  border:1px dashed rgba(136,202,216,.34);border-radius:9px;
-  background:linear-gradient(100deg,rgba(35,76,88,.25),rgba(12,25,39,.35));
+  border:1px dashed var(--ui-accent-line);border-radius:9px;
+  background:linear-gradient(100deg,rgba(35,62,88,.28),rgba(9,18,29,.38));
   transition:border-color .16s,background .16s,box-shadow .16s}
-.lutDropZone:hover,.lutDropZone.dragging{border-color:rgba(164,225,255,.7);
-  background:linear-gradient(100deg,rgba(45,94,106,.35),rgba(13,29,44,.46));
+.lutDropZone:hover,.lutDropZone.dragging{border-color:var(--ui-accent-bright);
+  background:linear-gradient(100deg,rgba(42,78,110,.38),rgba(12,27,43,.46));
   box-shadow:0 0 0 2px rgba(157,220,255,.045)}
 .lutDropZone:disabled{opacity:.56;cursor:wait}
 .lutDropZone:focus-visible,.lutResetBtn:focus-visible{outline:2px solid rgba(167,232,255,.55);outline-offset:2px}
-.lutDropIcon{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:9px;color:#a4ecec;
-  border:1px solid rgba(117,206,213,.22);background:rgba(63,208,192,.09)}
+.lutDropIcon{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:9px;color:var(--ui-accent-bright);
+  border:1px solid rgba(165,220,255,.22);background:rgba(165,220,255,.09)}
 .lutDropIcon svg{display:block;width:18px;height:18px}
 .lutDropText{display:flex;flex-direction:column;gap:2px;min-width:0}
 .lutDropText b{font-size:11.5px;font-weight:550;line-height:1.35;letter-spacing:.01em;color:#e9f8fc}
@@ -235,7 +227,7 @@ select:hover,select:focus{border-color:var(--line2)}
 .sideFoot button.primary{border-color:rgba(153,220,255,.42);color:#eaf8ff;
   background:linear-gradient(180deg,rgba(67,118,148,.5),rgba(35,77,104,.52))}
 .sideFoot button:focus-visible,.presetBtn:focus-visible,.chip:focus-visible,.ghostLink:focus-visible{outline:2px solid rgba(167,232,255,.65);outline-offset:2px}
-@media (max-aspect-ratio:1/1),(max-width:860px){
+@media (max-width:860px){
   #app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(250px,43dvh)}
   aside{height:100%;min-height:0;border-left:none;border-top:1px solid var(--line)}
   .sideHead{padding:10px 14px 8px}
@@ -257,6 +249,8 @@ select:hover,select:focus{border-color:var(--line2)}
   *{scroll-behavior:auto}
 }
 </style>
+<link rel="stylesheet" href="assets/ui/theme.css">
+<script defer src="assets/ui/ui.js"></script>
 </head>
 <body>
 <div id="app">
@@ -285,15 +279,13 @@ select:hover,select:focus{border-color:var(--line2)}
   </section>
 
   <aside aria-label="发散光钻石尘实验面板">
-    <header class="sideHead">
-      <div class="brandRow">
-        <div>
-          <div class="brandKicker">FIELD NOTE · 冰晶光学</div>
-          <h1>Divergent Dust</h1>
-        </div>
-        <a class="ghostLink" href="./">← 随笔</a>
+    <header class="sideHead ui-panel-head">
+      <div class="ui-head-row">
+        <div class="brandKicker ui-kicker">FIELD NOTE · 冰晶光学</div>
+        <a class="ghostLink ui-back" href="./">← 随笔</a>
       </div>
-      <p class="tagline">有限距离的点光源（最多 4 盏），把每颗晶体看到的入射方向变成 3D 散射核的一层。</p>
+      <h1 class="ui-page-title">发散光钻石尘<span class="ui-title-en" lang="en">Divergent Dust</span></h1>
+      <p class="tagline ui-tagline">有限距离的点光源（最多 4 盏），把每颗晶体看到的入射方向变成 3D 散射核的一层。</p>
       <div class="note" id="lut3dStatus" style="margin:5px 0 0">3D LUT 载入中…</div>
     </header>
 

@@ -6,7 +6,7 @@
 <title>水滴彩虹 · Rainbow</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="assets/icons/rainbow.svg">
 <style>
-:root{--bg:#070d13;--panel:#0c141d;--line:#1b2c3b;--text:#d7e6f0;--dim:#7890a4;--accent:#5fd3c4;--accent2:#ffb35c}
+/* Shared surface/type tokens are in assets/ui/theme.css. */
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
 body{display:flex;min-height:100vh;overflow:hidden}
@@ -31,11 +31,11 @@ input[type=checkbox]{accent-color:var(--accent)}
 button{flex:1;background:#12222e;color:var(--text);border:1px solid #2a4357;border-radius:6px;padding:7px 8px;font:12px -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;cursor:pointer}
 button:hover{background:#192f40}
 button:disabled{opacity:.4;cursor:default}
-button.primary{border-color:#347b74;background:#123a37;color:#bff6e9}
+button.primary{border-color:var(--ui-accent-line);background:var(--primary-bg);color:var(--ui-primary-text)}
 #btnMakeDsd{font-weight:600;transition:background .15s,border-color .15s,box-shadow .15s,color .15s}
 #btnMakeDsd .dsdPendingTag{display:none;margin-left:6px;padding:1px 5px;border-radius:999px;background:rgba(255,255,255,.18);font-size:10px;font-weight:500;vertical-align:1px}
-#btnMakeDsd.dsdStale{background:#1d645c;border-color:#77f4df;color:#effffc;box-shadow:0 0 0 1px rgba(119,244,223,.28),0 0 16px rgba(95,211,196,.32)}
-#btnMakeDsd.dsdStale:hover{background:#287c72}
+#btnMakeDsd.dsdStale{background:rgba(57,99,128,.62);border-color:var(--ui-accent-line);color:var(--ui-accent-strong);box-shadow:0 0 0 1px rgba(165,220,255,.22),0 0 16px rgba(165,220,255,.22)}
+#btnMakeDsd.dsdStale:hover{background:rgba(72,124,160,.72)}
 #btnMakeDsd.dsdStale .dsdPendingTag{display:inline-block}
 #stat{font:11px ui-monospace,monospace;color:#9db3c4;margin-top:9px;min-height:30px}
 #actions{flex:none;padding:0 16px 14px;background:var(--panel);border-top:1px solid var(--line)}
@@ -57,18 +57,18 @@ textarea{width:100%;box-sizing:border-box;background:#101b26;color:var(--text);b
 .dsdGrid label{display:flex;flex-direction:column;gap:3px;color:var(--dim);font-size:10px}
 .dsdGrid input{width:100%;box-sizing:border-box;padding:3px 4px;font-size:11px}
 #dsdChart{display:block;width:100%;height:auto;margin-top:5px;background:#081119;border:1px solid #263b4d;border-radius:7px;cursor:crosshair;touch-action:none}
-#dsdChart:focus{outline:1px solid #3d7c76;outline-offset:1px}
+#dsdChart:focus{outline:1px solid var(--ui-accent-line);outline-offset:1px}
 #shapeZoomBar button{flex:none;padding:5px 9px;font-size:11px}
 body.shape-zoom #shapeZoomBackdrop{display:block}
 body.shape-zoom #shapeZoomBar{display:flex}
-body.shape-zoom #shapePrev{position:fixed;left:50%;top:47%;width:min(86vw,74vh);height:min(86vw,74vh);transform:translate(-50%,-50%);z-index:2001;border-color:#3d7c76;border-radius:10px;background:#081119;box-shadow:0 12px 48px rgba(0,0,0,.55);cursor:grab}
+body.shape-zoom #shapePrev{position:fixed;left:50%;top:47%;width:min(86vw,74vh);height:min(86vw,74vh);transform:translate(-50%,-50%);z-index:2001;border-color:var(--ui-accent-line);border-radius:10px;background:#081119;box-shadow:0 12px 48px rgba(0,0,0,.55);cursor:grab}
 #dsdZoomBackdrop{display:none;position:fixed;inset:0;z-index:2100;background:rgba(3,8,12,.86)}
 #dsdZoomBar{display:none;position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2102;max-width:96vw;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:7px 10px;background:#0c141d;border:1px solid #2a4357;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
 #dsdZoomBar .dsdZoomTitle{color:#a9bccb;font-size:11px;margin-right:4px}
 #dsdZoomBar button{flex:none;padding:5px 9px;font-size:11px}
 body.dsd-zoom #dsdZoomBackdrop{display:block}
 body.dsd-zoom #dsdZoomBar{display:flex}
-body.dsd-zoom #dsdChart{position:fixed;left:50%;top:46%;width:min(88vw,120vh);height:auto;transform:translate(-50%,-50%);z-index:2101;border-color:#3d7c76;border-radius:10px;background:#081119;box-shadow:0 12px 48px rgba(0,0,0,.55);cursor:crosshair}
+body.dsd-zoom #dsdChart{position:fixed;left:50%;top:46%;width:min(88vw,120vh);height:auto;transform:translate(-50%,-50%);z-index:2101;border-color:var(--ui-accent-line);border-radius:10px;background:#081119;box-shadow:0 12px 48px rgba(0,0,0,.55);cursor:crosshair}
 body.dsd-zoom #dsdChart:focus{outline:0}
 details.sec>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-size:11px;color:var(--accent);letter-spacing:1px;text-transform:uppercase;font-weight:600;user-select:none}
 details.sec>summary::-webkit-details-marker{display:none}
@@ -96,7 +96,7 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
 .popListFold>summary .sumv{margin-left:auto;color:var(--dim);font:10px ui-monospace,monospace}
 .popList{display:flex;flex-direction:column;gap:4px;margin:0;padding:0 6px 6px}
 .popRow{display:grid;grid-template-columns:minmax(0,1fr) 58px 48px 22px;align-items:center;gap:5px;padding:3px 4px;border:1px solid #223a4b;border-radius:5px;background:#09131c}
-.popRow.sel{border-color:#347b74;background:#0e2224}
+.popRow.sel{border-color:var(--ui-accent-line);background:rgba(57,99,128,.24)}
 .popRow .popPick{flex:none;width:auto;min-width:0;text-align:left;background:none;border:none;padding:2px 2px;color:#b9ccd9;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .popRow .popPick:hover{background:none;color:#fff}
 .popRow input[type=number]{width:58px;padding:2px 4px;font-size:11px;text-align:center}
@@ -107,16 +107,24 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
 .popBtns{margin-top:5px}
 .popEditorLabel{font:10px ui-monospace,monospace;color:#7890a4;margin:9px 0 0;letter-spacing:.3px}
 </style>
+<link rel="stylesheet" href="assets/ui/theme.css">
+<script defer src="assets/ui/ui.js"></script>
 </head>
-<body>
+<body class="ui-square-stage">
 <div id="stage">
   <canvas id="view" width="512" height="512"></canvas>
   <div id="hud">几何光学 · 待机</div>
 </div>
 <aside>
+  <header class="sideHead ui-panel-head">
+    <div class="ui-head-row">
+      <div class="brandKicker ui-kicker">FIELD NOTE · 几何光学</div>
+      <a class="ghostLink ui-back" href="./">← 随笔</a>
+    </div>
+    <h1 class="ui-page-title">水滴彩虹<span class="ui-title-en" lang="en">Rainbow</span></h1>
+    <p class="sub ui-tagline">可编辑水滴种群与光谱 · 平行光 · 有限太阳圆面 · 默认 300M 预算 · 内反射至 20 阶</p>
+  </header>
   <div id="scroll">
-  <h1>水滴彩虹 <span>Rainbow</span></h1>
-  <div class="sub">可编辑水滴种群与光谱 · 平行光 · 有限太阳圆面 · 默认 300M 预算 · 内反射至 20 阶</div>
 
   <details class="sec" open>
     <summary>太阳 <span class="sumv" id="sumSun">25.0° · 0.53°</span></summary>
