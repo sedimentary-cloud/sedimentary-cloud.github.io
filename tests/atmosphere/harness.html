@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Atmosphere LUT golden harness</title>
+<script>
+  const params = new URLSearchParams(location.search);
+  const corePath = params.get('core') || '/assets/atmosphere/atmosphere.js';
+  window.__atmoCoreReady = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = corePath;
+    script.onload = () => resolve(globalThis.AtmoCore || globalThis.AtmoOldReference);
+    script.onerror = () => reject(new Error('failed to load ' + corePath));
+    document.head.appendChild(script);
+  });
+</script>
+<script src="/tests/atmosphere/harness.js"></script>
+</head>
+<body>
+<canvas id="atmo-test-canvas" width="16" height="16"></canvas>
+</body>
+</html>

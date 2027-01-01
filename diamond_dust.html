@@ -193,6 +193,7 @@ select:hover,select:focus{border-color:var(--line2)}
 }
 </style>
 <link rel="stylesheet" href="assets/ui/theme.css">
+<script src="assets/atmosphere/atmosphere.js"></script>
 <script defer src="assets/ui/ui.js"></script>
 </head>
 <body>
@@ -2025,53 +2026,8 @@ float noise3(vec3 p){ vec3 i=floor(p); vec3 f=fract(p); f=f*f*(3.0-2.0*f); float
     n+=w*hash13(i+vec3(float(x),float(y),float(z)));
   } return n; }
 `;
-const GLSL_SHADOW = `
-float shadowPCF(vec3 world, float bias, float radius){
-  vec4 lp=uLightVP*vec4(world,1.0);
-  vec3 q=lp.xyz/lp.w*0.5+0.5;
-  if(q.x<=0.0||q.x>=1.0||q.y<=0.0||q.y>=1.0||q.z>=1.0||q.z<=0.0) return 1.0;
-  float d=q.z-bias; float s=0.0;
-  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
-    s+=step(d, texture(uShadowMap, q.xy+vec2(float(x),float(y))*uShadowTexel*radius).r);
-  }
-  return s/9.0;
-}
-float shadowVol(vec3 world, float bias){
-  vec4 lp=uLightVP*vec4(world,1.0);
-  vec3 q=lp.xyz/lp.w*0.5+0.5;
-  if(q.x<=0.0||q.x>=1.0||q.y<=0.0||q.y>=1.0||q.z>=1.0||q.z<=0.0) return 1.0;
-  float d=q.z-bias; float s=0.0;
-  s+=step(d, texture(uShadowMap, q.xy+vec2(-0.62,-0.62)*uShadowTexel).r);
-  s+=step(d, texture(uShadowMap, q.xy+vec2( 0.62,-0.62)*uShadowTexel).r);
-  s+=step(d, texture(uShadowMap, q.xy+vec2(-0.62, 0.62)*uShadowTexel).r);
-  s+=step(d, texture(uShadowMap, q.xy+vec2( 0.62, 0.62)*uShadowTexel).r);
-  return s/4.0;
-}
-`;
-const GLSL_MOUNTAIN_SHADOW = `
-float mountainShadow(vec3 world, float bias, float radius){
-  vec4 lp=uMountainLightVP*vec4(world,1.0);
-  vec3 q=lp.xyz/lp.w*0.5+0.5;
-  if(q.x<=0.0||q.x>=1.0||q.y<=0.0||q.y>=1.0||q.z>=1.0||q.z<=0.0) return 1.0;
-  float d=q.z-bias; float s=0.0;
-  for(int y=-2;y<2;y++) for(int x=-2;x<2;x++){
-    vec2 o=(vec2(float(x),float(y))+0.5)*uMountainShadowTexel*radius;
-    s+=step(d, texture(uMountainShadowMap, q.xy+o).r);
-  }
-  return s/16.0;
-}
-float mountainShadowVol(vec3 world, float bias){
-  vec4 lp=uMountainLightVP*vec4(world,1.0);
-  vec3 q=lp.xyz/lp.w*0.5+0.5;
-  if(q.x<=0.0||q.x>=1.0||q.y<=0.0||q.y>=1.0||q.z>=1.0||q.z<=0.0) return 1.0;
-  float d=q.z-bias; float s=0.0;
-  s+=step(d, texture(uMountainShadowMap, q.xy+vec2(-0.62,-0.62)*uMountainShadowTexel).r);
-  s+=step(d, texture(uMountainShadowMap, q.xy+vec2( 0.62,-0.62)*uMountainShadowTexel).r);
-  s+=step(d, texture(uMountainShadowMap, q.xy+vec2(-0.62, 0.62)*uMountainShadowTexel).r);
-  s+=step(d, texture(uMountainShadowMap, q.xy+vec2( 0.62, 0.62)*uMountainShadowTexel).r);
-  return s/4.0;
-}
-`;
+const GLSL_SHADOW = AtmoCore.glslShadow;
+const GLSL_MOUNTAIN_SHADOW = AtmoCore.glslMountainShadow;
 const FS_VS = `#version 300 es
 precision highp float;
 out vec2 vUv;
@@ -2081,287 +2037,17 @@ void main(){
   gl_Position=vec4(p,0.0,1.0);
 }`;
 
-// Shared CPU/GPU atmosphere constants. The LUTs below are a Hillaire-style
-// RGB atmosphere: Rayleigh, background Mie, ozone absorption, plus a global
-// exponential boundary-layer haze. The haze is height-stratified (B): it has
-// no world-space X/Z box and is therefore the same medium in sky, aerial
-// perspective and near-field transmittance.
-const ATMO = {
-  planetRadius: 6360e3,
-  topRadius: 6460e3,
-  rayleighScatter: [5.802e-6, 13.558e-6, 33.1e-6],
-  rayleighScale: 8000,
-  mieScatter: [3.996e-6, 3.996e-6, 3.996e-6],
-  mieAbsorb: [4.4e-6, 4.4e-6, 4.4e-6],
-  mieScale: 1200,
-  mieG: 0.8,
-  ozoneAbsorb: [0.650e-6, 1.881e-6, 0.085e-6],
-  ozoneCenter: 25000,
-  ozoneHalfWidth: 15000,
-  hazeScale: 200,
-  hazeExtinctionRef: 0.0002,
-  transW: 256, transH: 64,
-  multiW: 32, multiH: 32,
-  skyW: 192, skyH: 108,
-  irrW: 1, irrH: 1,
-  groundAlbedo: 0.30,
-  sunLuminance: 2.85,
-  apNear: 0.10,
-  apFar: 1400.0,
-};
-const ATMO_GLSL = `
-const float ATM_PI=3.14159265359;
-const float ATM_RG=6360000.0;
-const float ATM_RT=6460000.0;
-const float ATM_HR=8000.0;
-const float ATM_HM=1200.0;
-const float ATM_HH=200.0;
-const vec3 ATM_BR=vec3(5.802e-6,13.558e-6,33.1e-6);
-const vec3 ATM_BM=vec3(3.996e-6);
-const vec3 ATM_BM_ABS=vec3(4.4e-6);
-const vec3 ATM_BO=vec3(0.650e-6,1.881e-6,0.085e-6);
-const float ATM_MIE_G=0.8;
-float atmRaySphereFar(vec3 ro,vec3 rd,float radius){
-  float b=dot(ro,rd), c=dot(ro,ro)-radius*radius, d=b*b-c;
-  if(d<0.0) return -1.0;
-  return -b+sqrt(d);
-}
-float atmRaySphereNear(vec3 ro,vec3 rd,float radius){
-  float b=dot(ro,rd), c=dot(ro,ro)-radius*radius, d=b*b-c;
-  if(d<0.0) return -1.0;
-  return -b-sqrt(d);
-}
-float atmDensityRayleigh(float h){ return exp(-max(h,0.0)/ATM_HR); }
-float atmDensityMie(float h){ return exp(-max(h,0.0)/ATM_HM); }
-float atmDensityOzone(float h){ return clamp(1.0-abs(h-25000.0)/15000.0,0.0,1.0); }
-float atmDensityHaze(float h){ return exp(-max(h,0.0)/ATM_HH); }
-vec3 atmMieScatterDensity(float h,float haze){
-  return ATM_BM*atmDensityMie(h)+vec3(haze)*atmDensityHaze(h);
-}
-vec3 atmScatteringAt(float h,float haze){
-  return ATM_BR*atmDensityRayleigh(h)+atmMieScatterDensity(h,haze);
-}
-vec3 atmExtinctionAt(float h,float haze){
-  return ATM_BR*atmDensityRayleigh(h)
-    +(ATM_BM+ATM_BM_ABS)*atmDensityMie(h)
-    +ATM_BO*atmDensityOzone(h)
-    +vec3(haze)*atmDensityHaze(h);
-}
-vec2 atmTransmittanceUv(float r,float mu){
-  float h=clamp((r-ATM_RG)/(ATM_RT-ATM_RG),0.0,1.0);
-  return vec2(clamp(mu*0.5+0.5,0.0,1.0),sqrt(h));
-}
-float atmRayleighPhase(float mu){
-  return 3.0/(16.0*ATM_PI)*(1.0+mu*mu);
-}
-float atmMiePhase(float mu){
-  float g=ATM_MIE_G, g2=g*g;
-  return (1.0-g2)/(4.0*ATM_PI*pow(max(1.0+g2-2.0*g*mu,1e-5),1.5));
-}
-const float ATM_GROUND_ALBEDO=0.30;
-vec3 atmSunFrameDir(vec3 rd,vec3 sunDir){
-  vec2 sh=sunDir.xz;
-  float l=length(sh);
-  vec3 X=l>1e-5?vec3(sh.x,0.0,sh.y)/l:vec3(1.0,0.0,0.0);
-  vec3 Y=vec3(0.0,1.0,0.0);
-  vec3 Z=cross(X,Y);
-  return vec3(dot(rd,X),rd.y,dot(rd,Z));
-}
-vec2 atmSkyViewUv(vec3 localDir){
-  return vec2(atan(localDir.z,localDir.x)/(2.0*ATM_PI)+0.5,
-              acos(clamp(localDir.y,0.0,1.0))/(0.5*ATM_PI));
-}
-`;
-const ATMO_TRANSMITTANCE_FS = `#version 300 es
-precision highp float;
-in vec2 vUv;
-out vec4 outColor;
-uniform float uHazeScatter;
-${ATMO_GLSL}
-void main(){
-  float mu=vUv.x*2.0-1.0;
-  float h=vUv.y*vUv.y*(ATM_RT-ATM_RG);
-  float r=ATM_RG+h;
-  vec3 ro=vec3(0.0,r,0.0);
-  float sinTheta=sqrt(max(0.0,1.0-mu*mu));
-  vec3 rd=vec3(sinTheta,mu,0.0);
-  float tTop=atmRaySphereFar(ro,rd,ATM_RT);
-  if(tTop<=0.0){ outColor=vec4(0.0,0.0,0.0,1.0); return; }
-  float tGround=atmRaySphereNear(ro,rd,ATM_RG);
-  if((h<1.0 && mu<0.0)||(tGround>0.0001 && tGround<tTop)){
-    outColor=vec4(0.0,0.0,0.0,1.0); return;
-  }
-  const int STEPS=64;
-  float ds=tTop/float(STEPS);
-  vec3 od=vec3(0.0);
-  for(int i=0;i<STEPS;i++){
-    vec3 p=ro+rd*((float(i)+0.5)*ds);
-    od+=atmExtinctionAt(length(p)-ATM_RG,uHazeScatter)*ds;
-  }
-  outColor=vec4(exp(-od),1.0);
-}`;
-const ATMO_MULTI_FS = `#version 300 es
-precision highp float;
-in vec2 vUv;
-out vec4 outColor;
-uniform sampler2D uTransmittanceLut;
-uniform float uHazeScatter;
-${ATMO_GLSL}
-void main(){
-  float muS=vUv.x*2.0-1.0;
-  float h=vUv.y*vUv.y*(ATM_RT-ATM_RG);
-  float r=ATM_RG+h;
-  vec3 ro=vec3(0.0,r,0.0);
-  float sinS=sqrt(max(0.0,1.0-muS*muS));
-  vec3 sunDir=vec3(sinS,muS,0.0);
-  const int NDIR=32;
-  const int NSTEP=32;
-  vec3 sumL=vec3(0.0);
-  for(int i=0;i<NDIR;i++){
-    float z=1.0-2.0*(float(i)+0.5)/float(NDIR);
-    float rr=sqrt(max(0.0,1.0-z*z));
-    float ph=2.39996323*float(i);
-    vec3 rd=vec3(rr*cos(ph),z,rr*sin(ph));
-    float tTop=atmRaySphereFar(ro,rd,ATM_RT);
-    if(tTop<=0.0) continue;
-    float tGround=atmRaySphereNear(ro,rd,ATM_RG);
-    if(tGround>0.0001 && tGround<tTop) continue;
-    float ds=tTop/float(NSTEP);
-    vec3 viewT=vec3(1.0);
-    vec3 L=vec3(0.0);
-    for(int j=0;j<NSTEP;j++){
-      vec3 p=ro+rd*((float(j)+0.5)*ds);
-      float rad=length(p);
-      float hh=rad-ATM_RG;
-      float cosSun=dot(rd,sunDir);
-      float nSun=dot(p/rad,sunDir);
-      vec3 sunT=texture(uTransmittanceLut,atmTransmittanceUv(rad,nSun)).rgb;
-      vec3 src=(ATM_BR*atmDensityRayleigh(hh)*atmRayleighPhase(cosSun)
-               +atmMieScatterDensity(hh,uHazeScatter)*atmMiePhase(cosSun))*sunT;
-      L+=viewT*src*ds;
-      viewT*=exp(-atmExtinctionAt(hh,uHazeScatter)*ds);
-    }
-    sumL+=L;
-  }
-  // Uniform-direction average = 1/(4*pi) * integral(L1 dOmega).
-  outColor=vec4(sumL/float(NDIR),1.0);
-}`;
+// Atmosphere medium + LUT shaders come from the shared scattering core.
+// Diamond Dust keeps the low-cost average-single mode and the camera-shadowed
+// aerial policy; the medium values are unchanged.
+const ATMO = AtmoCore.getMedium('snowDust');
+const ATMO_GLSL = AtmoCore.glsl(ATMO);
+const ATMO_TRANSMITTANCE_FS = AtmoCore.shaderTransmittance(ATMO);
+const ATMO_MULTI_FS = AtmoCore.shaderMultiScattering(ATMO, 'averageSingle');
+const ATMO_SKYVIEW_FS = AtmoCore.shaderSkyView(ATMO);
+const ATMO_IRRADIANCE_FS = AtmoCore.shaderIrradiance(ATMO);
+const ATMO_AERIAL_FS = AtmoCore.shaderAerial(ATMO, 'cameraShadowed');
 
-const ATMO_SKYVIEW_FS = `#version 300 es
-precision highp float;
-in vec2 vUv;
-out vec4 outColor;
-uniform sampler2D uTransmittanceLut,uMultiScatteringLut;
-uniform float uHazeScatter,uCamAltitude,uSunZenith;
-${ATMO_GLSL}
-void main(){
-  // The upper hemisphere maps to v=0..1. The x axis is the horizontal
-  // direction of the sun, so changing sun azimuth only rotates sampling and
-  // never dirties this LUT. Only altitude, sun elevation and the medium matter.
-  float theta=0.5*ATM_PI*vUv.y;
-  float sinT=sin(theta), cosT=cos(theta);
-  float az=(vUv.x-0.5)*2.0*ATM_PI;
-  vec3 rd=vec3(sinT*cos(az),cosT,sinT*sin(az));
-  float muS=clamp(uSunZenith,-1.0,1.0);
-  vec3 sunDir=vec3(sqrt(max(0.0,1.0-muS*muS)),muS,0.0);
-  vec3 ro=vec3(0.0,ATM_RG+max(uCamAltitude,0.0),0.0);
-  float tTop=atmRaySphereFar(ro,rd,ATM_RT);
-  if(tTop<=0.0){ outColor=vec4(0.0,0.0,0.0,1.0); return; }
-  const int N=40;
-  vec3 viewT=vec3(1.0);
-  vec3 L=vec3(0.0);
-  for(int i=0;i<N;i++){
-    float u0=float(i)/float(N),u1=float(i+1)/float(N);
-    float ta=tTop*u0*u0,tb=tTop*u1*u1;
-    float ds=tb-ta;
-    vec3 p=ro+rd*(0.5*(ta+tb));
-    float rad=length(p);
-    float hh=rad-ATM_RG;
-    float cosSun=dot(rd,sunDir);
-    float nSun=dot(p/rad,sunDir);
-    vec2 luv=atmTransmittanceUv(rad,nSun);
-    vec3 sunT=texture(uTransmittanceLut,luv).rgb;
-    vec3 ms=texture(uMultiScatteringLut,luv).rgb;
-    vec3 rayScat=ATM_BR*atmDensityRayleigh(hh);
-    vec3 mieScat=atmMieScatterDensity(hh,uHazeScatter);
-    vec3 src=(rayScat*atmRayleighPhase(cosSun)+mieScat*atmMiePhase(cosSun))*sunT
-             +(rayScat+mieScat)*ms;
-    L+=viewT*src*ds;
-    viewT*=exp(-atmExtinctionAt(hh,uHazeScatter)*ds);
-  }
-  outColor=vec4(L,1.0);
-}`;
-const ATMO_IRRADIANCE_FS = `#version 300 es
-precision highp float;
-out vec4 outColor;
-uniform sampler2D uSkyViewLut;
-${ATMO_GLSL}
-void main(){
-  const int NAZ=16;
-  const int NEL=16;
-  vec3 sum=vec3(0.0);
-  for(int iy=0;iy<NEL;iy++){
-    float v=(float(iy)+0.5)/float(NEL);
-    float theta=0.5*ATM_PI*v;
-    float s=sin(theta), c=cos(theta);
-    for(int ix=0;ix<NAZ;ix++){
-      float u=(float(ix)+0.5)/float(NAZ);
-      sum+=texture(uSkyViewLut,vec2(u,v)).rgb*c*s;
-    }
-  }
-  // E/pi for a Lambertian surface under the upper sky hemisphere.
-  outColor=vec4(sum*ATM_PI/float(NAZ*NEL),1.0);
-}`;
-
-const ATMO_AERIAL_FS = `#version 300 es
-precision highp float;
-in vec2 vUv;
-out vec4 outColor;
-uniform sampler2D uTransmittanceLut,uMultiScatteringLut;
-uniform sampler2D uShadowMap,uMountainShadowMap;
-uniform mat4 uLightVP,uMountainLightVP;
-uniform float uShadowTexel,uMountainShadowTexel;
-uniform vec3 uCamPos,uCamF,uCamR,uCamU,uSunDir;
-uniform float uTanHalf,uAspect,uHazeScatter,uSliceDepth;
-uniform int uAPSamples;
-${ATMO_GLSL}
-${GLSL_SHADOW}
-${GLSL_MOUNTAIN_SHADOW}
-void main(){
-  vec2 ndc=vUv*2.0-1.0;
-  vec3 rd=normalize(uCamF+uCamR*ndc.x*uTanHalf*uAspect+uCamU*ndc.y*uTanHalf);
-  float fwd=max(dot(rd,uCamF),1e-4);
-  float tEnd=max(uSliceDepth,1e-4)/fwd;
-  // World y=0 is sea level; Earth centre is at (0,-RG,0).
-  vec3 ro=uCamPos+vec3(0.0,ATM_RG,0.0);
-  const int MAX_STEPS=32;
-  vec3 viewT=vec3(1.0), L=vec3(0.0);
-  for(int i=0;i<MAX_STEPS;i++){
-    if(i>=uAPSamples) break;
-    float u0=float(i)/float(uAPSamples),u1=float(i+1)/float(uAPSamples);
-    float ta=tEnd*u0*u0,tb=tEnd*u1*u1;
-    float ds=tb-ta;
-    float ts=0.5*(ta+tb);
-    vec3 p=ro+rd*ts;
-    vec3 pos=uCamPos+rd*ts;
-    float rad=length(p);
-    float hh=max(rad-ATM_RG,0.0);
-    float cosSun=dot(rd,uSunDir);
-    float nSun=dot(p/rad,uSunDir);
-    vec2 luv=atmTransmittanceUv(rad,nSun);
-    vec3 sunT=texture(uTransmittanceLut,luv).rgb;
-    vec3 ms=texture(uMultiScatteringLut,luv).rgb;
-    vec3 rayScat=ATM_BR*atmDensityRayleigh(hh);
-    vec3 mieScat=atmMieScatterDensity(hh,uHazeScatter);
-    float vis=shadowVol(pos+uSunDir*0.045,0.0011)*mountainShadowVol(pos+uSunDir*0.045,0.00035);
-    vec3 src=(rayScat*atmRayleighPhase(cosSun)+mieScat*atmMiePhase(cosSun))*sunT*vis
-             +(rayScat+mieScat)*ms;
-    L+=viewT*src*ds;
-    viewT*=exp(-atmExtinctionAt(hh,uHazeScatter)*ds);
-  }
-  // RGB in-scatter + luminance transmittance, Hillaire camera-volume layout.
-  outColor=vec4(L,dot(viewT,vec3(0.2126,0.7152,0.0722)));
-}`;
 const AERIAL_COMPOSITE_FS = `#version 300 es
 precision highp float;
 precision highp sampler3D;
@@ -3366,7 +3052,7 @@ const ATMO_LUT = { trans:null, transFbo:null, multi:null, multiFbo:null,
   sky:null, skyFbo:null, irr:null, irrFbo:null, baseKey:'', skyKey:'',
   aerial:null, aerialFbo:null, aerialW:0, aerialH:0, aerialD:0, aerialKey:'' };
 function atmosphereHazeScatter(){
-  return ATMO.hazeExtinctionRef * clamp(S.mieHaze,0,200) / 100;
+  return AtmoCore.hazeScatter(ATMO, S.mieHaze);
 }
 function ensureAtmosphereLuts(){
   if(ATMO_LUT.trans) return;

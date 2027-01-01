@@ -1,0 +1,59 @@
+# 共享大气模块
+
+`atmosphere.js` 是 Nacreous Clouds 与 Diamond Dust 共用的 Hillaire 风格大气物理层。它只负责大气介质、通用 GLSL 数学和 LUT 着色器构建；场景着色、云/粒子积分、LUT 纹理分配和缓存仍由各页负责。
+
+## 接入
+
+在页面内联应用脚本之前加载：
+
+```html
+<script src="assets/atmosphere/atmosphere.js"></script>
+```
+
+页面读取一份 medium 配置，再从同一个模块获取着色器：
+
+```js
+const medium = AtmoCore.getMedium('snowDust');
+const glsl = AtmoCore.glsl(medium);
+const transFS = AtmoCore.shaderTransmittance(medium);
+const multiFS = AtmoCore.shaderMultiScattering(medium, 'averageSingle');
+const skyFS = AtmoCore.shaderSkyView(medium);
+const irradianceFS = AtmoCore.shaderIrradiance(medium); // 仅配置了 irrW/H 时返回字符串
+const aerialFS = AtmoCore.shaderAerial(medium, 'cameraShadowed');
+const haze = AtmoCore.hazeScatter(medium, 50); // 百分比
+```
+
+## 两套 medium
+
+| 字段 | `polarTwilight`（贝母云） | `snowDust`（钻石尘） |
+| --- | --- | --- |
+| 行星/大气顶半径 | 6360 / 6460 km | 6360 / 6460 km |
+| Rayleigh 散射 / 标高 | `[5.802, 13.558, 33.1]e-6` / 8000 m | 相同 |
+| Mie 散射 / 吸收 | `1.5e-6` / `0.3e-6` | `3.996e-6` / `4.4e-6` |
+| Mie 标高 / `g` | 1000 m / 0.8 | 1200 m / 0.8 |
+| 臭氧有效吸收 | `[1.15, 1.60, 0.20]e-6` | `[0.650, 1.881, 0.085]e-6` |
+| 霾模型 | 固定 `3e-6`，标高 1000 m | `0.0002 × 浓度%`，标高 200 m |
+| 地面反照率 | full 多散射的雪面 `[0.82,0.86,0.90]` | 场景 Lambert 环境项 `0.30` |
+| LUT 尺寸 | 256×64 / 32×32 / 192×108 | 256×64 / 32×32 / 192×108 / 1×1 |
+
+`polarTwilight.spectral` 还保存贝母云 7 波段 CPU 透射表的波长、Rayleigh 系数、臭氧截面和 300 DU 高斯廓线参数。该 7 波段表只服务云束颜色，仍由贝母云页面生成，但物理常数不再散落在页面里。
+
+## 两种多次散射模式
+
+- `full`：Hillaire 高阶反馈，64 方向 × 20 步，包含地面反弹和 `L2/(1-f)`。贝母云使用。
+- `averageSingle`：32 方向 × 32 步，各向同性单散射平均，跳过向下到地面的方向。钻石尘使用，保持其原有低成本近似。
+
+两者是有意的物理/性能差异，不是配置漂移；改其中一种不会悄悄改变另一页。
+
+## 两种航空透视策略
+
+- `farFieldAngular`：32³ 固定体积，按 `(azimuth,elevation,distance)` 采样，远至 80 km，无场景阴影。贝母云使用。
+- `cameraShadowed`：相机视锥 + 对数深度切片，读取建筑和远山阴影图；尺寸与近远界由 `snowDust` 配置。钻石尘使用。
+
+钻石尘另外的 shader 仍使用 `AtmoCore.glslShadow` / `AtmoCore.glslMountainShadow`，与实际航空透视策略共享同一份阴影采样代码。
+
+## 修改规则
+
+1. 基础物理常数改 medium 或共享模块，不在页面里写第二份 GLSL。
+2. 新的多次散射或航空透视必须作为显式 mode/policy 加入共享模块；页面负责选型，不复制基础核。
+3. 修改后运行 `node tests/atmosphere/run.mjs`。黄金基线覆盖固定太阳高度、观察高度和霾浓度下的 LUT 采样像素，以及两页的接入契约。

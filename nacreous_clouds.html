@@ -227,6 +227,7 @@ body.ui-hidden #restoreUi{display:inline-flex}
 }
 </style>
 <link rel="stylesheet" href="assets/ui/theme.css">
+<script src="assets/atmosphere/atmosphere.js"></script>
 <script defer src="assets/ui/ui.js"></script>
 </head>
 <body>
@@ -740,7 +741,8 @@ body.ui-hidden #restoreUi{display:inline-flex}
   const RAD_TO_DEG = 180 / Math.PI;
   const R_KM = 6360.0;
   const SUN_AZ = 0.0;
-const SUN_LUMINANCE = 2.85;
+  const NACREOUS_MEDIUM = AtmoCore.getMedium('polarTwilight');
+  const SUN_LUMINANCE = NACREOUS_MEDIUM.sunLuminance;
 const AUTO_EXPOSURE_TARGET = 0.027;
   const TIME_FLOW = 60.0;
   const BAND_MAX = 64;             // Gaussian lobes in one independently seeded layer
@@ -925,8 +927,8 @@ const RH_LEVELS_DEFAULT = 72;
   // Boundary-layer (HH = 200 m) aerosol seen probabilistically as a spatial
   // average.  It is grey, barely polarising and sub-dominant to Rayleigh at
   // altitude, but it fills the warm horizon haze of a real twilight sky.
-  const ATMOS_HAZE_SCATTER = 3.0e-6;
-  const ATMOS_HAZE_HEIGHT_KM = 1.0;
+  const ATMOS_HAZE_SCATTER = NACREOUS_MEDIUM.hazeScatter;
+  const ATMOS_HAZE_HEIGHT_KM = NACREOUS_MEDIUM.hazeScale / 1000.0;
 
   const S = Object.assign({
     fov: 45.0, camAz: 0.0, camAlt: 12.0, obsAlt: 0.01, renderScale: 0.75,
@@ -1917,16 +1919,16 @@ let lastExposureMeterAt = -1e9, exposureDirty = true;
     return x * x * (3 - 2 * x);
   }
 
-  const SPEC_WL = [400, 450, 500, 550, 600, 650, 700];
-  const SPEC_BETA_R = [4.25e-5, 2.62e-5, 1.70e-5, 1.15e-5, 8.07e-6, 5.83e-6, 4.33e-6]; // m^-1 at 0 km
-  const SPEC_SIGMA_O3 = [0, 2.34e-26, 1.25e-25, 3.39e-25, 4.46e-25, 2.47e-25, 9.75e-26]; // m^2
-  const MIE_EXT_BACKGROUND = 1.5e-6 + 0.3e-6; // scene-specific Mie extinction; Hillaire defaults tested and rolled back
-  const OZONE_DU = 300.0;
+  const SPEC_WL = NACREOUS_MEDIUM.spectral.wavelengthsNm;
+  const SPEC_BETA_R = NACREOUS_MEDIUM.spectral.rayleighScatter7;
+  const SPEC_SIGMA_O3 = NACREOUS_MEDIUM.spectral.ozoneAbsorb7;
+  const MIE_EXT_BACKGROUND = NACREOUS_MEDIUM.mieScatter[0] + NACREOUS_MEDIUM.mieAbsorb[0];
+  const OZONE_DU = NACREOUS_MEDIUM.spectral.ozoneDobsonUnits;
 
   function ozoneNumberDensityM3(zM) {
-    const sigZ = (14.0 / 2.35482) * 1000.0;
-    const peak = OZONE_DU * 2.687e20 / (Math.sqrt(2 * Math.PI) * sigZ);
-    const u = (zM - 22000.0) / sigZ;
+    const sigZ = (NACREOUS_MEDIUM.spectral.ozoneFwhmKm / 2.35482) * 1000.0;
+    const peak = OZONE_DU * NACREOUS_MEDIUM.spectral.numberDensityPerDU / (Math.sqrt(2 * Math.PI) * sigZ);
+    const u = (zM - NACREOUS_MEDIUM.spectral.ozoneCenterM) / sigZ;
     return peak * Math.exp(-0.5 * u * u);
   }
 
@@ -1995,75 +1997,9 @@ let lastExposureMeterAt = -1e9, exposureDirty = true;
     const R_MIN = DATA.rGrid.min, R_MAX = DATA.rGrid.max, R_N = DATA.rGrid.n;
     const S_MIN = DATA.sigmaGrid.min, S_MAX = DATA.sigmaGrid.max, S_N = DATA.sigmaGrid.n;
     const S_LO = DATA.scatterLogMin, S_HI = DATA.scatterLogMax, E_RANGE = DATA.extinctionLogRange;
-    ATMO_GLSL = `
-      const float ATM_PI=3.14159265359;
-      const float ATM_RG=6360000.0;
-      const float ATM_RT=6460000.0;
-      const float ATM_HR=8000.0;
-      const float ATM_HM=1000.0;
-      const float ATM_HH=1000.0;
-      const vec3 ATM_BR=vec3(5.802e-6,13.558e-6,33.1e-6);
-      const vec3 ATM_BM=vec3(1.5e-6);
-      const vec3 ATM_BM_ABS=vec3(0.3e-6);
-      // RGB effective Chappuis coefficients for the Hillaire-style sky LUTs.
-      // The 600 nm peak is yellow-orange; the stock allocation over-absorbed
-      // the green channel and turned blue hour into magenta.  Cloud beams use
-      // the independent seven-band spectral LUT (300 DU) for their reddening.
-      const vec3 ATM_BO=vec3(1.15e-6,1.60e-6,0.20e-6);
-      const float ATM_MIE_G=0.8;
-      float atmRaySphereFar(vec3 ro,vec3 rd,float radius){
-        float b=dot(ro,rd), c=dot(ro,ro)-radius*radius, d=b*b-c;
-        if(d<0.0) return -1.0;
-        return -b+sqrt(d);
-      }
-      float atmRaySphereNear(vec3 ro,vec3 rd,float radius){
-        float b=dot(ro,rd), c=dot(ro,ro)-radius*radius, d=b*b-c;
-        if(d<0.0) return -1.0;
-        return -b-sqrt(d);
-      }
-      float atmDensityRayleigh(float h){ return exp(-max(h,0.0)/ATM_HR); }
-      float atmDensityMie(float h){ return exp(-max(h,0.0)/ATM_HM); }
-      float atmDensityOzone(float h){ return clamp(1.0-abs(h-25000.0)/15000.0,0.0,1.0); }
-      float atmDensityHaze(float h){ return exp(-max(h,0.0)/ATM_HH); }
-      vec3 atmMieScatterDensity(float h,float haze){
-        return ATM_BM*atmDensityMie(h)+vec3(haze)*atmDensityHaze(h);
-      }
-      vec3 atmScatteringAt(float h,float haze){
-        return ATM_BR*atmDensityRayleigh(h)+atmMieScatterDensity(h,haze);
-      }
-      vec3 atmExtinctionAt(float h,float haze){
-        return ATM_BR*atmDensityRayleigh(h)
-          +(ATM_BM+ATM_BM_ABS)*atmDensityMie(h)
-          +ATM_BO*atmDensityOzone(h)
-          +vec3(haze)*atmDensityHaze(h);
-      }
-      vec2 atmTransmittanceUv(float r,float mu){
-        float h=clamp((r-ATM_RG)/(ATM_RT-ATM_RG),0.0,1.0);
-        return vec2(clamp(mu*0.5+0.5,0.0,1.0),sqrt(h));
-      }
-      float atmRayleighPhase(float mu){
-        return 3.0/(16.0*ATM_PI)*(1.0+mu*mu);
-      }
-      float atmMiePhase(float mu){
-        float g=ATM_MIE_G, g2=g*g;
-        return (1.0-g2)/(4.0*ATM_PI*pow(max(1.0+g2-2.0*g*mu,1e-5),1.5));
-      }
-      vec3 atmSunFrameDir(vec3 rd,vec3 sunDir){
-        vec2 sh=sunDir.xz;
-        float l=length(sh);
-        vec3 X=l>1e-5?vec3(sh.x,0.0,sh.y)/l:vec3(1.0,0.0,0.0);
-        vec3 Y=vec3(0.0,1.0,0.0);
-        vec3 Z=cross(X,Y);
-        return vec3(dot(rd,X),rd.y,dot(rd,Z));
-      }
-      vec2 atmSkyViewUv(vec3 localDir){
-        return vec2(atan(localDir.z,localDir.x)/(2.0*ATM_PI)+0.5,
-                    acos(clamp(localDir.y,0.0,1.0))/(0.5*ATM_PI));
-      }
-      // Reference-calibrated clear-twilight colour: keep the LUT's warm
-      // horizon, but restore the blue upper dome which the ground-level LUT
-      // loses to reddened direct sunlight.  Its luminance multiplier also
-      // supplies the blue skylight that snow needs after sunset.
+    ATMO_GLSL = AtmoCore.glsl(NACREOUS_MEDIUM) + `
+      // Nacreous-specific colour hook. It is a no-op today; keeping it here
+      // preserves the scene shader contract without duplicating the core.
       vec3 atmSkyGrade(vec3 c,vec3 dir,vec3 sunDir){
         return c;
         float el=clamp(normalize(dir).y,0.0,1.0);
@@ -2077,185 +2013,10 @@ let lastExposureMeterAt = -1e9, exposureDirty = true;
         return mix(c,lum*vec3(0.62,1.02,1.85)*gain,lift);
       }
     `;
-    ATMO_TRANS_FS = `#version 300 es
-      precision highp float;
-      in vec2 vUv; out vec4 outColor;
-      uniform float uHazeScatter;
-      ${ATMO_GLSL}
-      void main(){
-        float mu=vUv.x*2.0-1.0;
-        float h=vUv.y*vUv.y*(ATM_RT-ATM_RG);
-        float r=ATM_RG+h;
-        vec3 ro=vec3(0.0,r,0.0);
-        float sinTheta=sqrt(max(0.0,1.0-mu*mu));
-        vec3 rd=vec3(sinTheta,mu,0.0);
-        float tTop=atmRaySphereFar(ro,rd,ATM_RT);
-        if(tTop<=0.0){ outColor=vec4(0.0,0.0,0.0,1.0); return; }
-        float tGround=atmRaySphereNear(ro,rd,ATM_RG);
-        if((h<1.0 && mu<0.0)||(tGround>0.0001 && tGround<tTop)){
-          outColor=vec4(0.0,0.0,0.0,1.0); return;
-        }
-        const int STEPS=64;
-        float ds=tTop/float(STEPS);
-        vec3 od=vec3(0.0);
-        for(int i=0;i<STEPS;i++){
-          vec3 p=ro+rd*((float(i)+0.5)*ds);
-          od+=atmExtinctionAt(length(p)-ATM_RG,uHazeScatter)*ds;
-        }
-        outColor=vec4(exp(-od),1.0);
-      }`;
-    ATMO_MULTI_FS = `#version 300 es
-      precision highp float;
-      in vec2 vUv; out vec4 outColor;
-      uniform sampler2D uTransmittanceLut;
-      uniform float uHazeScatter;
-      ${ATMO_GLSL}
-      void main(){
-        float muS=vUv.x*2.0-1.0;
-        float h=vUv.y*vUv.y*(ATM_RT-ATM_RG);
-        float r=ATM_RG+h;
-        vec3 ro=vec3(0.0,r,0.0);
-        float sinS=sqrt(max(0.0,1.0-muS*muS));
-        vec3 sunDir=vec3(sinS,muS,0.0);
-        // Hillaire 2020 multi-scattering LUT:
-        //   * 64 uniform sphere directions, isotropic phase, 20 steps;
-        //   * accumulate the isotropic single-scattering average L2;
-        //   * accumulate f_ms = integral of (scattering * transmittance) along
-        //     every ray, including light reflected by the snow ground;
-        //   * sum the orders as L2 / (1 - f_ms).
-        // The previous implementation only did a phase-weighted average of one
-        // scattering order and skipped every downward ray, so it had neither
-        // the higher orders nor the ground bounce that populate the twilight.
-        const int NDIR=64;
-        const int NSTEP=20;
-        const float ISOTROPIC=0.0795774715; // 1/(4*pi)
-        vec3 sumL=vec3(0.0), sumM=vec3(0.0);
-        for(int i=0;i<NDIR;i++){
-          float ix=float(i-(i/8)*8), iy=float(i/8);
-          float theta=2.0*ATM_PI*(ix+0.5)/8.0;
-          float ph=acos(clamp(1.0-2.0*(iy+0.5)/8.0,-1.0,1.0));
-          float sp=sin(ph);
-          vec3 rd=vec3(sp*cos(theta),cos(ph),sp*sin(theta));
-          float tTop=atmRaySphereFar(ro,rd,ATM_RT);
-          if(tTop<=0.0) continue;
-          float tGround=atmRaySphereNear(ro,rd,ATM_RG);
-          float tMax=tTop;
-          if(tGround>0.0001 && tGround<tTop) tMax=tGround;
-          float ds=tMax/float(NSTEP);
-          vec3 viewT=vec3(1.0);
-          vec3 L=vec3(0.0);
-          vec3 M=vec3(0.0);
-          for(int j=0;j<NSTEP;j++){
-            vec3 p=ro+rd*((float(j)+0.5)*ds);
-            float rad=length(p);
-            float hh=rad-ATM_RG;
-            float nSun=dot(p/rad,sunDir);
-            vec3 sunT=texture(uTransmittanceLut,atmTransmittanceUv(rad,nSun)).rgb;
-            vec3 dim=atmExtinctionAt(hh,uHazeScatter);
-            vec3 scat=atmScatteringAt(hh,uHazeScatter);
-            vec3 stepT=exp(-dim*ds);
-            vec3 src=sunT*scat*ISOTROPIC;
-            vec3 denom=max(dim,vec3(1e-8));
-            L+=viewT*(src-src*stepT)/denom;
-            vec3 msScat=scat;
-            M+=viewT*(msScat-msScat*stepT)/denom;
-            viewT*=stepT;
-          }
-          // Snow albedo bounce; Hillaire's multi-scattering reference adds
-          // ground reflectance for rays reaching the planet surface.
-          if(tGround>0.0001 && tGround<=tTop){
-            vec3 p=ro+rd*tGround;
-            float rad=length(p);
-            float nSun=max(dot(normalize(p),sunDir),0.0);
-            vec3 sunT=texture(uTransmittanceLut,atmTransmittanceUv(rad,nSun)).rgb;
-            L+=sunT*viewT*nSun*vec3(0.82,0.86,0.90)/ATM_PI;
-          }
-          sumL+=L;
-          sumM+=M;
-        }
-        vec3 L2=sumL/float(NDIR);
-        vec3 msAs1=clamp(sumM/float(NDIR),0.0,0.98);
-        outColor=vec4(L2/max(vec3(1.0)-msAs1,vec3(0.02)),1.0);
-      }`;
-    ATMO_SKYVIEW_FS = `#version 300 es
-      precision highp float;
-      in vec2 vUv; out vec4 outColor;
-      uniform sampler2D uTransmittanceLut,uMultiScatteringLut;
-      uniform float uHazeScatter,uCamAltitude,uSunZenith;
-      ${ATMO_GLSL}
-      void main(){
-        float theta=0.5*ATM_PI*vUv.y;
-        float sinT=sin(theta), cosT=cos(theta);
-        float az=(vUv.x-0.5)*2.0*ATM_PI;
-        vec3 rd=vec3(sinT*cos(az),cosT,sinT*sin(az));
-        float muS=clamp(uSunZenith,-1.0,1.0);
-        vec3 sunDir=vec3(sqrt(max(0.0,1.0-muS*muS)),muS,0.0);
-        vec3 ro=vec3(0.0,ATM_RG+max(uCamAltitude,0.0),0.0);
-        float tTop=atmRaySphereFar(ro,rd,ATM_RT);
-        if(tTop<=0.0){ outColor=vec4(0.0,0.0,0.0,1.0); return; }
-        const int N=40;
-        vec3 viewT=vec3(1.0);
-        vec3 L=vec3(0.0);
-        for(int i=0;i<N;i++){
-          float u0=float(i)/float(N),u1=float(i+1)/float(N);
-          float ta=tTop*u0*u0,tb=tTop*u1*u1;
-          float ds=tb-ta;
-          vec3 p=ro+rd*(0.5*(ta+tb));
-          float rad=length(p);
-          float hh=rad-ATM_RG;
-          float cosSun=dot(rd,sunDir);
-          float nSun=dot(p/rad,sunDir);
-          vec2 luv=atmTransmittanceUv(rad,nSun);
-          vec3 sunT=texture(uTransmittanceLut,luv).rgb;
-          vec3 ms=texture(uMultiScatteringLut,luv).rgb;
-          vec3 rayScat=ATM_BR*atmDensityRayleigh(hh);
-          vec3 mieScat=atmMieScatterDensity(hh,uHazeScatter);
-          vec3 src=(rayScat*atmRayleighPhase(cosSun)+mieScat*atmMiePhase(cosSun))*sunT
-                   +(rayScat+mieScat)*ms;
-          L+=viewT*src*ds;
-          viewT*=exp(-atmExtinctionAt(hh,uHazeScatter)*ds);
-        }
-        outColor=vec4(L,1.0);
-      }`;
-    ATMO_AP_FS = `#version 300 es
-      precision highp float;
-      in vec2 vUv; out vec4 outColor;
-      uniform sampler2D uTransmittanceLut,uMultiScatteringLut;
-      uniform float uHazeScatter,uCamAltitude,uSlice,uTMaxKm;
-      uniform float uElevMin;
-      uniform vec3 uSunDir;
-      ${ATMO_GLSL}
-      void main(){
-        float az=(vUv.x-0.5)*2.0*ATM_PI;
-        float el=mix(uElevMin,0.5*ATM_PI,vUv.y);
-        vec3 rd=vec3(cos(el)*cos(az),sin(el),cos(el)*sin(az));
-        vec3 ro=vec3(0.0,ATM_RG+max(uCamAltitude,0.0),0.0);
-        float tTop=atmRaySphereFar(ro,rd,ATM_RT);
-        if(tTop<=0.0){ outColor=vec4(0.0,0.0,0.0,1.0); return; }
-        float tGround=atmRaySphereNear(ro,rd,ATM_RG);
-        float u=(uSlice+0.5)/32.0;
-        float tSlice=clamp(u*u*uTMaxKm*1000.0,0.0,tTop);
-        if(tGround>0.0001) tSlice=min(tSlice,tGround);
-        const int N=24;
-        float ds=tSlice/float(N);
-        vec3 viewT=vec3(1.0), L=vec3(0.0);
-        for(int i=0;i<N;i++){
-          vec3 p=ro+rd*((float(i)+0.5)*ds);
-          float rad=length(p),hh=rad-ATM_RG;
-          float nSun=dot(p/rad,uSunDir);
-          vec2 luv=atmTransmittanceUv(rad,nSun);
-          vec3 sunT=texture(uTransmittanceLut,luv).rgb;
-          vec3 ms=texture(uMultiScatteringLut,luv).rgb;
-          vec3 rayScat=ATM_BR*atmDensityRayleigh(hh);
-          vec3 mieScat=atmMieScatterDensity(hh,uHazeScatter);
-          float cosSun=dot(rd,uSunDir);
-          vec3 src=(rayScat*atmRayleighPhase(cosSun)+mieScat*atmMiePhase(cosSun))*sunT
-                   +(rayScat+mieScat)*ms;
-          L+=viewT*src*ds;
-          viewT*=exp(-atmExtinctionAt(hh,uHazeScatter)*ds);
-        }
-        outColor=vec4(L,dot(viewT,vec3(1.0/3.0)));
-      }`;
+    ATMO_TRANS_FS = AtmoCore.shaderTransmittance(NACREOUS_MEDIUM);
+    ATMO_MULTI_FS = AtmoCore.shaderMultiScattering(NACREOUS_MEDIUM, 'full');
+    ATMO_SKYVIEW_FS = AtmoCore.shaderSkyView(NACREOUS_MEDIUM);
+    ATMO_AP_FS = AtmoCore.shaderAerial(NACREOUS_MEDIUM, 'farFieldAngular');
 
     SCENE_FS = `#version 300 es
       precision highp float;
@@ -3154,10 +2915,10 @@ let lastExposureMeterAt = -1e9, exposureDirty = true;
     };
     targets = {
       emptyVao: gl.createVertexArray(),
-      trans: makeTarget(256, 64),
-      multi: makeTarget(32, 32),
-      sky: makeTarget(192, 108),
-      ap: makeTarget3D(32)
+      trans: makeTarget(NACREOUS_MEDIUM.transW, NACREOUS_MEDIUM.transH),
+      multi: makeTarget(NACREOUS_MEDIUM.multiW, NACREOUS_MEDIUM.multiH),
+      sky: makeTarget(NACREOUS_MEDIUM.skyW, NACREOUS_MEDIUM.skyH),
+      ap: makeTarget3D(NACREOUS_MEDIUM.aerialSlices)
     };
     bgTarget = makeBgTarget(Math.max(1, viewW), Math.max(1, viewH));
     terrain = createTerrainBuffers(programs.terrain, buildTerrainMesh());
