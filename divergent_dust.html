@@ -250,6 +250,7 @@ select:hover,select:focus{border-color:var(--line2)}
 }
 </style>
 <link rel="stylesheet" href="assets/ui/theme.css">
+<script src="assets/atmosphere/atmosphere.js"></script>
 <script defer src="assets/ui/ui.js"></script>
 </head>
 <body>
@@ -2626,53 +2627,8 @@ float noise3(vec3 p){ vec3 i=floor(p); vec3 f=fract(p); f=f*f*(3.0-2.0*f); float
     n+=w*hash13(i+vec3(float(x),float(y),float(z)));
   } return n; }
 `;
-const GLSL_SHADOW = `
-float shadowPCF(vec3 world, float bias, float radius){
-  vec4 lp=uLightVP*vec4(world,1.0);
-  vec3 q=lp.xyz/lp.w*0.5+0.5;
-  if(q.x<=0.0||q.x>=1.0||q.y<=0.0||q.y>=1.0||q.z>=1.0||q.z<=0.0) return 1.0;
-  float d=q.z-bias; float s=0.0;
-  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
-    s+=step(d, texture(uShadowMap, q.xy+vec2(float(x),float(y))*uShadowTexel*radius).r);
-  }
-  return s/9.0;
-}
-float shadowVol(vec3 world, float bias){
-  vec4 lp=uLightVP*vec4(world,1.0);
-  vec3 q=lp.xyz/lp.w*0.5+0.5;
-  if(q.x<=0.0||q.x>=1.0||q.y<=0.0||q.y>=1.0||q.z>=1.0||q.z<=0.0) return 1.0;
-  float d=q.z-bias; float s=0.0;
-  s+=step(d, texture(uShadowMap, q.xy+vec2(-0.62,-0.62)*uShadowTexel).r);
-  s+=step(d, texture(uShadowMap, q.xy+vec2( 0.62,-0.62)*uShadowTexel).r);
-  s+=step(d, texture(uShadowMap, q.xy+vec2(-0.62, 0.62)*uShadowTexel).r);
-  s+=step(d, texture(uShadowMap, q.xy+vec2( 0.62, 0.62)*uShadowTexel).r);
-  return s/4.0;
-}
-`;
-const GLSL_MOUNTAIN_SHADOW = `
-float mountainShadow(vec3 world, float bias, float radius){
-  vec4 lp=uMountainLightVP*vec4(world,1.0);
-  vec3 q=lp.xyz/lp.w*0.5+0.5;
-  if(q.x<=0.0||q.x>=1.0||q.y<=0.0||q.y>=1.0||q.z>=1.0||q.z<=0.0) return 1.0;
-  float d=q.z-bias; float s=0.0;
-  for(int y=-2;y<2;y++) for(int x=-2;x<2;x++){
-    vec2 o=(vec2(float(x),float(y))+0.5)*uMountainShadowTexel*radius;
-    s+=step(d, texture(uMountainShadowMap, q.xy+o).r);
-  }
-  return s/16.0;
-}
-float mountainShadowVol(vec3 world, float bias){
-  vec4 lp=uMountainLightVP*vec4(world,1.0);
-  vec3 q=lp.xyz/lp.w*0.5+0.5;
-  if(q.x<=0.0||q.x>=1.0||q.y<=0.0||q.y>=1.0||q.z>=1.0||q.z<=0.0) return 1.0;
-  float d=q.z-bias; float s=0.0;
-  s+=step(d, texture(uMountainShadowMap, q.xy+vec2(-0.62,-0.62)*uMountainShadowTexel).r);
-  s+=step(d, texture(uMountainShadowMap, q.xy+vec2( 0.62,-0.62)*uMountainShadowTexel).r);
-  s+=step(d, texture(uMountainShadowMap, q.xy+vec2(-0.62, 0.62)*uMountainShadowTexel).r);
-  s+=step(d, texture(uMountainShadowMap, q.xy+vec2( 0.62, 0.62)*uMountainShadowTexel).r);
-  return s/4.0;
-}
-`;
+const GLSL_SHADOW = AtmoCore.glslShadow;
+const GLSL_MOUNTAIN_SHADOW = AtmoCore.glslMountainShadow;
 const GLSL_LUT3D = `
 uniform highp sampler2DArray uLut3D;
 uniform highp sampler2DArray uLut3DCoarse;

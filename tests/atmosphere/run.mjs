@@ -254,6 +254,20 @@ function sourceContract() {
       checks.push([`${file}: no private copy of ${signature.split('(')[0]}`, !text.includes(signature)]);
     }
   }
+  // Divergent Dust has its own moonless, boxed-haze atmosphere; it only reuses
+  // the shadow chunk exports that the camera-shadowed policy owns.
+  {
+    const full = path.join(ROOT, 'divergent_dust.html');
+    const text = fs.readFileSync(full, 'utf8');
+    checks.push(['divergent_dust.html: loads shared atmosphere script',
+      text.includes('<script src="assets/atmosphere/atmosphere.js"></script>')]);
+    checks.push(['divergent_dust.html: shadow chunks are shared aliases',
+      text.includes('const GLSL_SHADOW = AtmoCore.glslShadow;') &&
+      text.includes('const GLSL_MOUNTAIN_SHADOW = AtmoCore.glslMountainShadow;')]);
+    checks.push(['divergent_dust.html: no private copy of shadowPCF/mountainShadow',
+      !text.includes('float shadowPCF(vec3 world, float bias, float radius)') &&
+      !text.includes('float mountainShadow(vec3 world, float bias, float radius)')]);
+  }
   // Local editable sources are intentionally untracked; check them when present
   // so a future generated page cannot hide a copied implementation.
   for (const file of ['tools/nacreous-app.js', 'tools/diamond-dust.js']) {
@@ -262,6 +276,16 @@ function sourceContract() {
     const text = fs.readFileSync(full, 'utf8');
     checks.push([`${file}: no private atmosphere helper definitions`,
       !text.includes('float atmDensityOzone(float h)') && !text.includes('float atmRaySphereFar(vec3 ro,vec3 rd,float radius)')]);
+  }
+  {
+    const file = 'tools/divergent-dust.js';
+    const full = path.join(ROOT, file);
+    if (fs.existsSync(full)) {
+      const text = fs.readFileSync(full, 'utf8');
+      checks.push([`${file}: no private shadow helper definitions`,
+        !text.includes('float shadowPCF(vec3 world, float bias, float radius)') &&
+        !text.includes('float mountainShadow(vec3 world, float bias, float radius)')]);
+    }
   }
   const failed = checks.filter(([, ok]) => !ok);
   if (failed.length) {

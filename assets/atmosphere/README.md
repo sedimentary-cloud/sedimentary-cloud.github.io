@@ -52,6 +52,8 @@ const haze = AtmoCore.hazeScatter(medium, 50); // 百分比
 
 钻石尘另外的 shader 仍使用 `AtmoCore.glslShadow` / `AtmoCore.glslMountainShadow`，与实际航空透视策略共享同一份阴影采样代码。
 
+Divergent Dust 是月夜、局部盒霾模型，不接入这套 Hillaire 介质与 LUT；它只复用 `AtmoCore.glslShadow` 和 `AtmoCore.glslMountainShadow` 两组阴影采样 GLSL，避免与钻石尘的相机阴影策略重复。
+
 ## 修改规则
 
 1. 基础物理常数改 medium 或共享模块，不在页面里写第二份 GLSL。
