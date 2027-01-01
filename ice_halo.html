@@ -94,6 +94,18 @@ h2 .hint{color:var(--dim);letter-spacing:0;text-transform:none;font-weight:400;f
 .sub:not([open])>.subBody{display:none}
 .subBody{padding-top:2px}
 .subBody>.hint{margin-top:6px}
+.exportStack{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.exportStack>.sub{margin:0}
+.exportCard{padding:0 10px}
+.exportCard>summary{align-items:center;flex-wrap:wrap;padding:9px 0;color:var(--text);
+  font-size:11.5px;font-weight:600;letter-spacing:.02em}
+.exportCard>summary::before{content:'+';width:11px;font:400 12px/1 ui-monospace,monospace;color:var(--accent)}
+.exportCard[open]>summary::before{content:'−'}
+.exportCard[open]>summary{border-bottom:1px solid var(--line);margin-bottom:2px}
+.exportBadge{margin-left:auto;padding:1px 5px;border:1px solid var(--line);border-radius:4px;
+  color:var(--dim);font:9px/1.45 ui-monospace,monospace;letter-spacing:.02em;white-space:nowrap}
+.exportCard[open] .exportBadge{color:var(--accent-soft);border-color:rgba(127,230,218,.26);background:rgba(127,230,218,.05)}
+.hint.exportShared{margin:2px 0 0;font-size:10px}
 .hint{font-size:11px;color:var(--dim);line-height:1.5}
 .note{color:#6e8296;font-size:11px;line-height:1.55;margin-top:8px}
 .note b{color:#9fb2c5;font-weight:600}
@@ -155,8 +167,6 @@ button:focus-visible,select:focus-visible,input:focus-visible,.linkBtn:focus-vis
 #crystalList::-webkit-scrollbar{width:6px}
 #crystalList::-webkit-scrollbar-thumb{background:#2a4055;border-radius:3px}
 #cryWeightHint{margin:-2px 0 8px}
-#specPrev{width:100%;height:44px;display:block;border:1px solid var(--line);border-radius:8px;
-  background:#0a0f14;margin:8px 0 6px}
 #crystalPrev{width:100%;height:150px;display:block;border:1px solid var(--line);border-radius:8px;
   background:radial-gradient(circle at 50% 30%, #17222e, #0c131b);margin:8px 0;cursor:grab;touch-action:none}
 #crystalPrev.dragging{cursor:grabbing}
@@ -198,7 +208,6 @@ button:focus-visible,select:focus-visible,input:focus-visible,.linkBtn:focus-vis
   .card{padding:3px 8px 5px}
   #crystalList{max-height:96px}
   #crystalPrev{height:126px}
-  #specPrev{height:38px}
   .btns{margin-top:6px}
 }
 /* 横放手机：底部面板再高一点，保证主要控件可用 */
@@ -224,7 +233,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,.linkBtn:focus-vis
 body.pgomMode #secTrace,body.pgomMode #secCamera,body.pgomMode #secRender,body.pgomMode #secAbout{display:none!important}
 body.pgomMode #stat{display:none}
 body:not(.pgomMode) #secPgom{display:none!important}
-body.pgomMode #rowSunDia,body.pgomMode #sDia,body.pgomMode #specPrev,body.pgomMode #srcSpecNote,body.pgomMode #crystalPrev{display:none!important}
+body.pgomMode #rowSunDia,body.pgomMode #sDia,body.pgomMode #srcSpecNote,body.pgomMode #crystalPrev{display:none!important}
 body.pgomMode .geoOnly{display:none!important}
 body:not(.pgomMode) .pgOnly{display:none!important}
 .pgShare{display:none;margin:0 0 8px;padding:6px 8px;border:1px solid rgba(63,208,192,.25);border-radius:7px;
@@ -282,7 +291,6 @@ body.pgomMode .pgShare{display:block}
             <input type="range" id="sDia" min="0" max="4" step="0.1" value="0.5">
             <div class="row"><label for="sTemp">光源色温</label><span class="val" id="vTemp">6500 K</span></div>
             <input type="range" id="sTemp" min="1800" max="12000" step="100" value="6500">
-            <canvas id="specPrev" aria-label="九个光谱波段的相对权重"></canvas>
             <div class="hint" id="srcSpecNote">黑体谱给 9 个波段重新加权；按 Σw·Y 归一，亮度不变、只改色相。调整太阳高度会同步视角高度。</div>
           </div>
         </div>
@@ -381,27 +389,34 @@ body.pgomMode .pgShare{display:block}
       <details class="sec geoOnly" id="secGeoExport">
         <summary>散射表导出 <span class="hint">DDSCT/2 · DDLUT3D/1</span></summary>
         <div class="secBody">
-          <div class="note"><b>导出散射表：</b>用当前冰晶列表、追踪参数和光源，在 GPU 里重新统计一张二维角度表；不会改动画面的逐帧累积。输出为每通道 16 位对数编码的 RGB 表，可直接用 <b>diamond_dust.html</b> 的「导入散射表」读取。</div>
-          <div class="grid2">
-            <div><div class="mono2">θ bins（0–180°）</div><input type="number" id="geoTableTheta" min="16" max="2048" step="1" value="901"></div>
-            <div><div class="mono2">φ bins（折叠 0–180°）</div><input type="number" id="geoTablePhi" min="16" max="2048" step="1" value="451"></div>
-            <div><div class="mono2">光线数</div><input type="number" id="geoTableRays" min="1000000" max="20000000000" step="1000000" value="50000000"></div>
-            <div><div class="mono2">批大小 log₂（14–21）</div><input type="number" id="geoTableBatch" min="14" max="21" step="1" value="21"></div>
+          <div class="exportStack">
+            <details class="sub exportCard" id="geo2dExport" open>
+              <summary><span class="exportTitle">2D 散射表</span><span class="exportBadge">DDSCT/2 → Diamond Dust</span></summary>
+              <div class="hint exportShared">θ / φ 网格与批大小同时供下方 3D LUT 使用。</div>
+              <div class="note" data-fold-label="2D 导出说明"><b>导出散射表：</b>用当前冰晶列表、追踪参数和光源，在 GPU 里重新统计一张二维角度表；不会改动画面的逐帧累积。输出为每通道 16 位对数编码的 RGB 表，可直接用 <b>diamond_dust.html</b> 的「导入散射表」读取。</div>
+              <div class="grid2">
+                <div><div class="mono2">θ bins（0–180°）</div><input type="number" id="geoTableTheta" min="16" max="2048" step="1" value="901"></div>
+                <div><div class="mono2">φ bins（折叠 0–180°）</div><input type="number" id="geoTablePhi" min="16" max="2048" step="1" value="451"></div>
+                <div><div class="mono2">光线数</div><input type="number" id="geoTableRays" min="1000000" max="20000000000" step="1000000" value="50000000"></div>
+                <div><div class="mono2">批大小 log₂（14–21）</div><input type="number" id="geoTableBatch" min="14" max="21" step="1" value="21"></div>
+              </div>
+              <button id="btnGeoTable" type="button" class="btnBlock">烘焙并导出 2D 散射表</button>
+              <div class="hint" id="geoTableState">默认 5000 万条光线；高分辨率或高光线数会更慢。</div>
+              <div class="note" data-fold-label="DDSCT/2 格式说明">文件是 <b>DDSCT/2</b>（PGF16v1 容器）：小端 uint16LE 对数编码的 <code>rgb_r / rgb_g / rgb_b</code> 与 <code>scalar</code> 数组，每个数组带独立的 <code>lo / hi</code>。q=0 表示精确零，q=1–65535 覆盖该通道峰值以下的 32 个自然对数单位动态范围。RGB 写成每立体角的相对线性强度（每格出射权重除以 sinθ·dθ·2d|φ|）；<code>scalar</code> 仍保留每格出射计数。θ 从入射方向（−太阳方向）起算，φ 是钻石尘运行时的折叠方位角 |φ|（0–180°，φ=0 为投影天顶）。分辨率和光线数独立于上面的相机/逐帧设置；导出时会把当前冰晶配置、太阳高度、色温、太阳角直径和最大内反射次数写入头信息。</div>
+            </details>
+            <details class="sub exportCard" id="geo3dExport" open>
+              <summary><span class="exportTitle">3D 散射 LUT</span><span class="exportBadge">DDLUT3D/1 → Divergent Dust</span></summary>
+              <div class="hint exportShared">网格与批大小沿用上方 2D 卡片。</div>
+              <div class="note" data-fold-label="3D 导出说明"><b>导出 3D LUT：</b>使用同一套当前冰晶列表、追踪参数、太阳角和光源色温，对每个太阳高度层重新烘焙一张几何光学直方图；输出 <b>DDLUT3D/1</b>，可直接交给 <b>divergent_dust.html</b> 的「3D 散射 LUT」导入。光线数按<b>每层</b>独立设置；θ、φ 为 0–180° 的折叠表，φ=0 为投影天顶，alt 层从 0° 开始每层 1°。</div>
+              <div class="grid2">
+                <div><div class="mono2">高度层数（0° 起，1°/层）</div><input type="number" id="geo3dAltCount" min="2" max="90" step="1" value="90"></div>
+                <div><div class="mono2">每层光线数</div><input type="number" id="geo3dRays" min="100000" max="2000000000" step="100000" value="5000000"></div>
+              </div>
+              <button id="btnGeo3dTable" type="button" class="btnBlock">烘焙并导出 3D LUT</button>
+              <div class="hint" id="geo3dTableState">默认 90 层 × 500 万条 = 4.5 亿条光线；高分辨率或高光线数会更慢。</div>
+              <div class="note" data-fold-label="DDLUT3D/1 格式说明">3D 文件只有完整 RGB8 表，不附带粗表；导入 Divergent Dust 时会自动在<b>线性域</b>派生出约 1/4 分辨率的低阶层。导出时先把每格出射计数除以格立体角 sinθ·dθ·2d|φ| 变成相对角密度，再按亮度立体角积分把各层散射功率归一化到平均 1，并保留层间相对功率；这是相对相函数表，不是绝对物理辐亮度。格式为 8 B <code>DDLUT3D\0</code> + uint32LE JSON 头长度 + UTF-8 JSON 头 + <code>alt→theta→phi→RGB</code> RGB8 载荷；q=0 为精确零，q&gt;0 使用 <code>exp(lo+(q−1)/254×(hi−lo))</code>。没有角向平滑，低光线数时请增加每层光线数；色温按当前值烘焙，Divergent Dust 的灯色温会再乘一次，通常建议导出时用 6500 K 中性白光。导出使用当前冰晶配置；默认的随机晶体会给出较均匀的远场，若要复现 Divergent Dust 默认的片晶日晕，请在冰晶列表中使用水平片晶预设。规格与生成示例见仓库的 <a href="DDLUT3D-FORMAT.md">DDLUT3D-FORMAT.md</a>。</div>
+            </details>
           </div>
-          <button id="btnGeoTable" type="button" class="btnBlock">烘焙并导出散射表</button>
-          <div class="hint" id="geoTableState">默认 5000 万条光线；高分辨率或高光线数会更慢。</div>
-          <div class="note">文件是 <b>DDSCT/2</b>（PGF16v1 容器）：小端 uint16LE 对数编码的 <code>rgb_r / rgb_g / rgb_b</code> 与 <code>scalar</code> 数组，每个数组带独立的 <code>lo / hi</code>。q=0 表示精确零，q=1–65535 覆盖该通道峰值以下的 32 个自然对数单位动态范围。RGB 写成每立体角的相对线性强度（每格出射权重除以 sinθ·dθ·2d|φ|）；<code>scalar</code> 仍保留每格出射计数。θ 从入射方向（−太阳方向）起算，φ 是钻石尘运行时的折叠方位角 |φ|（0–180°，φ=0 为投影天顶）。分辨率和光线数独立于上面的相机/逐帧设置；导出时会把当前冰晶配置、太阳高度、色温、太阳角直径和最大内反射次数写入头信息。</div>
-          <details class="sub" id="geo3dExport" open>
-            <summary>3D 散射 LUT → Divergent Dust</summary>
-            <div class="note"><b>导出 3D LUT：</b>使用同一套当前冰晶列表、追踪参数、太阳角和光源色温，对每个太阳高度层重新烘焙一张几何光学直方图；输出 <b>DDLUT3D/1</b>，可直接交给 <b>divergent_dust.html</b> 的「3D 散射 LUT」导入。θ/φ 分辨率和批大小沿用上面的设置，光线数按<b>每层</b>独立设置；θ、φ 为 0–180° 的折叠表，φ=0 为投影天顶，alt 层从 0° 开始每层 1°。</div>
-            <div class="grid2">
-              <div><div class="mono2">高度层数（0° 起，1°/层）</div><input type="number" id="geo3dAltCount" min="2" max="90" step="1" value="90"></div>
-              <div><div class="mono2">每层光线数</div><input type="number" id="geo3dRays" min="100000" max="2000000000" step="100000" value="5000000"></div>
-            </div>
-            <button id="btnGeo3dTable" type="button" class="btnBlock">烘焙并导出 3D LUT</button>
-            <div class="hint" id="geo3dTableState">默认 90 层 × 500 万条 = 4.5 亿条光线；高分辨率或高光线数会更慢。</div>
-            <div class="note">3D 文件只有完整 RGB8 表，不附带粗表；导入 Divergent Dust 时会自动在<b>线性域</b>派生出约 1/4 分辨率的低阶层。导出时先把每格出射计数除以格立体角 sinθ·dθ·2d|φ| 变成相对角密度，再按亮度立体角积分把各层散射功率归一化到平均 1，并保留层间相对功率；这是相对相函数表，不是绝对物理辐亮度。格式为 8 B <code>DDLUT3D\0</code> + uint32LE JSON 头长度 + UTF-8 JSON 头 + <code>alt→theta→phi→RGB</code> RGB8 载荷；q=0 为精确零，q&gt;0 使用 <code>exp(lo+(q−1)/254×(hi−lo))</code>。没有角向平滑，低光线数时请增加每层光线数；色温按当前值烘焙，Divergent Dust 的灯色温会再乘一次，通常建议导出时用 6500 K 中性白光。导出使用当前冰晶配置；默认的随机晶体会给出较均匀的远场，若要复现 Divergent Dust 默认的片晶日晕，请在冰晶列表中使用水平片晶预设。规格与生成示例见仓库的 <a href="DDLUT3D-FORMAT.md">DDLUT3D-FORMAT.md</a>。</div>
-          </details>
         </div>
       </details>
 
@@ -589,7 +604,7 @@ body.pgomMode .pgShare{display:block}
             <div class="subBody">
 <div class="note"><b>已实现：</b>凸六角柱与锥面（侧面、上下斜面与端面）上的多边形宽光束；每个入射面均作 Fresnel 反射/折射，内部每遇到晶面就继续分束并递归到设定的最大反射次数。每束保留两个正交入射偏振通道的复三维电场、相位与 s/p 复系数；全反射相位也保留。</div>
               <div class="note"><b>远场：</b>每一阶的晶面多边形解析积分后，按物理光学表面积分相干求和。计入入射场、外反射场、各阶内反射后出射场；恰好掠射的晶面按受照侧极限计入并会提示，稍微改变取向可避开这个方向奇异。不把各阶强度事后相加，不加圆孔 PSF。</div>
-              <div class="note"><b>取向与波长平均：</b>取向分布沿用上方冰晶列表的随机 / 拉普拉斯 / 固定天顶角与滚转定义，以及各颗冰晶的权重乘数；波长为 400–700 nm 连续可见谱按当前光源色温的 Planck × CIE 可见亮度加权，每个波长独立追踪。两者都在强度层面做非相干平均。光谱投影复用主页面太阳高度及相机方位/高度，按 FOV 与所选鱼眼/直线投影生成相机图；FOV、投影与曝光仍是 PGOM 自己的显示设置。它不是原页面那套含粒间多次散射的多晶相机视图。若二维取向分布的滚转分布关于 0/30° 对称且 φ 窗口覆盖全天，程序只计算 y≥0 的半个方位带，并按 y→−y（φ→π−φ）镜像重建另一半（状态栏标「φ镜像对称」）；这是对有限取向样本的对称化估计，不改变目标系综的对称性。</div>
+              <div class="note"><b>取向与波长平均：</b>取向分布沿用上方冰晶列表的随机 / 高斯 / 拉普拉斯 / 固定天顶角与滚转定义，以及各颗冰晶的权重乘数；波长为 400–700 nm 连续可见谱按当前光源色温的 Planck × CIE 可见亮度加权，每个波长独立追踪。两者都在强度层面做非相干平均。光谱投影复用主页面太阳高度及相机方位/高度，按 FOV 与所选鱼眼/直线投影生成相机图；FOV、投影与曝光仍是 PGOM 自己的显示设置。它不是原页面那套含粒间多次散射的多晶相机视图。若二维取向分布的滚转分布关于 0/30° 对称且 φ 窗口覆盖全天，程序只计算 y≥0 的半个方位带，并按 y→−y（φ→π−φ）镜像重建另一半（状态栏标「φ镜像对称」）；这是对有限取向样本的对称化估计，不改变目标系综的对称性。</div>
               <div class="note"><b>尚未实现：</b>吸收冰的复折射率、凹晶、粒间多次散射、任意金字塔/楔形晶形、T-matrix 数值对照。这是非吸收的受控 PGOM-lite，不是完整 PGOM，也不是实时高精度求解器；当 k₀L 或 x=πD/λ 较小时几何光学近场本身失真；取向样本有限时会有统计抽样误差。</div>
             </div>
           </details>
@@ -658,7 +673,7 @@ let crystals=[], cryCum=[], cryTotal=1, curCryIdx=-1;
 let rollMode=0, rollMean=0, rollStd=0;
 let curGray=false, curGrayG=0;
 function gaussW(){ let u=0,v=0; while(u<=0) u=rnd(); v=rnd(); return Math.sqrt(-2*Math.log(u))*Math.cos(TAU*v); }
-// 滚转：0=均匀 1=高斯 2=拉普拉斯（滚转沿用原等效宽度 b=0.4636·σ；天顶用等方差 b=σ/√2）
+// 滚转：0=均匀 1=高斯 2=拉普拉斯；天顶：0=均匀 1=固定 2=拉普拉斯(b=σ/√2) 3=高斯
 function sampleRollL(mu, sg){
   const b = Math.max(0.4636*sg, 1e-6);
   const u = rnd() - 0.5;
@@ -743,7 +758,7 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN) {
   let zen, az, roll;
   if (zenMode === 0) { zen = Math.acos(2 * rnd() - 1); az = TAU * rnd(); roll = sampleRollW(); }
   else if (zenMode === 1) { zen = zenMean; az = TAU * rnd(); roll = sampleRollW(); }
-  else {
+  else if (zenMode === 2) {
     // 拉普拉斯天顶：双边指数提议 + sinθ 接受；b=σ/√2 与高斯同方差
     const L = Math.PI/2 - zenMean;
     const b = Math.max(zenStd/Math.SQRT2, 1e-6);
@@ -762,18 +777,29 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN) {
     }
     az = TAU * rnd(); roll = sampleRollW();
   }
-  roll += Math.PI/6;   // roll 约定：0° = 一个侧面水平（与 GPU/预览同一约定）
+  else {
+    // 高斯天顶：折叠高斯提议 + sinθ 接受
+    const L = Math.PI/2 - zenMean;
+    const sg = Math.max(zenStd, 1e-6);
+    const thMax = Math.min(Math.PI/2, zenMean + 3*sg);
+    const sinMax = Math.max(1e-6, Math.sin(thMax));
+    zen = zenMean;
+    for (let i = 0; i < 128; i++) {
+      const lat = L + sg*gaussW();
+      let th = Math.PI/2 - lat;
+      th = th % (2*Math.PI); if (th < 0) th += 2*Math.PI; if (th > Math.PI) th = 2*Math.PI - th;
+      zen = th;
+      if (rnd()*sinMax <= Math.sin(th)) break;
+    }
+    az = TAU * rnd(); roll = sampleRollW();
+  }
   if (zen < 0) zen = 0; else if (zen > Math.PI) zen = Math.PI;
   const sax = Math.sin(zen) * Math.cos(az), say = Math.sin(zen) * Math.sin(az), saz = Math.cos(zen);
-  let ux, uy, uz;
-  if (Math.abs(saz) < 0.9) { ux = 0; uy = 0; uz = 1; } else { ux = 1; uy = 0; uz = 0; }
-  let cxx = uy * saz - uz * say, cxy = uz * sax - ux * saz, cxz = ux * say - uy * sax;
-  const cl = Math.hypot(cxx, cxy, cxz) || 1;
-  cxx /= cl; cxy /= cl; cxz /= cl;
-  const cyx = say * cxz - saz * cxy, cyy = saz * cxx - sax * cxz, cyz = sax * cxy - say * cxx;
+  const azc = Math.cos(az-Math.PI), azs = Math.sin(az-Math.PI);
+  const czn = Math.cos(zen), szn = Math.sin(zen);
   const crr = Math.cos(roll), srr = Math.sin(roll);
-  const bxx = cxx * crr + cyx * srr, bxy = cxy * crr + cyy * srr, bxz = cxz * crr + cyz * srr;
-  const byx = cyx * crr - cxx * srr, byy = cyy * crr - cxy * srr, byz = cyz * crr - cxz * srr;
+  const bxx = azc * czn * crr - azs * srr, bxy = azs * czn * crr + azc * srr, bxz = szn * crr;
+  const byx = -azc * czn * srr - azs * crr, byy = -azs * czn * srr + azc * crr, byz = -szn * srr;
   const dcx = bxx * dirx + bxy * diry + bxz * dirz;
   const dcy = byx * dirx + byy * diry + byz * dirz;
   const dcz = sax * dirx + say * diry + saz * dirz;
@@ -1104,17 +1130,17 @@ function ensureCCW(poly,n){
   return vdot(a,n)<0 ? poly.slice().reverse() : poly;
 }
 
-// Local-to-world rotation in the host page's crystal convention.  The page's
-// roll is defined from a prism-face basis and adds +30 degrees internally.
+// Local-to-world rotation shared with Lumice: Rz(phi-pi) * Ry(-theta) * Rz(roll).
+// This chart is continuous through the zenith, unlike a reference-vector switch;
+// uniform roll is chart-independent, but Lowitz's locked roll needs this basis.
 function orientationAxesRad(th,ph,rollRad){
-  const c=[Math.sin(th)*Math.cos(ph),Math.sin(th)*Math.sin(ph),Math.cos(th)];
-  const ref=Math.abs(c[2])<0.9 ? [0,0,1] : [1,0,0];
-  const x0=vnorm(vcross(ref,c));
-  const y0=vcross(c,x0);
-  const r=rollRad+Math.PI/6, cr=Math.cos(r), sr=Math.sin(r);
-  const lx=vadd(vmul(x0,cr),vmul(y0,sr));
-  const ly=vadd(vmul(y0,cr),vmul(x0,-sr));
-  return [lx,ly,c];
+  const ct=Math.cos(th), st=Math.sin(th);
+  const ca=Math.cos(ph-Math.PI), sa=Math.sin(ph-Math.PI);
+  const cr=Math.cos(rollRad), sr=Math.sin(rollRad);
+  const bx=[ca*ct*cr-sa*sr, sa*ct*cr+ca*sr, st*cr];
+  const by=[-ca*ct*sr-sa*cr, -sa*ct*sr+ca*cr, -st*sr];
+  const c=[st*Math.cos(ph),st*Math.sin(ph),ct];
+  return [bx,by,c];
 }
 function orientationAxes(thetaDeg,phiDeg,rollDeg){
   return orientationAxesRad(thetaDeg*DEG,phiDeg*DEG,rollDeg*DEG);
@@ -1882,9 +1908,9 @@ function halton(index,base){
 }
 
 // Inverse-CDF sampler for the zenith distributions used by the host page.
-// Modes >=2 use the Laplace zenith spread (legacy mode 3 is an alias).  Its
-// scale b=σ/√2 has the same variance as the former Gaussian σ.  The numeric
-// CDF integrates this latitude density times the sin(theta) acceptance.
+// Mode 2 is the Laplace spread with b=σ/√2 (same variance as Gaussian σ);
+// mode 3 is Gaussian with standard deviation σ.  The numeric CDF integrates
+// the latitude density times the sin(theta) acceptance.
 function buildZenSampler(mode,meanDeg,stdDeg){
   mode=Math.max(0,Math.min(3,mode|0));
   if(mode===0) return u=>Math.acos(Math.max(-1,Math.min(1,1-2*u)));
@@ -1894,9 +1920,16 @@ function buildZenSampler(mode,meanDeg,stdDeg){
   const mass=new Float64Array(N);
   const L=(90-meanDeg)*DEG;
   const s=Math.max(Math.abs(stdDeg)*DEG,1e-6);
-  const b=Math.max(s/Math.SQRT2,1e-9);
-  const lo=L-12*b, hi=L+12*b;
-  const weightAt=lat=>Math.exp(-Math.abs(lat-L)/b);
+  let lo,hi,weightAt;
+  if(mode===2){
+    const b=Math.max(s/Math.SQRT2,1e-9);
+    lo=L-12*b; hi=L+12*b;
+    weightAt=lat=>Math.exp(-Math.abs(lat-L)/b);
+  }else{
+    const sg=Math.max(s,1e-9);
+    lo=L-12*sg; hi=L+12*sg;
+    weightAt=lat=>Math.exp(-0.5*Math.pow((lat-L)/sg,2));
+  }
   const M=65536;
   const dl=(hi-lo)/M;
   for(let q=0;q<M;q++){
@@ -2492,7 +2525,7 @@ function mergeOrientationPartials(parts,params){
 }
 
 const API={
-  TAU,DEG,iceN,orientationAxes,axesToWorld,sunRotateVector,rotateAxesForSun,buildPrism,buildCrystalGeometry,crystalTotalLength,signedAreaVector,polygonArea,
+  TAU,DEG,iceN,orientationAxes,orientationAxesRad,axesToWorld,sunRotateVector,rotateAxesForSun,buildPrism,buildCrystalGeometry,crystalTotalLength,signedAreaVector,polygonArea,
   polygonCentroid,ensureCCW,fresnelCoeffs,interact,traceGeometry,splitInternal,
   polygonIntegral,farFieldAt,farFieldIntensity,
   intensityOfF,scatteringBasis,scalarQuantity,computeGrid,
@@ -2631,35 +2664,11 @@ function applySpectrum(T){
     bandData[i*4+2] = bandBase[i*3+2]*w[i]*k;
   }
   uploadBandTex();
-  drawSpecPreview();
 }
 function uploadBandTex(){
   if(typeof bandTex === 'undefined' || !bandTex || !gl) return;
   gl.bindTexture(gl.TEXTURE_2D, bandTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, NBANDS, 1, 0, gl.RGBA, gl.FLOAT, bandData);
-}
-function drawSpecPreview(){
-  const cv = $('specPrev'); if(!cv) return;
-  const dpr = Math.min(devicePixelRatio||1, 2);
-  const cw = cv.clientWidth || 260, ch = cv.clientHeight || 42;
-  if(cv.width !== (cw*dpr|0) || cv.height !== (ch*dpr|0)){ cv.width = cw*dpr|0; cv.height = ch*dpr|0; }
-  const ctx = cv.getContext('2d');
-  ctx.setTransform(dpr,0,0,dpr,0,0);
-  ctx.clearRect(0,0,cw,ch);
-  let mx = 1e-30;
-  for(let i=0;i<NBANDS;i++) mx = Math.max(mx, bandData[i*4], bandData[i*4+1], bandData[i*4+2]);
-  const bw = cw/NBANDS, top = 3, hgt = ch-10;
-  let wr=0, wg=0, wb=0;
-  for(let i=0;i<NBANDS;i++){
-    const r = bandData[i*4]/mx, g = bandData[i*4+1]/mx, b = bandData[i*4+2]/mx;
-    wr += bandData[i*4]; wg += bandData[i*4+1]; wb += bandData[i*4+2];
-    ctx.fillStyle = 'rgb(' + Math.round(255*Math.min(1,Math.max(0,r))) + ',' + Math.round(255*Math.min(1,Math.max(0,g))) + ',' + Math.round(255*Math.min(1,Math.max(0,b))) + ')';
-    ctx.fillRect(i*bw+0.5, top, Math.max(1,bw-1), hgt);
-  }
-  // 合成白点
-  const wsum = Math.max(wr, wg, wb) || 1;
-  ctx.fillStyle = 'rgb(' + Math.round(255*Math.min(1,wr/wsum)) + ',' + Math.round(255*Math.min(1,wg/wsum)) + ',' + Math.round(255*Math.min(1,wb/wsum)) + ')';
-  ctx.fillRect(0, top+hgt+2, cw, 4);
 }
 
 
@@ -2744,14 +2753,12 @@ ${eInit}
   } else {
     roll = 6.283185307179586*rnd(st);
   }
-  // roll 约定：0° = 一个侧面水平（六边形面法向在 k·60°，+30° 后 90° 方向才有面）
-  roll += 0.5235987755982988;
   if(uZenMode == 0){
     zen = acos(clamp(2.0*rnd(st)-1.0,-1.0,1.0));
     az = 6.283185307179586*rnd(st);
   } else if(uZenMode == 1){
     zen = radians(uZenMean); az = 6.283185307179586*rnd(st);
-  } else {
+  } else if(uZenMode == 2){
     // 拉普拉斯天顶：双边指数提议 + sinθ 接受；b=σ/√2 与高斯同方差
     float zenRad = radians(uZenMean);
     float L = 1.5707963267948966 - zenRad;
@@ -2771,14 +2778,32 @@ ${eInit}
     }
     az = 6.283185307179586*rnd(st);
   }
+  else {
+    // 高斯天顶：折叠高斯提议 + sinθ 接受
+    float zenRad = radians(uZenMean);
+    float L = 1.5707963267948966 - zenRad;
+    float sg = max(radians(uZenStd), 1e-6);
+    float thMax = min(1.5707963267948966, zenRad + 3.0*sg);
+    float sinMax = max(1e-6, sin(thMax));
+    zen = zenRad;
+    for(int i=0;i<128;i++){
+      float u1 = max(rnd(st), 1e-7), u2 = rnd(st);
+      float g = sqrt(-2.0*log(u1))*cos(6.283185307179586*u2);
+      float lat = L + sg*g;
+      float th = 1.5707963267948966 - lat;
+      th = mod(th, 6.283185307179586); if(th<0.0) th+=6.283185307179586; if(th>3.141592653589793) th=6.283185307179586-th;
+      zen = th;
+      if(rnd(st)*sinMax <= sin(th)) break;
+    }
+    az = 6.283185307179586*rnd(st);
+  }
   zen = clamp(zen, 0.0, 3.14159265358979);
-  vec3 axis = vec3(sin(zen)*cos(az), sin(zen)*sin(az), cos(zen));
-  vec3 upv = abs(axis.z) < 0.9 ? vec3(0.0,0.0,1.0) : vec3(1.0,0.0,0.0);
-  vec3 cx = normalize(cross(upv,axis));
-  vec3 cy = cross(axis,cx);
+  float zca = cos(az-3.141592653589793), zsa = sin(az-3.141592653589793);
+  float zcn = cos(zen), zsn = sin(zen);
   float cr = cos(roll), sr = sin(roll);
-  vec3 bx = cx*cr + cy*sr;
-  vec3 by = cy*cr - cx*sr;
+  vec3 axis = vec3(-zca*zsn,-zsa*zsn,zcn);
+  vec3 bx = vec3(zca*zcn*cr-zsa*sr, zsa*zcn*cr+zca*sr, zsn*cr);
+  vec3 by = vec3(-zca*zcn*sr-zsa*cr, -zsa*zcn*sr+zca*cr, -zsn*sr);
   mat3 R = mat3(bx,by,axis);
   vec3 dc = transpose(R)*din;
 
@@ -3193,8 +3218,9 @@ let S = 0, h2 = 1.2, zTop = 0, zBot = 0, aTop = 0, aBot = 0, faceCount = 8, isPy
 // 关键改进：theta 节点用 cos 间隔（两极密、赤道疏），把 θ≈0 处的节点间距从 0.7° 降到 ~0.007°，
 // 避免"第一个区间内线性插值"在极点附近堆出假的小尖峰。
 const _zenLutCache = new Map();
-function buildZenLut(meanDeg, stdDeg){
-  const key = meanDeg.toFixed(4) + '|' + stdDeg.toFixed(4);
+function buildZenLut(meanDeg, stdDeg, mode){
+  const gauss = mode === 3;
+  const key = meanDeg.toFixed(4) + '|' + stdDeg.toFixed(4) + '|' + (gauss ? 'g' : 'l');
   const hit = _zenLutCache.get(key);
   if(hit) return hit;
   const N = 256, KN = N + 1, PI = Math.PI;
@@ -3204,13 +3230,13 @@ function buildZenLut(meanDeg, stdDeg){
   const s = Math.abs(stdDeg) * DEG;
   if(s > 1e-9){
     const NQ = 65536;
-    const b = Math.max(s/Math.SQRT2, 1e-9);
-    const lo = L - 12*b, hi = L + 12*b, dL = (hi - lo) / NQ;
+    const scale = gauss ? Math.max(s, 1e-9) : Math.max(s/Math.SQRT2, 1e-9);
+    const lo = L - 12*scale, hi = L + 12*scale, dL = (hi - lo) / NQ;
     const mass = new Float64Array(N);
     for(let i=0;i<NQ;i++){
       const lat = lo + (i + 0.5) * dL;
       const d = lat - L;
-      const w = Math.exp(-Math.abs(d) / b);
+      const w = gauss ? Math.exp(-d*d / (2*scale*scale)) : Math.exp(-Math.abs(d) / scale);
       let th = PI/2 - lat;
       th = th % (2*PI); if(th < 0) th += 2*PI;
       if(th > PI) th = 2*PI - th;
@@ -3726,10 +3752,7 @@ function rebuildPreviewGeometry(){
   if(isGrayCrystal(curCrystal())){ rebuildGrayPreview(); return; }
   const d=crystalAt(state.selCrystal)||crystalAt(0);
   const {verts, faces}=polyFromPlanes(d.planes, d.faceCount);
-  // 与 traceCrystal 完全同一套取向基（az 取 0）：
-  //   axis = (sinθcosφ, sinθsinφ, cosθ)；cx = normalize(up × axis)；cy = axis × cx；
-  //   bx = cx·cos(roll) + cy·sin(roll)；by = cy·cos(roll) − cx·sin(roll)
-  // roll 约定：+30°，使 roll=0 时有一个侧面水平（与 trace 一致，不再各用一套公式）
+  // 与 traceCrystal/Lumice 完全同一套欧拉取向基（预览 az 取 0）。
   // 楔角很小时锥面会把晶体拉成细长针（0.1° 时高度约 75 倍），让预览自动框住它
   {
     let R = 0.35;
@@ -3737,16 +3760,8 @@ function rebuildPreviewGeometry(){
     prev.fit([0,0,0], R*1.15);
   }
   const {zen, roll}=previewOrientation();
-  const roll2 = roll + Math.PI/6;
-  const azv=[Math.sin(zen)*Math.cos(0), Math.sin(zen)*Math.sin(0), Math.cos(zen)];
-  let upx=0, upy=0, upz=1;
-  if(Math.abs(azv[2]) >= 0.9){ upx=1; upy=0; upz=0; }
-  let cxx=upy*azv[2]-upz*azv[1], cxy=upz*azv[0]-upx*azv[2], cxz=upx*azv[1]-upy*azv[0];
-  const cl=Math.hypot(cxx,cxy,cxz)||1; cxx/=cl; cxy/=cl; cxz/=cl;
-  const cyx=azv[1]*cxz-azv[2]*cxy, cyy=azv[2]*cxx-azv[0]*cxz, cyz=azv[0]*cxy-azv[1]*cxx;
-  const cr=Math.cos(roll2), sr=Math.sin(roll2);
-  const bx=[cxx*cr+cyx*sr, cxy*cr+cyy*sr, cxz*cr+cyz*sr];
-  const by=[cyx*cr-cxx*sr, cyy*cr-cxy*sr, cyz*cr-cxz*sr];
+  const previewAxes=window.PGOM.orientationAxesRad(zen,0,roll);
+  const bx=previewAxes[0], by=previewAxes[1], azv=previewAxes[2];
   const rot=(p)=>[bx[0]*p[0]+by[0]*p[1]+azv[0]*p[2],
                   bx[1]*p[0]+by[1]*p[1]+azv[1]*p[2],
                   bx[2]*p[0]+by[2]*p[1]+azv[2]*p[2]];
@@ -3795,6 +3810,26 @@ $('secCry').addEventListener('toggle', ()=>{
 });
 
 // ================= §4 状态与几何 · 多冰晶 =================
+// 顶/底面不是独立参数：由高径比 L/D 与当前各侧面的实际面距自动推导。
+// 六个竖直侧面的平均面距决定实际直径；棱锥再取上/下锥面的平均锥顶高度，
+// 按上/下锥高比例截出顶/底面。返回的距离均为正值，aTop/aBot 供入口采样使用。
+function deriveFaceCaps(pl, pyr, aspect, upper, lower, wedgeRad, Aref){
+  let sumSide = 0;
+  for(let i=0;i<6;i++) sumSide += pl[i*4+3];
+  const sideMean = sumSide/6;
+  const H = aspect * sideMean / Aref;   // 中央柱高 = (L/D) × 实际直径；Aref=√3/4 对应单位直径
+  if(!pyr) return { top:H*0.5, bottom:H*0.5, aTop:sideMean, aBot:sideMean };
+  const sw = Math.sin(wedgeRad), tw = Math.tan(wedgeRad);
+  if(!(sw>1e-9) || !(tw>1e-9)) return { top:H*0.5, bottom:H*0.5, aTop:sideMean, aBot:sideMean };
+  let sumUp = 0, sumLo = 0;
+  for(let k=0;k<6;k++){ sumUp += pl[(6+k)*4+3]; sumLo += pl[(12+k)*4+3]; }
+  const upApex = (sumUp/6)/sw, loApex = (sumLo/6)/sw;   // 上/下锥顶到中心的距离
+  const top = H*0.5 + (upper>0 ? upper*(upApex - H*0.5) : 0);
+  const bottom = H*0.5 + (lower>0 ? lower*(loApex - H*0.5) : 0);
+  return { top, bottom,
+    aTop: Math.max(0, Math.min(sideMean, (upApex - top)*tw)),
+    aBot: Math.max(0, Math.min(sideMean, (loApex - bottom)*tw)) };
+}
 function buildShapeFor(c){
   if(isGrayCrystal(c)) return {planes:new Float32Array(0), areas:new Float32Array(0), faceCount:0,
     A:A, h2:Number(c.height)>0?Number(c.height):1, zTop:0, zBot:0, aTop:A, aBot:A, S:1,
@@ -3806,10 +3841,10 @@ function buildShapeFor(c){
 
   const h1=pyr?c.upper:0, h3=pyr?c.lower:0;
   const w=c.wedge*DEG, sw=Math.sin(w), cw=Math.cos(w), tw=Math.tan(w);
-  const zTop=h2*0.5 + (h1>0 ? h1*A/tw : 0);
-  const zBot=-h2*0.5 - (h3>0 ? h3*A/tw : 0);
-  const aTop=A - (zTop-h2*0.5)*tw;
-  const aBot=A - ((-h2*0.5)-zBot)*tw;
+  let zTop=h2*0.5 + (h1>0 ? h1*A/tw : 0);
+  let zBot=-h2*0.5 - (h3>0 ? h3*A/tw : 0);
+  let aTop=A - (zTop-h2*0.5)*tw;
+  let aBot=A - ((-h2*0.5)-zBot)*tw;
   let planes=new Float32Array(80), areas=new Float32Array(20);
   for(let k=0;k<6;k++){
     const t=k*60*DEG, ct=Math.cos(t), st=Math.sin(t);
@@ -3841,27 +3876,40 @@ function buildShapeFor(c){
     areas[18]=capT; areas[19]=capB;
     S=6*(latArea+upArea+loArea)+capT+capB;
   }
-  // 手动面距离：改完从平面重新求各面面积与总表面积（与 divergent_halo 同一做法）
+  // 手动面距离：只读取侧面；顶/底面不独立编辑，由 L/D 与侧面实际面距推导
   let faceDApplied = false;
+  const capTop = pyr ? 18 : 6, capBot = pyr ? 19 : 7;
   if(Array.isArray(c.faceD) && c.faceD.length === faceCount){
     const pl = new Float32Array(planes);
     let ok = true;
     for(let i=0;i<faceCount;i++){
+      if(i === capTop || i === capBot) continue;
       const v = +c.faceD[i];
       if(!(isFinite(v) && v > 1e-3)){ ok = false; break; }
       pl[i*4+3] = v;
     }
     if(ok){
-      const poly = polyFromPlanes(pl, faceCount);
-      if(poly.faces.length === faceCount){
-        const ar = new Float32Array(faceCount);
-        let sum = 0, all = true;
-        for(const f of poly.faces){
-          const ar2 = polyFaceArea(f.pts, f.n);
-          if(!(ar2 > 1e-7)){ all = false; break; }
-          ar[f.idx] = ar2; sum += ar2;
+      const caps = deriveFaceCaps(pl, pyr, h2, c.upper, c.lower, w, A);
+      if(!(caps.top > 1e-3 && caps.bottom > 1e-3)) ok = false;
+      if(ok){
+        pl[capTop*4+3] = caps.top;
+        pl[capBot*4+3] = caps.bottom;
+        const poly = polyFromPlanes(pl, faceCount);
+        if(poly.faces.length === faceCount){
+          const ar = new Float32Array(faceCount);
+          let sum = 0, all = true;
+          for(const f of poly.faces){
+            const ar2 = polyFaceArea(f.pts, f.n);
+            if(!(ar2 > 1e-7)){ all = false; break; }
+            ar[f.idx] = ar2; sum += ar2;
+          }
+          if(all && sum > 1e-6){
+            planes = pl; areas = ar; S = sum; faceDApplied = true;
+            zTop = caps.top; zBot = -caps.bottom; aTop = caps.aTop; aBot = caps.aBot;
+            // 让保存/复用的 faceD 也带上一致的顶底距离（读取时仍按公式重新推导）
+            c.faceD[capTop] = caps.top; c.faceD[capBot] = caps.bottom;
+          }
         }
-        if(all && sum > 1e-6){ planes = pl; areas = ar; S = sum; faceDApplied = true; }
       }
     }
   }
@@ -3914,10 +3962,11 @@ function subCard(parent, title){
 // 展宽常要跨两三个数量级（0.01°~40°），小值更需要精细档位：对数滑块
 function cryLogSlider(parent, label, key, min, max, obj, onChange, fmtFn){
   const lo = Math.log10(min), hi = Math.log10(max);
+  const step = (hi - lo) / 4000; // 等分整段量程，最大值（Lowitz 90°）也能恰好到达
   const cur = +obj[key];
   const proxy = { v: Math.log10(Math.max(min, Math.min(max, cur > 0 ? cur : min))) };
   const snap = (v)=> v <= lo + 1e-9 ? 0 : Math.pow(10, v);
-  return crySlider(parent, label, 'v', lo, hi, 0.001, proxy, ()=>{
+  return crySlider(parent, label, 'v', lo, hi, step, proxy, ()=>{
     obj[key] = +(snap(proxy.v).toFixed(3));
     if(onChange) onChange();
   }, (v)=> fmtFn(snap(v)));
@@ -3945,7 +3994,7 @@ function renderCrystalList(){
     w.addEventListener('change', ()=>{ c.weight=Math.max(0,parseFloat(w.value)||0); renderCrystalList(); updateSectionHints(); });
     const nm=document.createElement('div'); nm.className='nm2'; nm.textContent=c.name; nm.title=c.name;
     const pct=Math.round(100*Math.max(0,c.weight||0)/tot);
-    const zenKind = c.zenMode===0 ? '随机' : (c.zenMode===1 ? '固定' : '拉普拉斯');
+    const zenKind = c.zenMode===0 ? '随机' : (c.zenMode===1 ? '固定' : (c.zenMode===3 ? '高斯' : '拉普拉斯'));
     const gray=isGrayCrystal(c);
     const shapeKind=gray?(window.__pgomActive?'不规则（PGOM 忽略）':'不规则 · 灰体'):(window.__pgomActive?'PGOM 列表输入':(c.type?'锥面':'棱柱'));
     const tag=document.createElement('div'); tag.className='mono2'; tag.textContent=`${shapeKind} · ${pct}%`;
@@ -3958,6 +4007,8 @@ function renderCrystalList(){
 }
 function renderCrystalEditor(){
   const box=$('crystalEditor'); if(!box) return;
+  const openSubs=[...box.querySelectorAll('details.sub[open]')].map(d=>d.querySelector(':scope > summary')?.textContent.trim()).filter(Boolean);
+  const focusFace=document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.faceIndex : undefined;
   box.innerHTML='';
   renderCrystalList();
   const c=curCrystal(); if(!c) return;
@@ -4012,7 +4063,9 @@ function renderCrystalEditor(){
     const hInp=crySlider(cShape,'高径比 L/D（对数）','v',0,1,0.000001,aspectProxy,()=>{
       const t=Math.max(0,Math.min(1,aspectProxy.v));
       c.height=+(amin*Math.pow(amax/amin,t)).toFixed(4);
-      c.faceD=null; buildCrystal();
+      // L/D 只决定顶/底面的推导高度：保留手动设置的侧面面距，只重算顶/底面。
+      buildCrystal();
+      if(c.faceD && !(crystalAt(state.selCrystal)||{}).faceDApplied){ c.faceD=null; buildCrystal(); }
     }, v=> (amin*Math.pow(amax/amin,Math.max(0,Math.min(1,v)))).toFixed(4));
     hInp.id='cryHeight';
     hInp.title='高径比范围 0.02–20；对数刻度，显示到 4 位小数';
@@ -4045,15 +4098,15 @@ function renderCrystalEditor(){
   const zr=document.createElement('div'); zr.className='row';
   const zl=document.createElement('label'); zl.textContent='天顶分布';
   const zs=document.createElement('select');
-  zs.innerHTML='<option value="0">球面均匀</option><option value="1">固定天顶</option><option value="2">拉普拉斯天顶</option>';
-  if(c.zenMode>=2) c.zenMode=2;
+  zs.innerHTML='<option value="0">球面均匀</option><option value="1">固定天顶</option><option value="2">拉普拉斯天顶</option><option value="3">高斯天顶</option>';
+  c.zenMode=Math.max(0,Math.min(3,Number(c.zenMode)||0));
   zs.value=String(c.zenMode);
   zs.id='cryZenMode'; zl.htmlFor='cryZenMode'; zs.setAttribute('aria-label','天顶分布');
   zs.addEventListener('change', ()=>{ c.zenMode=parseInt(zs.value); buildCrystal(); renderCrystalEditor(); });
   zr.append(zl,zs); cOri.append(zr);
   if(c.zenMode!==0){
     crySlider(cOri,'天顶角均值','zenMean',0,180,1,c,()=>buildPreview(), v=>v.toFixed(0)+'°');
-    if(c.zenMode>=2) cryLogSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,40,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
+    if(c.zenMode>=2) cryLogSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,c.preset==='lowitz'?90:40,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
   }
   const rr=document.createElement('div'); rr.className='row';
   const rl=document.createElement('label'); rl.textContent='滚转分布';
@@ -4068,7 +4121,7 @@ function renderCrystalEditor(){
     cryLogSlider(cOri,'滚转 σ（对数）','rollStd',0.01,90,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
   }
   }
-  // 每个面到晶体中心的距离（Lumice 的 face distance）：改完从平面重新求面积与总表面积
+  // 可编辑的各侧面到晶体中心的距离（Lumice 的 face distance）：顶/底盖自动推导
   if(!isGrayCrystal(c)){
     const cF=subCard(box,'面距离（到晶体中心）');
     cF.parentElement.classList.add('geoOnly');
@@ -4082,11 +4135,14 @@ function renderCrystalEditor(){
       if(i<18) return '下锥'+(i-11);
       return i===18?'顶面':'底面';
     };
+    const capTop = d.isPyr ? 18 : 6, capBot = d.isPyr ? 19 : 7;
     for(let i=0;i<n;i++){
+      if(i === capTop || i === capBot) continue;   // 顶/底面不暴露为输入，由 L/D 与侧面实际面距推导
       const wrap=document.createElement('div');
       const lb=document.createElement('div'); lb.className='mono2'; lb.textContent=faceName(i);
       const inp=document.createElement('input'); inp.type='number'; inp.step='0.01';
       inp.value=d.planes[i*4+3].toFixed(3); inp.style.width='100%';
+      inp.dataset.faceIndex=String(i);
       inp.setAttribute('aria-label', faceName(i)+'到晶体中心的距离');
       inp.addEventListener('change', ()=>{
         const cur=Array.from({length:n},(_,k)=>d.planes[k*4+3]);
@@ -4100,7 +4156,7 @@ function renderCrystalEditor(){
     }
     cF.append(grid);
     const note=document.createElement('div'); note.className='hint';
-    note.textContent='各面到晶体中心的距离（与晶体同单位）；改动会重算面面积与总表面积，非凸/退化的组合会被忽略。';
+    note.textContent='除顶面、底面外各面到晶体中心的距离（与晶体同单位）；顶面/底面不单独编辑，由高径比 L/D 与各侧面的实际面距自动推导。改动会重算面面积与总表面积，非凸/退化的组合会被忽略。';
     cF.append(note);
     if(c.faceD){
       const rst=document.createElement('button'); rst.textContent='恢复为该形状的默认面距';
@@ -4127,6 +4183,14 @@ function renderCrystalEditor(){
     buildCrystal(); renderCrystalEditor(); invalidate(0); updateSectionHints();
   });
   btns.append(add,del); box.append(btns);
+  for(const d of box.querySelectorAll('details.sub')){
+    const title=d.querySelector(':scope > summary')?.textContent.trim();
+    if(title && openSubs.includes(title)) d.open=true;
+  }
+  if(focusFace!==undefined){
+    const inp=box.querySelector(`input[data-face-index="${focusFace}"]`);
+    if(inp) inp.focus({preventScroll:true});
+  }
 }
 
 function sunDir(){
@@ -4220,7 +4284,7 @@ function renderPass(n, seed, kx, histMode){
     gl.uniform1f(U.uRollMean, _cr.rollMean||0);
     gl.uniform1f(U.uRollStd, _cr.rollStd||0);
     {
-      const zl = buildZenLut(_cr.zenMean, _cr.zenStd);
+    const zl = buildZenLut(_cr.zenMean, _cr.zenStd, _cr.zenMode);
       gl.uniform1fv(U.uZenLut, zl.cdf);
       gl.uniform1fv(U.uZenTheta, zl.theta);
     }
@@ -4512,7 +4576,9 @@ function foldLongHelpText(){
     const text=(el.textContent||'').replace(/\s+/g,' ').trim();
     if(text.length<80) continue;
     let label='说明';
-    if(el.classList.contains('pgScope')) label='物理光学模式说明';
+    const explicit=el.getAttribute('data-fold-label');
+    if(explicit) label=explicit;
+    else if(el.classList.contains('pgScope')) label='物理光学模式说明';
     else if(el.classList.contains('pgLead')) label='PGOM-lite 简介';
     else {
       const b=el.querySelector('b');
@@ -4727,7 +4793,7 @@ function cpuCfgFor(y0, y1, seed){
   for(let i=0;i<NBANDS;i++){ bandR.push(bandData[i*4]); bandG.push(bandData[i*4+1]); bandB.push(bandData[i*4+2]); bandN.push(bandData[i*4+3]); }
   const crystals = state.crystals.map((c,i)=>{
     const d = crystalAt(i);
-    const zl = buildZenLut(c.zenMean, c.zenStd);
+    const zl = buildZenLut(c.zenMean, c.zenStd, c.zenMode);
     return { planes:Array.from(d.planes), areas:Array.from(d.areas), faceCount:d.faceCount,
       A:d.A, h2:d.h2, zTop:d.zTop, zBot:d.zBot, aTop:d.aTop, aBot:d.aBot, S:d.S,
       zenMode:c.zenMode, zenMean:c.zenMean*DEG, zenStd:c.zenStd*DEG,

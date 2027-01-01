@@ -2160,6 +2160,26 @@ function polyFaceArea(pts, n){
   }
   return 0.5*Math.abs(ax*n[0]+ay*n[1]+az*n[2]);
 }
+// 顶/底面不是独立参数：由高/宽比 L/D 与当前各侧面的实际面距自动推导。
+// 六个竖直侧面的平均面距决定实际直径；棱锥再取上/下锥面的平均锥顶高度，
+// 按上/下锥高比例截出顶/底面。返回的距离均为正值，aTop/aBot 供入口采样使用。
+function deriveFaceCaps(pl, pyr, aspect, upper, lower, wedgeRad, Aref){
+  let sumSide = 0;
+  for(let i=0;i<6;i++) sumSide += pl[i*4+3];
+  const sideMean = sumSide/6;
+  const H = aspect * sideMean / Aref;   // 中央柱高 = (L/D) × 实际直径；Aref=√3/4 对应单位直径
+  if(!pyr) return { top:H*0.5, bottom:H*0.5, aTop:sideMean, aBot:sideMean };
+  const sw = Math.sin(wedgeRad), tw = Math.tan(wedgeRad);
+  if(!(sw>1e-9) || !(tw>1e-9)) return { top:H*0.5, bottom:H*0.5, aTop:sideMean, aBot:sideMean };
+  let sumUp = 0, sumLo = 0;
+  for(let k=0;k<6;k++){ sumUp += pl[(6+k)*4+3]; sumLo += pl[(12+k)*4+3]; }
+  const upApex = (sumUp/6)/sw, loApex = (sumLo/6)/sw;   // 上/下锥顶到中心的距离
+  const top = H*0.5 + (upper>0 ? upper*(upApex - H*0.5) : 0);
+  const bottom = H*0.5 + (lower>0 ? lower*(loApex - H*0.5) : 0);
+  return { top, bottom,
+    aTop: Math.max(0, Math.min(sideMean, (upApex - top)*tw)),
+    aBot: Math.max(0, Math.min(sideMean, (loApex - bottom)*tw)) };
+}
 function buildCrystalData(c){
   const A=Math.sqrt(3)/4, h2=c.height;
   // 锥高为 0 时退化成棱柱：面表/面数/入口采样与棱柱完全一致，
@@ -2206,15 +2226,24 @@ function buildCrystalData(c){
     d.areas[18]=2*Math.sqrt(3)*aTop*aTop; d.areas[19]=2*Math.sqrt(3)*aBot*aBot;
     d.S=6*(latArea+upA+loA)+d.areas[18]+d.areas[19];
   }
-  // 手动面距离（对齐 Lumice 的每面到中心距离）：改完从平面重新求各面面积与总表面积
+  // 手动面距离（对齐 Lumice 的每面到中心距离）：只读取侧面；
+  // 顶/底面不独立编辑，由 L/D 与侧面实际面距推导
   d.faceDApplied=false;
+  const capTop = pyr ? 18 : 6, capBot = pyr ? 19 : 7;
   if(Array.isArray(c.faceD) && c.faceD.length===d.faceCount){
     const pl=new Float32Array(d.planes);
     let ok=true;
     for(let i=0;i<d.faceCount;i++){
+      if(i===capTop || i===capBot) continue;
       const v=+c.faceD[i];
       if(!(isFinite(v) && v>1e-3)){ ok=false; break; }
       pl[i*4+3]=v;
+    }
+    let caps=null;
+    if(ok){
+      caps=deriveFaceCaps(pl, pyr, h2, c.upper, c.lower, w, A);
+      if(!(caps.top>1e-3 && caps.bottom>1e-3)) ok=false;
+      else { pl[capTop*4+3]=caps.top; pl[capBot*4+3]=caps.bottom; }
     }
     if(ok){
       const poly=polyFromPlanes(pl, d.faceCount);
@@ -2256,6 +2285,9 @@ function buildCrystalData(c){
           if(pok){
             d.planes=pl; d.areas=ar; d.S=sum; d.faceDApplied=true;
             d.polyN=pn; d.polyV=pv; d.polyCdf=pc; d.polyMode=1;
+            d.zTop=caps.top; d.zBot=-caps.bottom; d.aTop=caps.aTop; d.aBot=caps.aBot;
+            // 让保存/复用的 faceD 也带上一致的顶底距离（读取时仍按公式重新推导）
+            c.faceD[capTop]=caps.top; c.faceD[capBot]=caps.bottom;
           }
         }
       }
@@ -2692,11 +2724,12 @@ function slider(parent, label, key, min, max, step, obj, onChange, fmtFn){
 // 展宽常要跨两三个数量级，小值更需要精细档位；均值是角度（可为 0/负），仍用线性滑块。
 function logSlider(parent, label, key, min, max, obj, onChange){
   const lo=Math.log10(min), hi=Math.log10(max);
+  const step=(hi-lo)/4000; // 等分整段量程，避免固定步长让最大值只能落到 89.95°
   const cur=+obj[key];
   const proxy={ v: Math.log10(Math.max(min, Math.min(max, cur>0?cur:min))) };
   const snap=(v)=>v<=lo+1e-9 ? 0 : Math.pow(10,v);      // 拖到最左 = 精确 0（完美对齐）
   const show=(x)=>{ const a=Math.abs(x); return (a>=0.1?fmt(x,2):fmt(x,3))+'°'; };
-  return slider(parent, label, 'v', lo, hi, 0.001, proxy, ()=>{
+  return slider(parent, label, 'v', lo, hi, step, proxy, ()=>{
     obj[key]=+(snap(proxy.v).toFixed(3));
     if(onChange) onChange();
   }, (v)=>show(snap(v)));
@@ -2991,7 +3024,10 @@ function renderCrystalList(){
 }
 
 function renderCrystalEditor(){
-  const box=$('crystalEditor'); box.innerHTML='';
+  const box=$('crystalEditor'); if(!box) return;
+  const openSubs=[...box.querySelectorAll('details.sub[open]')].map(d=>d.querySelector(':scope > summary')?.textContent.trim()).filter(Boolean);
+  const focusFace=document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.faceIndex : undefined;
+  box.innerHTML='';
   renderCrystalList();
   const c=curCrystal();
   const shapeChanged=()=>{ c.faceD=null; buildCrystal(); buildPreview(); };   // 改形状即放弃手动面距
@@ -3038,7 +3074,11 @@ function renderCrystalEditor(){
   });
   const cShape=card(box,'形状');
   cShape.append(typeRow);
-  slider(cShape,'高/宽比','height',0.01,3,0.01,c,shapeChanged, v=>fmt(v,2));
+    // L/D 只决定顶/底面的推导高度：保留手动设置的侧面面距，只重算顶/底面。
+    slider(cShape,'高/宽比','height',0.01,3,0.01,c,()=>{
+      buildCrystal(); buildPreview();
+      if(c.faceD && !crystalData.faceDApplied){ c.faceD=null; buildCrystal(); buildPreview(); }
+    }, v=>fmt(v,2));
   if(c.type===1){
     slider(cShape,'上锥高比例','upper',0,1,0.01,c,shapeChanged, v=>fmt(v,2));
     slider(cShape,'下锥高比例','lower',0,1,0.01,c,shapeChanged, v=>fmt(v,2));
@@ -3055,7 +3095,7 @@ function renderCrystalEditor(){
   zr.append(zl,zs); cOri.append(zr);
   if(c.zenMode!==0){
     slider(cOri,'天顶角均值','zenMean',0,180,1,c,()=>{ buildPreview(); }, v=>fmt(v,0)+'°');
-    if(c.zenMode>=2) logSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,40,c,()=>{});
+    if(c.zenMode>=2) logSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,c.preset==='lowitz'?90:40,c,()=>{});
   }
   const rr=document.createElement('div'); rr.className='row';
   const rl=document.createElement('label'); rl.textContent='滚转分布';
@@ -3068,7 +3108,7 @@ function renderCrystalEditor(){
     slider(cOri,'滚转均值','rollMean',0,360,1,c,()=>{ buildPreview(); }, v=>fmt(v,0)+'°');
     logSlider(cOri,'滚转 σ（对数）','rollStd',0.01,90,c,()=>{});
   }
-  // 每个面到晶体中心的距离（Lumice 的 face distance）
+  // 可编辑的各侧面到晶体中心的距离（Lumice 的 face distance）：顶/底盖自动推导
   {
     const cF=subCard(box,'面距离（到晶体中心）');
     const n=crystalData.faceCount, d=crystalData;
@@ -3080,11 +3120,14 @@ function renderCrystalEditor(){
       if(i<18) return '下锥'+(i-11);
       return i===18?'顶面':'底面';
     };
+    const capTop = d.isPyr ? 18 : 6, capBot = d.isPyr ? 19 : 7;
     for(let i=0;i<n;i++){
+      if(i === capTop || i === capBot) continue;   // 顶/底面不暴露为输入，由 L/D 与侧面实际面距推导
       const wrap=document.createElement('div');
       const lb=document.createElement('div'); lb.className='mono2'; lb.textContent=faceName(i);
       const inp=document.createElement('input'); inp.type='number'; inp.step='0.01';
       inp.value=d.planes[i*4+3].toFixed(3); inp.style.width='100%';
+      inp.dataset.faceIndex=String(i);
       inp.addEventListener('change', ()=>{
         const cur=Array.from({length:n},(_,k)=>d.planes[k*4+3]);
         cur[i]=parseFloat(inp.value)||0;
@@ -3097,7 +3140,7 @@ function renderCrystalEditor(){
     }
     cF.append(grid);
     const note=document.createElement('div'); note.className='hint';
-    note.textContent='各面到晶体中心的距离（米）；改动会重算面面积与总表面积，非凸/退化的组合会被忽略。';
+    note.textContent='除顶面、底面外各面到晶体中心的距离（米）；顶面/底面不单独编辑，由高/宽比 L/D 与各侧面的实际面距自动推导。改动会重算面面积与总表面积，非凸/退化的组合会被忽略。';
     cF.append(note);
     if(c.faceD){
       const rst=document.createElement('button'); rst.textContent='恢复为该形状的默认面距';
@@ -3108,6 +3151,14 @@ function renderCrystalEditor(){
   }
   const btnRow=document.createElement('div'); btnRow.className='btns';
   btnRow.append(addBtn, delBtn); box.append(btnRow);
+  for(const d of box.querySelectorAll('details.sub')){
+    const title=d.querySelector(':scope > summary')?.textContent.trim();
+    if(title && openSubs.includes(title)) d.open=true;
+  }
+  if(focusFace!==undefined){
+    const inp=box.querySelector(`input[data-face-index="${focusFace}"]`);
+    if(inp) inp.focus({preventScroll:true});
+  }
 }
 
 function renderLayerEditor(){
