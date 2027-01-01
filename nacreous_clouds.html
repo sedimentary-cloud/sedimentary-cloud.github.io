@@ -284,12 +284,12 @@ body.ui-hidden #restoreUi{display:inline-flex}
         <div class="secBody">
           <label class="ctrl" for="sunAlt">
             <div class="ctrlTop"><span>太阳高度</span><output id="sunAltOut" for="sunAlt">−2.9°</output></div>
-        <div class="rangeWrap"><input id="sunAlt" type="range" min="-9" max="20" step="0.1" value="-2.3"></div>
+        <div class="rangeWrap"><input id="sunAlt" type="range" min="-9" max="20" step="0.1" value="-1.7"></div>
         <div class="rangeScale" aria-hidden="true"><span>−9° 地影</span><span>0° 地平线</span><span>+20°</span></div>
           </label>
           <label class="ctrl" for="exposure">
         <div class="ctrlTop"><span>曝光基准 <small style="color:var(--dim);font-size:9.5px">（手动 EV 偏置）</small></span><output id="exposureOut" for="exposure">+3.3 EV</output></div>
-            <div class="rangeWrap"><input id="exposure" type="range" min="-3" max="8" step="0.1" value="1.9"></div>
+            <div class="rangeWrap"><input id="exposure" type="range" min="-3" max="8" step="0.1" value="1.8"></div>
           </label>
           <label class="ctrl" for="exposureFollow">
             <div class="ctrlTop"><span>曝光跟随度 <small style="color:var(--dim);font-size:9.5px">（测光补偿的 γ）</small></span><output id="exposureFollowOut" for="exposureFollow">50%</output></div>
@@ -306,11 +306,11 @@ body.ui-hidden #restoreUi{display:inline-flex}
           <div class="ctrlGrid">
             <label class="ctrl" for="cloudAlt">
               <div class="ctrlTop"><span>云层中心</span><output id="cloudAltOut" for="cloudAlt">23.5 km</output></div>
-              <div class="rangeWrap"><input id="cloudAlt" type="range" min="19" max="28" step="0.25" value="23.5"></div>
+              <div class="rangeWrap"><input id="cloudAlt" type="range" min="19" max="28" step="0.25" value="23.75"></div>
             </label>
             <label class="ctrl" id="cloudDepthCtrl" for="cloudDepth">
               <div class="ctrlTop"><span>云层厚度</span><output id="cloudDepthOut" for="cloudDepth">4.2 km</output></div>
-              <div class="rangeWrap"><input id="cloudDepth" type="range" min="0.4" max="6" step="0.1" value="4.5"></div>
+              <div class="rangeWrap"><input id="cloudDepth" type="range" min="0.4" max="6" step="0.1" value="5.1"></div>
             </label>
           </div>
           <fieldset class="phaseSeg">
@@ -322,24 +322,24 @@ body.ui-hidden #restoreUi{display:inline-flex}
           </fieldset>
           <label class="ctrl" id="cloudStepsCtrl" for="cloudSteps">
             <div class="ctrlTop"><span>体积积分层数</span><output id="cloudStepsOut" for="cloudSteps">56 层</output></div>
-            <div class="rangeWrap"><input id="cloudSteps" type="range" min="6" max="128" step="2" value="74"></div>
+            <div class="rangeWrap"><input id="cloudSteps" type="range" min="6" max="128" step="2" value="128"></div>
             <div class="rangeScale" aria-hidden="true"><span>6 层（易出现重影分层）</span><span>128 层（最连续）</span></div>
           </label>
           <label class="ctrl" for="tauLog">
             <div class="ctrlTop"><span>550 nm 云核光学厚度 τ₅₅₀</span><output id="tauLogOut" for="tauLog">0.050</output></div>
-            <div class="rangeWrap"><input id="tauLog" type="range" min="-3" max="0" step="0.005" value="-1.28"></div>
+            <div class="rangeWrap"><input id="tauLog" type="range" min="-3" max="0" step="0.005" value="-1.16"></div>
             <div class="rangeScale" aria-hidden="true"><span>0.001 弱</span><span>0.01</span><span>0.1</span><span>1.0 强</span></div>
           </label>
-          <details class="noteFold"><summary>厚度与光学厚度</summary><div class="note"><b>默认 3D 体积：</b>云在 19–28 km 的球壳中沿视线做多次积分；<b>积分层数</b>可调 6–128 层（默认 56），层数太少时不同高度被风切变横向错位的云纹会像离散的“重影层”，增加层数会趋于连续的体积云。<b>2D 单层</b>仅作为对照：只在中心球面取一次样，没有垂直厚度与体积分选。τ₅₅₀ 控制云核垂直柱的峰值；典型冰 PSC 约 0.01–0.06，NAT 约 0.005–0.02，强地形波极端个例可到 0.3–0.8。厚度与层数滑条仅在 3D 体积模式生效。</div></details>
+          <details class="noteFold"><summary>厚度与光学厚度</summary><div class="note"><b>默认 3D 体积：</b>云在 19–28 km 的球壳中沿视线做多次积分；<b>积分层数</b>可调 6–128 层（默认 128），层数太少时不同高度被风切变横向错位的云纹会像离散的“重影层”，增加层数会趋于连续的体积云。<b>2D 单层</b>仅作为对照：只在中心球面取一次样，没有垂直厚度与体积分选。τ₅₅₀ 控制云核垂直柱的峰值；典型冰 PSC 约 0.01–0.06，NAT 约 0.005–0.02，强地形波极端个例可到 0.3–0.8。厚度与层数滑条仅在 3D 体积模式生效。</div></details>
           <div class="groupLabel">粒子与相态</div>
           <label class="ctrl" for="radiusLog">
             <div class="ctrlTop"><span id="radiusLabel">云核有效半径 r_eff</span><output id="radiusLogOut" for="radiusLog">1.5 µm</output></div>
-            <div class="rangeWrap"><input id="radiusLog" type="range" min="-1.30103" max="1" step="0.003" value="-0.10703"></div>
+            <div class="rangeWrap"><input id="radiusLog" type="range" min="-1.30103" max="1" step="0.003" value="-0.08303"></div>
             <div class="rangeScale" aria-hidden="true"><span>0.05 µm</span><span>1 µm</span><span>10 µm</span></div>
           </label>
           <label class="ctrl physOnly" for="rMinUm">
             <div class="ctrlTop"><span>最小凝结等效半径</span><output id="rMinUmOut" for="rMinUm">0.20 µm</output></div>
-            <div class="rangeWrap"><input id="rMinUm" type="range" min="0.05" max="1" step="0.005" value="0.135"></div>
+            <div class="rangeWrap"><input id="rMinUm" type="range" min="0.05" max="1" step="0.005" value="0.05"></div>
             <div class="rangeScale" aria-hidden="true"><span>0.05 µm（LUT 下限）</span><span>1.00 µm</span></div>
           </label>
           <label class="ctrl" for="sigmaVar">
@@ -414,59 +414,59 @@ body.ui-hidden #restoreUi{display:inline-flex}
             <div class="ctrlGrid">
               <label class="ctrl" for="humNoise">
                 <div class="ctrlTop"><span>布朗湿度噪声</span><output id="humNoiseOut" for="humNoise">± 16%</output></div>
-                <div class="rangeWrap"><input id="humNoise" type="range" min="0" max="0.5" step="0.01" value="0.24"></div>
+                <div class="rangeWrap"><input id="humNoise" type="range" min="0" max="0.5" step="0.01" value="0.3"></div>
               </label>
               <label class="ctrl" for="rhNoiseSeed">
-                <div class="ctrlTop"><span>布朗噪声种子</span><output id="rhNoiseSeedOut" for="rhNoiseSeed">种子 173</output></div>
-<div class="rangeWrap"><input id="rhNoiseSeed" type="range" min="0" max="999" step="1" value="731"></div>
+                <div class="ctrlTop"><span>布朗噪声种子</span><output id="rhNoiseSeedOut" for="rhNoiseSeed">种子 410</output></div>
+<div class="rangeWrap"><input id="rhNoiseSeed" type="range" min="0" max="999" step="1" value="410"></div>
               </label>
               <label class="ctrl" for="rhLevels">
-                <div class="ctrlTop"><span>廓线层次 <small style="color:var(--dim);font-size:9.5px">（最高 128）</small></span><output id="rhLevelsOut" for="rhLevels">128 层</output></div>
-                <div class="rangeWrap"><input id="rhLevels" type="range" min="8" max="128" step="1" value="128"></div>
+                <div class="ctrlTop"><span>廓线层次 <small style="color:var(--dim);font-size:9.5px">（最高 128）</small></span><output id="rhLevelsOut" for="rhLevels">72 层</output></div>
+                <div class="rangeWrap"><input id="rhLevels" type="range" min="8" max="128" step="1" value="72"></div>
               </label>
               <label class="ctrl" for="condGain">
                 <div class="ctrlTop"><span>抬升增湿率</span><output id="condGainOut" for="condGain">0.70 /km</output></div>
-                <div class="rangeWrap"><input id="condGain" type="range" min="0.05" max="1.2" step="0.01" value="0.7"></div>
+                <div class="rangeWrap"><input id="condGain" type="range" min="0.05" max="1.2" step="0.01" value="1.07"></div>
               </label>
             </div>
             <div class="groupLabel">背景重力波 · 展宽谱</div>
             <div class="ctrlGrid">
               <label class="ctrl" for="gwAmpM">
                 <div class="ctrlTop"><span>垂直位移振幅</span><output id="gwAmpMOut" for="gwAmpM">780 m</output></div>
-                <div class="rangeWrap"><input id="gwAmpM" type="range" min="0" max="1800" step="10" value="780"></div>
+                <div class="rangeWrap"><input id="gwAmpM" type="range" min="0" max="1800" step="10" value="530"></div>
               </label>
               <label class="ctrl" for="gwVertLen">
                 <div class="ctrlTop"><span>垂直波长</span><output id="gwVertLenOut" for="gwVertLen">6.5 km</output></div>
-                <div class="rangeWrap"><input id="gwVertLen" type="range" min="2" max="20" step="0.25" value="6.5"></div>
+                <div class="rangeWrap"><input id="gwVertLen" type="range" min="2" max="20" step="0.25" value="4"></div>
               </label>
               <label class="ctrl" for="gwFineAmpM">
                 <div class="ctrlTop"><span>短波垂直位移</span><output id="gwFineAmpMOut" for="gwFineAmpM">320 m</output></div>
-                <div class="rangeWrap"><input id="gwFineAmpM" type="range" min="0" max="600" step="10" value="260"></div>
+                <div class="rangeWrap"><input id="gwFineAmpM" type="range" min="0" max="600" step="10" value="420"></div>
               </label>
               <label class="ctrl" for="gwFineLength">
                 <div class="ctrlTop"><span>短波水平波长</span><output id="gwFineLengthOut" for="gwFineLength">8.5 km</output></div>
-                <div class="rangeWrap"><input id="gwFineLength" type="range" min="3" max="16" step="0.5" value="8.5"></div>
+                <div class="rangeWrap"><input id="gwFineLength" type="range" min="3" max="16" step="0.5" value="10.5"></div>
               </label>
               <label class="ctrl" for="liftNoiseAmpM">
                 <div class="ctrlTop"><span>抬升噪声振幅</span><output id="liftNoiseAmpMOut" for="liftNoiseAmpM">40 m</output></div>
-                <div class="rangeWrap"><input id="liftNoiseAmpM" type="range" min="0" max="700" step="10" value="40"></div>
+                <div class="rangeWrap"><input id="liftNoiseAmpM" type="range" min="0" max="700" step="10" value="570"></div>
               </label>
               <label class="ctrl" for="liftNoiseScale">
                 <div class="ctrlTop"><span>抬升噪声主尺度</span><output id="liftNoiseScaleOut" for="liftNoiseScale">24.0 km</output></div>
-                <div class="rangeWrap"><input id="liftNoiseScale" type="range" min="2" max="30" step="0.5" value="24"></div>
+                <div class="rangeWrap"><input id="liftNoiseScale" type="range" min="2" max="30" step="0.5" value="11.5"></div>
               </label>
               <label class="ctrl" for="liftNoiseVertRatio">
                 <div class="ctrlTop"><span>噪声垂直 / 水平尺度</span><output id="liftNoiseVertRatioOut" for="liftNoiseVertRatio">0.58×</output></div>
-                <div class="rangeWrap"><input id="liftNoiseVertRatio" type="range" min="0.02" max="2" step="0.01" value="0.58"></div>
+                <div class="rangeWrap"><input id="liftNoiseVertRatio" type="range" min="0.02" max="2" step="0.01" value="0.04"></div>
                 <div class="rangeScale" aria-hidden="true"><span>0.02 薄层</span><span>1.00 各向同性</span><span>2.00 纵向拉长</span></div>
               </label>
               <label class="ctrl" for="waveLength">
                 <div class="ctrlTop"><span>水平波长</span><output id="waveLengthOut" for="waveLength">22 km</output></div>
-                <div class="rangeWrap"><input id="waveLength" type="range" min="8" max="80" step="1" value="22"></div>
+                <div class="rangeWrap"><input id="waveLength" type="range" min="8" max="80" step="1" value="31"></div>
               </label>
               <label class="ctrl" for="waveDir">
                 <div class="ctrlTop"><span>波向</span><output id="waveDirOut" for="waveDir">8°</output></div>
-                <div class="rangeWrap"><input id="waveDir" type="range" min="0" max="360" step="1" value="8"></div>
+                <div class="rangeWrap"><input id="waveDir" type="range" min="0" max="360" step="1" value="27"></div>
               </label>
               <label class="ctrl" for="waveModes">
                 <div class="ctrlTop"><span>叠加波数</span><output id="waveModesOut" for="waveModes">16 支</output></div>
@@ -474,53 +474,53 @@ body.ui-hidden #restoreUi{display:inline-flex}
               </label>
               <label class="ctrl" for="waveFreqSpread">
                 <div class="ctrlTop"><span>频率相对离散 σ</span><output id="waveFreqSpreadOut" for="waveFreqSpread">0.16</output></div>
-                <div class="rangeWrap"><input id="waveFreqSpread" type="range" min="0" max="0.6" step="0.01" value="0.16"></div>
+                <div class="rangeWrap"><input id="waveFreqSpread" type="range" min="0" max="0.6" step="0.01" value="0.36"></div>
               </label>
               <label class="ctrl" for="waveDirSpread">
                 <div class="ctrlTop"><span>波向离散 σ</span><output id="waveDirSpreadOut" for="waveDirSpread">18°</output></div>
-                <div class="rangeWrap"><input id="waveDirSpread" type="range" min="0" max="60" step="1" value="24"></div>
+                <div class="rangeWrap"><input id="waveDirSpread" type="range" min="0" max="60" step="1" value="23"></div>
               </label>
             </div>
             <div class="groupLabel">云体高度起伏</div>
             <div class="ctrlGrid">
               <label class="ctrl" for="bodyFollow">
                 <div class="ctrlTop"><span>云体高度响应</span><output id="bodyFollowOut" for="bodyFollow">0.75×</output></div>
-                <div class="rangeWrap"><input id="bodyFollow" type="range" min="0" max="1.5" step="0.01" value="0.75"></div>
+                <div class="rangeWrap"><input id="bodyFollow" type="range" min="0" max="1.5" step="0.01" value="0.66"></div>
               </label>
             </div>
             <div class="groupLabel">地形驻波 · 高斯山体代理</div>
             <div class="ctrlGrid">
               <label class="ctrl" for="terrainAmpM">
                 <div class="ctrlTop"><span>驻波振幅</span><output id="terrainAmpMOut" for="terrainAmpM">850 m</output></div>
-                <div class="rangeWrap"><input id="terrainAmpM" type="range" min="0" max="2000" step="10" value="560"></div>
+                <div class="rangeWrap"><input id="terrainAmpM" type="range" min="0" max="2000" step="10" value="1210"></div>
               </label>
               <label class="ctrl" for="terrainCount">
                 <div class="ctrlTop"><span>高斯山体数</span><output id="terrainCountOut" for="terrainCount">5 个</output></div>
-                <div class="rangeWrap"><input id="terrainCount" type="range" min="1" max="6" step="1" value="3"></div>
+                <div class="rangeWrap"><input id="terrainCount" type="range" min="1" max="6" step="1" value="1"></div>
               </label>
               <label class="ctrl" for="terrainSkew">
                 <div class="ctrlTop"><span>背风缓尾</span><output id="terrainSkewOut" for="terrainSkew">下风 1.66×</output></div>
-                <div class="rangeWrap"><input id="terrainSkew" type="range" min="0" max="0.85" step="0.01" value="0.55"></div>
+                <div class="rangeWrap"><input id="terrainSkew" type="range" min="0" max="0.85" step="0.01" value="0.42"></div>
               </label>
               <label class="ctrl" for="terrainLength">
                 <div class="ctrlTop"><span>顺风包络尺度</span><output id="terrainLengthOut" for="terrainLength">40 km</output></div>
-                <div class="rangeWrap"><input id="terrainLength" type="range" min="20" max="160" step="1" value="82"></div>
+                <div class="rangeWrap"><input id="terrainLength" type="range" min="20" max="160" step="1" value="27"></div>
               </label>
               <label class="ctrl" for="terrainWidth">
                 <div class="ctrlTop"><span>横风包络尺度</span><output id="terrainWidthOut" for="terrainWidth">68 km</output></div>
-                <div class="rangeWrap"><input id="terrainWidth" type="range" min="8" max="120" step="1" value="42"></div>
+                <div class="rangeWrap"><input id="terrainWidth" type="range" min="8" max="120" step="1" value="22"></div>
               </label>
               <label class="ctrl" for="terrainWaveLength">
                 <div class="ctrlTop"><span>驻波水平波长</span><output id="terrainWaveLengthOut" for="terrainWaveLength">32 km</output></div>
-                <div class="rangeWrap"><input id="terrainWaveLength" type="range" min="10" max="100" step="1" value="86"></div>
+                <div class="rangeWrap"><input id="terrainWaveLength" type="range" min="10" max="100" step="1" value="47"></div>
               </label>
               <label class="ctrl" for="terrainDir">
                 <div class="ctrlTop"><span>地形轴方向</span><output id="terrainDirOut" for="terrainDir">8°</output></div>
-                <div class="rangeWrap"><input id="terrainDir" type="range" min="0" max="360" step="1" value="76"></div>
+                <div class="rangeWrap"><input id="terrainDir" type="range" min="0" max="360" step="1" value="89"></div>
               </label>
             </div>
             <details class="noteFold"><summary>这条生成链怎么算？</summary><div class="note">
-              <b>先有湿度，再有云。</b>上面是可直接拖动的<b>一维 RH 廓线</b>：默认 128 个层次（最多 128 层），节点本身可手动制造任意不规则形状；橙色虚线另叠一条 <b>布朗桥（红噪声）</b>——对独立增量积分并去除端点趋势，所以相邻高度相关、低频能量更高。它只随高度变化，不是三维云纹纹理。随后三支持续抬升场共同改变饱和状态：①频率、方向均有展宽的主重力波，各带独立相位与垂直波数；②更短波长、独立标定的短波频带；③三维标量抬升噪声（未分辨的波破碎 / 湍流），与波谱分开调幅度与主尺度；“主尺度”是水平尺度，“噪声垂直 / 水平尺度”控制各向异性，默认 0.58（垂直结构比水平薄），1.00 为各向同性，大于 1 则纵向拉长。最后由 1–6 个宽而平缓的广义高斯山体包络（带小转角、异形指数与弯曲波脊）锁定地形驻波列；包络沿地形轴方向改成<b>偏斜高斯</b>：上风侧窄而陡、下风侧有更长的缓尾，“背风缓尾”滑条控制两侧宽度比。<br>
+              <b>先有湿度，再有云。</b>上面是可直接拖动的<b>一维 RH 廓线</b>：默认 72 个层次（最多 128 层），节点本身可手动制造任意不规则形状；橙色虚线另叠一条 <b>布朗桥（红噪声）</b>——对独立增量积分并去除端点趋势，所以相邻高度相关、低频能量更高。它只随高度变化，不是三维云纹纹理。随后三支持续抬升场共同改变饱和状态：①频率、方向均有展宽的主重力波，各带独立相位与垂直波数；②更短波长、独立标定的短波频带；③三维标量抬升噪声（未分辨的波破碎 / 湍流），与波谱分开调幅度与主尺度；“主尺度”是水平尺度，“噪声垂直 / 水平尺度”控制各向异性，默认 0.58（垂直结构比水平薄），1.00 为各向同性，大于 1 则纵向拉长。最后由 1–6 个宽而平缓的广义高斯山体包络（带小转角、异形指数与弯曲波脊）锁定地形驻波列；包络沿地形轴方向改成<b>偏斜高斯</b>：上风侧窄而陡、下风侧有更长的缓尾，“背风缓尾”滑条控制两侧宽度比。<br>
               <b>凝结与粒径。</b>只有地形驻波的<b>上升支</b>才能触发凝结：没有正抬升的地方不启动，负位移支与山体包络之外保持晴空；背景重力波与抬升噪声只在触发区内继续调制细波峰。原始 RH 始终低于饱和，凝结条件是“原始 RH + 布朗噪声 + 抬升增湿率 × 正垂直位移 − 1 &gt; 0”，抬升余量越大消光越强。凝结物体积正比于余量，因此等效半径按余量的 <b>1/3 次方</b>增长，并受“最小等效半径”硬门限限制。这里没有高斯云带、没有 fBm 透明度阈值，也没有经验边缘缩小；颜色仍只来自原有 Mie 散射 LUT。<br>
               <b>云体高度起伏。</b>重力波、短波、抬升噪声和地形驻波的原始垂直位移先乘“云体高度响应”，再把采样高度改写为 h<sub>material</sub> = h − α·η/H；因此云顶、云底与内部湿度层一起上下弯曲，但 α 本身不改变是否凝结。生成与消散仍按当前的局地 RH 与上升支门槛即时计算；云体位移只改变光学厚度沿高度的位置，不做时间拖尾。<br>
               <b>边界。</b>这是给出正确因果次序的简化物理代理：RH 不是实测探空，山地波没有求解动量/热力学方程，湿层与温度层结的耦合被归入代理 RH。τ₅₅₀ 仍是整体消光校准旋钮。
@@ -542,7 +542,7 @@ body.ui-hidden #restoreUi{display:inline-flex}
               <div class="rangeWrap"><input id="waveAmp" type="range" min="0" max="6" step="0.1" value="0.9"></div>
             </label>
           </div>
-          <details class="noteFold"><summary>这些参数改变什么？</summary><div class="note">波向以正北为 0°、顺时针向东增加；波列在球面上<b>驻定</b>，细丝随风缓慢平流（演示时标约 60×）。振幅以 K 表示，作为重力波温度扰动对凝结倾向的线性响应近似；切变（m/s/km）让不同高度的云丝横向错位。<br><br><b>叠加波谱：</b>以“水平波长”和“波向”为中心，在频率–方向空间按高斯分布采样多支波；每支有独立的波矢和相位。成对的正/负偏差保证样本的平均频率严格等于 1/水平波长、平均方向严格等于波向；振幅按 1/√N 归一，波的均方根起伏与单波相同，所以只改变波峰交织形态，不改变原来的总幅度标定。频率和方向离散为 σ；调到更大值才会明显破碎。它们只塑造运动学形态，不求解流体方程，也不由温度阈值自动生成相态。</div></details>
+          <details class="noteFold"><summary>这些参数改变什么？</summary><div class="note">波向以正北为 0°、顺时针向东增加；波列在球面上<b>驻定</b>，细丝随风缓慢平流（演示时标约 60×）。振幅以 K 表示，作为重力波温度扰动对凝结倾向的线性响应近似；切变（m/s/km）让不同高度的云丝横向错位。<br><br><b>叠加波谱：</b>以“水平波长”和“波向”为中心，在频率–方向空间按高斯分布采样多支波；每支有独立的波矢和相位。成对的正/负偏差让样本均值对齐中心值；频率低于 0.15×载频的样本会被软限幅，高频散时平均值可能略有偏移；振幅按 1/√N 归一，波的均方根起伏与单波相同，所以只改变波峰交织形态，不改变原来的总幅度标定。频率和方向离散为 σ；调到更大值才会明显破碎。它们只塑造运动学形态，不求解流体方程，也不由温度阈值自动生成相态。</div></details>
           <div class="groupLabel">波列与失稳</div>
           <label class="ctrl" for="waveJitter">
             <div class="ctrlTop"><span>波前不规则度</span><output id="waveJitterOut" for="waveJitter">1.10</output></div>
@@ -561,26 +561,26 @@ body.ui-hidden #restoreUi{display:inline-flex}
           </div>
           <details class="noteFold"><summary>这些机制从哪来？</summary>
             <div class="note"><b>观测线索。</b>WMO 云图说明贝母云常是背风波云，位于山脉下风方、由传入平流层的重力波形成，云在波峰处准定常；DLR 机载激光雷达在挪威山区 22–26 km 观测到准定常山地波 PSC，内部是<b>很细的丝状结构，垂直薄层可薄至约 100 m</b>；Dörnbrack 等（2002）在斯堪的纳维亚发现约 350 km 的惯性重力波，并在云上缘看到波长 &lt;10 km、振幅约 200 m 的扰动，归因于强垂直风切变下的 Kelvin–Helmholtz 波。</div>
-            <div class="note"><b>在页面里怎么用。</b><b>波前不规则度</b>让重力波相位叠加多尺度扰动，把规则等距波峰变成弯曲、碎裂的波列；<b>剪切卷波</b>生成由慢噪声局部激活的卷波列（波长约为水平波长的 0.32 倍，相位随高度错开，默认 56 层的体积采样会看到倾斜卷曲）；<b>湍流卷曲</b>用细尺度涡扰动采样位置、叠加亮丝纹并把局地有效半径轻微打散。三者都只改变形态/粒径场，颜色仍只来自 Mie 计算；它们是物理机制启发的<b>运动学近似</b>，幅度不是对 200 m 观测的严格标定。</div>
+            <div class="note"><b>在页面里怎么用。</b><b>波前不规则度</b>让重力波相位叠加多尺度扰动，把规则等距波峰变成弯曲、碎裂的波列；<b>剪切卷波</b>生成由慢噪声局部激活的卷波列（波长约为水平波长的 0.32 倍，相位随高度错开，默认 128 层的体积采样会看到倾斜卷曲）；<b>湍流卷曲</b>用细尺度涡扰动采样位置、叠加亮丝纹并把局地有效半径轻微打散。三者都只改变形态/粒径场，颜色仍只来自 Mie 计算；它们是物理机制启发的<b>运动学近似</b>，幅度不是对 200 m 观测的严格标定。</div>
             <div class="aboutLinks"><a href="https://cloudatlas.wmo.int/en/nacreous-clouds.html" target="_blank" rel="noopener">WMO 贝母云 ↗</a><a href="https://elib.dlr.de/10391/" target="_blank" rel="noopener">Carslaw et al. 1998 ↗</a><a href="https://doi.org/10.1029/2001JD000452" target="_blank" rel="noopener">Dörnbrack et al. 2002 ↗</a></div>
           </details>
         </div>
       </details>
 
       <details class="sec legacySec" id="secBands">
-        <summary>云形与高斯核 <span class="tiny"><span id="sumBands">40 条 · 2 层 · L 1.02 · W 1.18 · -13.2°</span> · <span id="sumMorph">尺度 22 km · 拉长 0.85 · β 3.30</span></span></summary>
+        <summary>云形与高斯核 <span class="tiny"><span id="sumBands">132 条 · 3 层 · L 1.02 · W 1.18 · -13.2°</span> · <span id="sumMorph">尺度 20 km · 拉长 0.85 · β 3.30</span></span></summary>
         <div class="secBody">
           <label class="ctrl" for="bandCount">
-            <div class="ctrlTop"><span>每层高斯核数量</span><output id="bandCountOut" for="bandCount">20 条</output></div>
-            <div class="rangeWrap"><input id="bandCount" type="range" min="1" max="64" step="1" value="20"></div>
+            <div class="ctrlTop"><span>每层高斯核数量</span><output id="bandCountOut" for="bandCount">44 条/层 · 共 132</output></div>
+            <div class="rangeWrap"><input id="bandCount" type="range" min="1" max="64" step="1" value="44"></div>
             <div class="rangeScale" aria-hidden="true"><span>1 条/层 · 小视场</span><span>64 条/层 · 约 4× 覆盖</span></div>
           </label>
           <fieldset class="phaseSeg">
-            <legend>高斯叠加层数 <output id="bandLayersOut">2 层</output></legend>
+            <legend>高斯叠加层数 <output id="bandLayersOut">3 层</output></legend>
             <div class="segTrack" id="bandLayerTrack" style="grid-template-columns:repeat(3,1fr)">
               <label><input type="radio" name="bandLayers" value="1"><span>单层 <small>1 SEED</small></span></label>
-              <label><input type="radio" name="bandLayers" value="2" checked><span>双层 <small>2 SEEDS</small></span></label>
-              <label><input type="radio" name="bandLayers" value="3"><span>三层 <small>3 SEEDS</small></span></label>
+              <label><input type="radio" name="bandLayers" value="2"><span>双层 <small>2 SEEDS</small></span></label>
+              <label><input type="radio" name="bandLayers" value="3" checked><span>三层 <small>3 SEEDS</small></span></label>
             </div>
           </fieldset>
           <div class="ctrlGrid">
@@ -623,8 +623,8 @@ body.ui-hidden #restoreUi{display:inline-flex}
           <button id="btnBandSeed" class="btnSmall" type="button" style="width:100%;margin-top:6px">换一组云带布局</button>
           <div id="bandSeed2Ctrl">
             <label class="ctrl" for="bandSeed2">
-              <div class="ctrlTop"><span>第二层布局种子</span><output id="bandSeed2Out" for="bandSeed2">种子 321</output></div>
-              <div class="rangeWrap"><input id="bandSeed2" type="range" min="0" max="999" step="1" value="321"></div>
+              <div class="ctrlTop"><span>第二层布局种子</span><output id="bandSeed2Out" for="bandSeed2">种子 380</output></div>
+              <div class="rangeWrap"><input id="bandSeed2" type="range" min="0" max="999" step="1" value="380"></div>
             </label>
             <button id="btnBandSeed2" class="btnSmall" type="button" style="width:100%;margin-top:6px">换第二层布局</button>
           </div>
@@ -636,7 +636,7 @@ body.ui-hidden #restoreUi{display:inline-flex}
             <button id="btnBandSeed3" class="btnSmall" type="button" style="width:100%;margin-top:6px">换第三层布局</button>
           </div>
           <details class="noteFold"><summary>这些高斯参数怎样作用？</summary>
-            <div class="note"><b>每层数量 N</b> 增加时，不会把更多核塞进原处：行数约 √N，行距与每行核间距保持基准，行、列范围按 √(N/15) 一起展开，单个核的长短轴 a、b 不缩放。因此 N 增大时覆盖面积近似与 N 成正比，单个核大小、核间距离和单个核权重均保持当前配置的尺度。N=15 恰好还原你发来的基准云带；N=64 的覆盖约为 4.3 倍。<br><br><b>独立叠加层</b> 可选 1–3 层，每层都有自己的布局种子；L 层各分 1/L 权重，所以平均总光厚与单层相当，不会简单叠亮。第二、三层还各有错开的 bank pose（行相位、中心与航向）。当前默认采用双层、每层 20 核；若想换回三层，可把层数切到 3。<br><br><b>抗粘连偏置</b>对<b>每一个核单独</b>生效：先把归一化高斯值 e 的低尾 e≤b 截成 0，再用 (e−b)/(1−b) 把剩余峰值归一；程序还按当前形状指数把剩余核权重提高，补偿被截掉部分对核积分截面的损失。这样弱尾不会靠许多核相加跨过云阈值，强核仍可自然连在一起；b=0 是原来的完整高斯，当前默认 0.07，建议先试 0.05–0.15，0.5 截尾很强。它只改变形态包络与截尾后的等截面权重，不是新增消光。<br><br><b>核位置随机度</b>解决原来规则的“行 × 列”观感：旧版只有 1–2 km 的抖动，同一行的核实际上等距，各行也等距。现在用独立随机流扰动每个核的位置，取 1.0 时横向最多 ±36% 同排间距、纵向 ±46% 行间距；0 精确还原旧布局。当前默认 0.94；它不改核的长短轴、权重或平均密度，只打断规整排列和由同步重叠造成的粘连。<br><br><b>长度/厚度倍率</b>缩放单个核的 a/b；<b>整体方向、展开间距</b>旋转/拉开整组；<b>形状指数</b> p 进入 exp(−r<sup>2p</sup>)：p=1 标准高斯，p&gt;1 平顶锐边，p&lt;1 软尾。噪声、波列、卷波和湍流仍会把这些小云带揉成细丝。</div>
+            <div class="note"><b>每层数量 N</b> 增加时，不会把更多核塞进原处：行数约 √N，行距与每行核间距保持基准，行、列范围按 √(N/15) 一起展开，单个核的长短轴 a、b 不缩放。因此 N 增大时覆盖面积近似与 N 成正比，单个核大小、核间距离和单个核权重均保持当前配置的尺度。N=15 恰好还原你发来的基准云带；N=64 的覆盖约为 4.3 倍。<br><br><b>独立叠加层</b> 可选 1–3 层，每层都有自己的布局种子；L 层各分 1/L 权重，所以平均总光厚与单层相当，不会简单叠亮。第二、三层还各有错开的 bank pose（行相位、中心与航向）。当前默认采用三层、每层 44 核。<br><br><b>抗粘连偏置</b>对<b>每一个核单独</b>生效：先把归一化高斯值 e 的低尾 e≤b 截成 0，再用 (e−b)/(1−b) 把剩余峰值归一；程序还按当前形状指数把剩余核权重提高，补偿被截掉部分对核积分截面的损失。这样弱尾不会靠许多核相加跨过云阈值，强核仍可自然连在一起；b=0 是原来的完整高斯，当前默认 0.07，建议先试 0.05–0.15，0.5 截尾很强。它只改变形态包络与截尾后的等截面权重，不是新增消光。<br><br><b>核位置随机度</b>解决原来规则的“行 × 列”观感：旧版只有 1–2 km 的抖动，同一行的核实际上等距，各行也等距。现在用独立随机流扰动每个核的位置，取 1.0 时横向最多 ±36% 同排间距、纵向 ±46% 行间距；0 精确还原旧布局。当前默认 0.94；它不改核的长短轴、权重或平均密度，只打断规整排列和由同步重叠造成的粘连。<br><br><b>长度/厚度倍率</b>缩放单个核的 a/b；<b>整体方向、展开间距</b>旋转/拉开整组；<b>形状指数</b> p 进入 exp(−r<sup>2p</sup>)：p=1 标准高斯，p&gt;1 平顶锐边，p&lt;1 软尾。噪声、波列、卷波和湍流仍会把这些小云带揉成细丝。</div>
           </details>
           <div class="groupLabel">云纹 · 频域与细节</div>
           <label class="ctrl" for="seed">
@@ -646,8 +646,8 @@ body.ui-hidden #restoreUi{display:inline-flex}
           </label>
           <button id="btnSeed" class="btnSmall" type="button" style="width:100%;margin-top:6px">换一个随机种子</button>
           <label class="ctrl" for="morphScale">
-            <div class="ctrlTop"><span>云形主尺度</span><output id="morphScaleOut" for="morphScale">22 km</output></div>
-            <div class="rangeWrap"><input id="morphScale" type="range" min="18" max="64" step="1" value="22"></div>
+            <div class="ctrlTop"><span>云形主尺度</span><output id="morphScaleOut" for="morphScale">20 km</output></div>
+            <div class="rangeWrap"><input id="morphScale" type="range" min="18" max="64" step="1" value="20"></div>
             <div class="rangeScale" aria-hidden="true"><span>18 km 细碎云丝</span><span>64 km 宽大云团</span></div>
           </label>
           <div class="ctrlGrid">
@@ -679,12 +679,12 @@ body.ui-hidden #restoreUi{display:inline-flex}
         <summary>相机与画面 <span class="tiny" id="sumCamera">视场 73° · 10 m · 40%</span></summary>
         <div class="secBody">
           <label class="ctrl" for="renderScale">
-            <div class="ctrlTop"><span>渲染分辨率 <small style="color:var(--dim);font-size:9.5px">（默认 40%，越高越清晰）</small></span><output id="renderScaleOut" for="renderScale">40%</output></div>
-            <div class="rangeWrap"><input id="renderScale" type="range" min="0.2" max="1.5" step="0.05" value="0.4"></div>
+            <div class="ctrlTop"><span>渲染分辨率 <small style="color:var(--dim);font-size:9.5px">（默认 75%，越高越清晰）</small></span><output id="renderScaleOut" for="renderScale">75%</output></div>
+            <div class="rangeWrap"><input id="renderScale" type="range" min="0.2" max="1.5" step="0.05" value="0.75"></div>
           </label>
           <label class="ctrl" for="fov">
             <div class="ctrlTop"><span>垂直视场</span><output id="fovOut" for="fov">45°</output></div>
-            <div class="rangeWrap"><input id="fov" type="range" min="25" max="95" step="1" value="62.0444438171"></div>
+            <div class="rangeWrap"><input id="fov" type="range" min="25" max="95" step="1" value="47"></div>
           </label>
           <label class="ctrl" for="obsAlt">
             <div class="ctrlTop"><span>观测高度</span><output id="obsAltOut" for="obsAlt">10 m</output></div>
@@ -693,11 +693,11 @@ body.ui-hidden #restoreUi{display:inline-flex}
           <div class="ctrlGrid">
             <label class="ctrl" for="camAz">
               <div class="ctrlTop"><span>方位角</span><output id="camAzOut" for="camAz">0°</output></div>
-              <div class="rangeWrap"><input id="camAz" type="range" min="-180" max="180" step="1" value="-3.5571528206"></div>
+              <div class="rangeWrap"><input id="camAz" type="range" min="-180" max="180" step="1" value="20.730600900361424"></div>
             </label>
             <label class="ctrl" for="camAlt">
 <div class="ctrlTop"><span>视线仰角</span><output id="camAltOut" for="camAlt">12°</output></div>
-              <div class="rangeWrap"><input id="camAlt" type="range" min="-20" max="70" step="1" value="19.8095387309"></div>
+              <div class="rangeWrap"><input id="camAlt" type="range" min="-20" max="70" step="1" value="18.348178366458775"></div>
             </label>
           </div>
           <button id="btnResetCam" class="btnSmall" type="button" style="width:100%;margin-top:8px">重置视角</button>
@@ -767,7 +767,7 @@ const AUTO_EXPOSURE_TARGET = 0.027;
   const BAND_LOBE_WEIGHT = 1.162426243805364;
   const BAND_CENTER = [8.0, 44.0]; // bank centre in footprint km
   const RH_PROFILE_MAX = 128;
-const RH_LEVELS_DEFAULT = 128;
+const RH_LEVELS_DEFAULT = 72;
   const RH_NOISE_N = 128;
   function mulberry32(seed) {
     let a = seed >>> 0;
@@ -868,8 +868,8 @@ const RH_LEVELS_DEFAULT = 128;
     for(let i=0;i<n;i++) a[i]/=peak;
     return a;
   }
-  // The saved 2027-01-01T04-20-52Z default RH profile, at 128 levels.
-  const RH_DEFAULT=[0.21, 0.5509685039370079, 0.5549370078740158, 0.5593937007874016, 0.5638582677165355, 0.5688031496062991, 0.5737637795275591, 0.5801417322834646, 0.5865905511811023, 0.5944330708661417, 0.6023700787401575, 0.6112204724409449, 0.6201496062992127, 0.6308740157480315, 0.6417874015748032, 0.6540236220472442, 0.6664251968503937, 0.6801259842519685, 0.694015748031496, 0.708755905511811, 0.7236377952755905, 0.7393543307086614, 0.7552283464566929, 0.7715118110236221, 0.7878818897637796, 0.8046535433070867, 0.82151968503937, 0.8372047244094488, 0.8525826771653543, 0.864488188976378, 0.8754015748031496, 0.8783779527559056, 0.8788740157480315, 0.8775196850393701, 0.8755354330708661, 0.8695669291338582, 0.8621259842519685, 0.8522047244094488, 0.8412913385826771, 0.8369606299212599, 0.8354724409448818, 0.8322913385826771, 0.8283228346456692, 0.8230314960629921, 0.8170787401574802, 0.8214566929133857, 0.8313779527559055, 0.8450787401574803, 0.8609527559055119, 0.8706850393700787, 0.8766377952755906, 0.8763070866141733, 0.8718425196850393, 0.8630078740157481, 0.8511023622047243, 0.8372125984251969, 0.8218346456692913, 0.8064566929133858, 0.7910787401574803, 0.7757007874015749, 0.7603228346456693, 0.7472834645669292, 0.7363700787401574, 0.731755905511811, 0.733244094488189, 0.7408346456692914, 0.7547244094488188, 0.7705039370078739, 0.7883622047244097, 0.8059921259842522, 0.8233543307086614, 0.840496062992126, 0.8573622047244095, 0.8733779527559056, 0.8882598425196849, 0.9023228346456693, 0.915220472440945, 0.9271338582677167, 0.9375511811023622, 0.9468346456692913, 0.954275590551181, 0.9606299212598425, 0.9650944881889763, 0.96851968503937, 0.9700078740157481, 0.9703385826771653, 0.9683543307086614, 0.9655826771653543, 0.9611181102362205, 0.955755905511811, 0.9483149606299213, 0.9403070866141733, 0.9308818897637794, 0.9209212598425196, 0.9095118110236221, 0.8978503937007875, 0.8854488188976378, 0.8726929133858268, 0.8588031496062993, 0.8448031496062993, 0.8304173228346455, 0.816031496062992, 0.8016456692913385, 0.7873543307086615, 0.7734645669291338, 0.7595748031496062, 0.7456850393700789, 0.7318740157480317, 0.7184803149606298, 0.7052992125984251, 0.6933937007874016, 0.6814881889763781, 0.6695826771653544, 0.6578425196850394, 0.6474251968503938, 0.6370078740157481, 0.6265905511811023, 0.616291338582677, 0.6073622047244094, 0.5984330708661417, 0.589503937007874, 0.5806220472440944, 0.5726850393700788, 0.5647795275590551, 0.5578346456692913, 0.5508897637795276, 0.5439448818897639, 0.537];
+  // The saved 2027-01-01T04-43-27Z default RH profile, at 72 levels.
+  const RH_DEFAULT=[0.09, 0.1023943661971831, 0.1230281690140845, 0.14769014084507043, 0.17226760563380283, 0.19008450704225355, 0.22733802816901408, 0.2945915492957746, 0.38545070422535205, 0.48150704225352114, 0.5469577464788732, 0.6060422535211267, 0.6634788732394366, 0.7203098591549296, 0.7567183098591549, 0.7788732394366198, 0.795887323943662, 0.8088450704225352, 0.8127183098591548, 0.813, 0.8179295774647887, 0.8256760563380281, 0.833, 0.833, 0.8264929577464788, 0.8099154929577463, 0.7819577464788732, 0.743225352112676, 0.6941408450704227, 0.6405352112676055, 0.592661971830986, 0.5628591549295775, 0.5551126760563381, 0.5558169014084507, 0.5708450704225352, 0.6029859154929577, 0.6510140845070423, 0.6944084507042252, 0.7405070422535209, 0.7895211267605634, 0.8390985915492959, 0.8871549295774649, 0.9351830985915491, 0.972056338028169, 0.99, 0.99, 0.99, 0.9867323943661972, 0.9785211267605634, 0.9638028169014085, 0.9483521126760562, 0.9333661971830987, 0.9169577464788733, 0.8973661971830985, 0.8749014084507042, 0.8518309859154931, 0.8278309859154931, 0.8028873239436619, 0.7773239436619718, 0.753169014084507, 0.7248450704225353, 0.6875211267605637, 0.6362676056338031, 0.5611267605633798, 0.4686619718309862, 0.36112676056338056, 0.2447605633802819, 0.13940845070422553, 0.07664788732394373, 0.04398591549295776, 0.03232394366197183, 0.03];
   function pickBandSeed(current, avoid) {
     const blocked = new Set([Math.round(current), ...avoid.map(Math.round)]);
     let next = Math.floor(Math.random() * 1000);
@@ -901,30 +901,30 @@ const RH_LEVELS_DEFAULT = 128;
   const PRESETS = {
     'ice-pearl': {
       // The user's saved twilight configuration, taken from the
-      // 2027-01-01T04-20-52Z export.  This is the single default look.
+      // 2027-01-01T04-43-27Z export.  This is the single default look.
       label: '默认珠母',
       formationMode: 'physical',
-      sunAlt: -2.3, exposure: 1.9, exposureFollow: 0.80, cloudAlt: 23.5, cloudDepth: 4.5,
-      tauLog: -1.28, radiusLog: -0.10703, sigmaVar: 0.0, edgeSize: 0.21,
+      sunAlt: -1.7, exposure: 1.8, exposureFollow: 0.80, cloudAlt: 23.75, cloudDepth: 5.1,
+      tauLog: -1.16, radiusLog: -0.08303, sigmaVar: 0.0, edgeSize: 0.21,
       rhProfile: RH_DEFAULT.slice(),
-      rhLevels: 128,
-      humNoise: 0.24, rhNoiseSeed: 731, condGain: 0.7,
-      gwAmpM: 780, gwVertLen: 6.5, gwFineAmpM: 260, gwFineLength: 8.5,
-      liftNoiseAmpM: 40, liftNoiseScale: 24.0, liftNoiseVertRatio: 0.58,
-      bodyFollow: 0.75,
-      terrainAmpM: 560, terrainLength: 82, terrainWidth: 42,
-      terrainWaveLength: 86, terrainDir: 76, terrainCount: 3, terrainSkew: 0.55, rMinUm: 0.135,
-      cloudMode: 'volume', cloudSteps: 74, phase: 'ice', natFrac: 35,
-      windShear: 10, waveAmp: 0.9, waveLength: 22, waveDir: 8,
-      waveModes: 16, waveFreqSpread: 0.16, waveDirSpread: 24, waveJitter: 1.5,
+      rhLevels: 72,
+      humNoise: 0.3, rhNoiseSeed: 410, condGain: 1.07,
+      gwAmpM: 530, gwVertLen: 4.0, gwFineAmpM: 420, gwFineLength: 10.5,
+      liftNoiseAmpM: 570, liftNoiseScale: 11.5, liftNoiseVertRatio: 0.04,
+      bodyFollow: 0.66,
+      terrainAmpM: 1210, terrainLength: 27, terrainWidth: 22,
+      terrainWaveLength: 47, terrainDir: 89, terrainCount: 1, terrainSkew: 0.42, rMinUm: 0.05,
+      cloudMode: 'volume', cloudSteps: 128, phase: 'ice', natFrac: 35,
+      windShear: 10, waveAmp: 0.9, waveLength: 31, waveDir: 27,
+      waveModes: 16, waveFreqSpread: 0.36, waveDirSpread: 23, waveJitter: 1.5,
       billow: 0.4, turbulence: 0.64,
-      bandCount: 20, bandLength: 1.02, bandThickness: 1.18, bandAngle: -13.2,
+      bandCount: 44, bandLength: 1.02, bandThickness: 1.18, bandAngle: -13.2,
       bandSpread: 1.11, bandShape: 1.37, bandBias: 0.07, bandJitter: 0.94,
-      bandSeed: 649, bandSeed2: 321, bandSeed3: 811, bandLayers: 2,
-      seed: 375, morphScale: 22, morphElong: 0.85, morphWarp: 0.65,
+      bandSeed: 649, bandSeed2: 380, bandSeed3: 811, bandLayers: 3,
+      seed: 375, morphScale: 20, morphElong: 0.85, morphWarp: 0.65,
       morphDetail: 0.51, morphSlope: 3.3,
-      fov: 62.044443817138685, obsAlt: 0.01, camAz: -3.557152820602255, camAlt: 19.80953873093727,
-      renderScale: 0.4
+      fov: 47, obsAlt: 0.01, camAz: 20.730600900361424, camAlt: 18.348178366458775,
+      renderScale: 0.75
     }
   };
   const CAM_DEFAULT = { fov: 45.0, camAz: 0.0, camAlt: 12.0 };
@@ -935,9 +935,9 @@ const RH_LEVELS_DEFAULT = 128;
   const ATMOS_HAZE_HEIGHT_KM = 1.0;
 
   const S = Object.assign({
-    fov: 45.0, camAz: 0.0, camAlt: 12.0, obsAlt: 0.01, renderScale: 0.4,
+    fov: 45.0, camAz: 0.0, camAlt: 12.0, obsAlt: 0.01, renderScale: 0.75,
     natFrac: 35, sigmaVar: 0.009, edgeSize: 0.25, phase: 'ice', formationMode: 'physical', paused: false, hideUi: false,
-    bandLayers: 2
+    bandLayers: 3
   }, PRESETS['ice-pearl']);
   S.rhLevels = clamp(Math.round(Number(S.rhLevels)) || RH_LEVELS_DEFAULT, 2, RH_PROFILE_MAX);
   S.rhProfile = sanitizeRhProfile(S.rhProfile, S.rhLevels);
@@ -3547,7 +3547,7 @@ let lastExposureMeterAt = -1e9, exposureDirty = true;
     if (!canvas || !stage) return;
     const rect = stage.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
-    const scale = clamp(Number(S.renderScale) || 0.4, 0.2, 1.5);
+    const scale = clamp(Number(S.renderScale) || 0.75, 0.2, 1.5);
     const w = Math.max(1, Math.round(rect.width * dpr * scale));
     const h = Math.max(1, Math.round(rect.height * dpr * scale));
     if (w !== viewW || h !== viewH || canvas.width !== w || canvas.height !== h) {
@@ -3694,7 +3694,7 @@ let lastExposureMeterAt = -1e9, exposureDirty = true;
         syncUI(); dirty = true; return true;
       }
       S[id] = value; if (id === 'sunAlt' || id === 'obsAlt') skyDirty = true;
-      if (id === 'renderScale') { S.renderScale = clamp(Number(value) || 0.4, 0.2, 1.5); resizeCanvas(); }
+      if (id === 'renderScale') { S.renderScale = clamp(Number(value) || 0.75, 0.2, 1.5); resizeCanvas(); }
       syncUI(); dirty = true; return true;
     },
     bandDiagnostics() {
