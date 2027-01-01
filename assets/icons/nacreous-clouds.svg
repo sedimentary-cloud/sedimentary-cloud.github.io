@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<title>Nacreous Clouds</title>
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#9fe0ff"/><stop offset=".42" stop-color="#fff0dc"/><stop offset=".7" stop-color="#f4bfd7"/><stop offset="1" stop-color="#bcaef8"/></linearGradient></defs>
+<rect width="64" height="64" rx="15" fill="#08111b"/>
+<ellipse cx="32" cy="40" rx="25" ry="13" fill="#9fe0ff" opacity=".08"/>
+<path d="M8 42c8-12 17-16 26-12 7-11 17-10 23-3-6 1-9 5-10 11-14-5-26 0-39 4z" fill="url(#g)"/>
+</svg>

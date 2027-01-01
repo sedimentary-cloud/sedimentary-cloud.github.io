@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<title>Rainbow</title>
+<defs><linearGradient id="rb" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff8f83"/><stop offset=".22" stop-color="#ffc96b"/><stop offset=".44" stop-color="#a4e58f"/><stop offset=".66" stop-color="#77c8ff"/><stop offset=".84" stop-color="#9f98ff"/><stop offset="1" stop-color="#d39cff"/></linearGradient></defs>
+<rect width="64" height="64" rx="15" fill="#08111b"/>
+<circle cx="32" cy="36" r="26" fill="#6fc7ff" opacity=".06"/>
+<path d="M32 7C24.5 19.5 16 28.5 16 40a16 16 0 0 0 32 0c0-11.5-8.5-20.5-16-33z" fill="url(#rb)"/>
+<path d="M24.5 37.5c0 6 3.3 10 8.6 11.2" fill="none" stroke="#ffffff" stroke-opacity=".6" stroke-width="2.2" stroke-linecap="round"/>
+</svg>
