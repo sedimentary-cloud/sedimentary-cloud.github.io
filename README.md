@@ -30,15 +30,13 @@
 
 平行日光穿过六角冰晶的几何光学与物理光学模拟。
 
-![冰晶晕的几何光学模式](assets/ice-halo-geometry.png)
-
 ![圆形视野中的冰晶晕物理光学光谱投影](assets/ice-halo-pgom.png?v=2)
 
 ## 水滴彩虹
 
 阳光穿过水滴的折射、反射与色散，可调雨滴、太阳与光谱。
 
-![水滴彩虹页面](assets/rainbow.png)
+![圆形视野中的水滴彩虹环与色散](assets/rainbow.png?v=2)
 
 ## 发散光冰晕
 
