@@ -44,7 +44,7 @@
 
 把太阳换成近处灯光，观察有限距离光源照在冰晶上的冰晕。
 
-![发散光冰晕页面](assets/divergent-halo.png)
+![圆形鱼眼视野中的发散光冰晕](assets/divergent-halo.png)
 
 ## 冰晶焦散 · v2
 
