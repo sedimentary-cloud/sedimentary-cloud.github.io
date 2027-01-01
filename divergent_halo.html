@@ -271,6 +271,12 @@ button:disabled{opacity:.4;cursor:not-allowed}
       <div class="secBody">
         <div id="crystalList"></div>
         <div class="hint" id="cryWeightHint">权重决定光线分配比例：占比 = 权重 / 权重之和（例如 1:1 = 各 50%）</div>
+        <div class="btns">
+          <button id="btnCryExport" type="button" title="导出全部冰晶的形状、取向与侧面面距（halo-crystals v1 JSON）">导出冰晶设置</button>
+          <button id="btnCryImport" type="button" title="从 JSON 文件导入并整体替换当前冰晶列表；本页不支持灰体，导入时会跳过并提示">导入冰晶设置</button>
+        </div>
+        <input id="fileCryImport" type="file" accept=".json,application/json" style="display:none" aria-label="选择冰晶设置 JSON 文件">
+        <div class="hint" id="cryIOStatus" role="status" aria-live="polite"></div>
         <canvas id="crystalPrev"></canvas>
         <div id="crystalEditor"></div>
       </div>
@@ -313,299 +319,12 @@ button:disabled{opacity:.4;cursor:not-allowed}
   </aside>
 </div>
 
-<!-- 共享内核源：单一源 + 转译（见主脚本 buildKernelSources）。
-     方言约定：@f = float 类型标注（JS 侧去掉、GLSL 侧变 float）；func 关键字在 GLSL 侧变 float。
+<script src="assets/halo/crystal.js"></script>
+<script src="assets/halo/kernel.js"></script>
+<!-- 页面专用放置内核 kernPlace。共享的晶体/取向模型与几何光学追迹内核位于
+     assets/halo/crystal.js、assets/halo/kernel.js；此处保留受限方言说明：
+     @f = float 标注（JS 侧去掉、GLSL 侧变 float）；func 关键字在 GLSL 侧变 float；
      只允许标量运算与 return，保证两语言语法等价。 -->
-<script type="text/kernel" id="kernShared">
-function fresnel2(@f ci, @f ct, @f rr){
-  @fv Rs = (rr*ci - ct)/(rr*ci + ct);
-  @fv Rp = (ci - rr*ct)/(ci + rr*ct);
-  return 0.5*(Rs*Rs + Rp*Rp);
-}
-
-// ── 锥内强度剖面（柔边）──
-// t = 0 在锥轴、t = 1 在锥边；soft ∈ [0,1] 表示"边缘多宽的一段做平滑衰减"。
-// 边缘 soft 段使用 smoothstep(u)^pwr；pwr>1 时外缘更暗、能量更向中心收。
-// amp 是预先按 ∫_0^1 smoothstep(u)^pwr du 计算好的平台高度，保证总光通量不变。
-// soft = 0 时直接返回 1.0（逐位恒等，既有场景完全不受影响）。
-function kCapProfile(@f t, @f soft, @f pwr, @f amp){
-  if(!(soft > 0.0)) return 1.0;
-  if(t <= 1.0 - soft) return amp;
-  @fv u = (1.0 - t)/soft;
-  u = min(max(u, 0.0), 1.0);
-  @fv s = u*u*(3.0 - 2.0*u);
-  if(abs(pwr - 1.0) < 1e-6) return amp*s;
-  return amp*pow(s, pwr);
-}
-
-// ── 取向：滚转（锁定高斯 或 均匀）──
-func kSampleRoll(@i rollMode, @f rollMean, @f rollStd){
-  if(rollMode == 1){
-    @fv u1 = max(rnd(), 1e-7);
-    @fv u2 = rnd();
-    return rollMean + rollStd*sqrt(-2.0*log(u1))*cos(6.283185307179586*u2);
-  }
-  if(rollMode == 2){
-    // 对称拉普拉斯，b 与天顶的拉普拉斯同一标定（b = 0.4636σ）
-    @fv b = max(0.4636*rollStd, 1e-6);
-    @fv uu = rnd() - 0.5;
-    @fv sgn = (uu >= 0.0) ? 1.0 : -1.0;
-    @fv au = min(abs(uu)*2.0, 0.999999);
-    return rollMean - b*sgn*log(1.0 - au);
-  }
-  return 6.283185307179586*rnd();
-}
-
-// ── 取向：天顶角（折叠高斯提议 + sinθ 接受）──
-func kSampleZen(@f zenMean, @f zenStd){
-  @fv L = 1.5707963267948966 - zenMean;
-  @fv sg = max(zenStd, 1e-6);
-  @fv thMax = min(1.5707963267948966, zenMean + 3.0*sg);
-  @fv sinMax = max(1e-6, sin(thMax));
-  @fv th = zenMean;
-  for(@iv i=0;i<64;i++){
-    @fv u1 = max(rnd(), 1e-7);
-    @fv u2 = rnd();
-    @fv g = sqrt(-2.0*log(u1))*cos(6.283185307179586*u2);
-    th = 1.5707963267948966 - (L + sg*g);
-    th = th - 6.283185307179586*floor(th/6.283185307179586);
-    if(th < 0.0) th = th + 6.283185307179586;
-    if(th > 3.141592653589793) th = 6.283185307179586 - th;
-    if(rnd()*sinMax <= sin(th)) break;
-  }
-  return th;
-}
-
-// 拉普拉斯天顶分布：形状与 kSampleZen 完全同构，只把高斯变量换成拉普拉斯变量。
-// 尺度 b = 0.4636σ，使等效展宽与高斯支一致（高斯支因 sinθ 加权退化成 Rayleigh，有效 std ≈ 0.655σ；
-// 拉普拉斯经同样加权后 std = b√2，取 b√2 = 0.655σ 即 b = 0.4636σ）。
-func kSampleZenL(@f zenMean, @f zenStd){
-  @fv L = 1.5707963267948966 - zenMean;
-  @fv b = max(0.4636*zenStd, 1e-6);
-  @fv thMax = min(1.5707963267948966, zenMean + 8.0*b);
-  @fv sinMax = max(1e-6, sin(thMax));
-  @fv th = zenMean;
-  for(@iv i=0;i<64;i++){
-    @fv u1 = rnd() - 0.5;
-    @fv sgn = (u1 >= 0.0) ? 1.0 : -1.0;
-    @fv au = min(abs(u1)*2.0, 0.999999);
-    @fv x = -b*sgn*log(1.0 - au);
-    th = 1.5707963267948966 - (L + x);
-    th = th - 6.283185307179586*floor(th/6.283185307179586);
-    if(th < 0.0) th = th + 6.283185307179586;
-    if(th > 3.141592653589793) th = 6.283185307179586 - th;
-    if(rnd()*sinMax <= sin(th)) break;
-  }
-  return th;
-}
-
-// ── 梯形面（金字塔侧面，退化时即底面棱）上面积均匀取点；结果写入 shim 寄存器 trapX/Y/Z ──
-proc kSampleTrap(@f a0x, @f a0y, @f a0z, @f a1x, @f a1y, @f a1z,
-                 @f b0x, @f b0y, @f b0z, @f b1x, @f b1y, @f b1z, @f r1, @f r2){
-  @fv w0 = sqrt((a1x-a0x)*(a1x-a0x) + (a1y-a0y)*(a1y-a0y) + (a1z-a0z)*(a1z-a0z));
-  @fv w1 = sqrt((b1x-b0x)*(b1x-b0x) + (b1y-b0y)*(b1y-b0y) + (b1z-b0z)*(b1z-b0z));
-  @fv dw = w1 - w0;
-  @fv ss = r1;
-  if(abs(dw) >= 1e-6) ss = (-w0 + sqrt(max(w0*w0 + r1*(w1*w1 - w0*w0), 0.0)))/dw;
-  @fv e0x = a0x + (b0x-a0x)*ss, e0y = a0y + (b0y-a0y)*ss, e0z = a0z + (b0z-a0z)*ss;
-  @fv e1x = a1x + (b1x-a1x)*ss, e1y = a1y + (b1y-a1y)*ss, e1z = a1z + (b1z-a1z)*ss;
-  trapX = e0x + (e1x-e0x)*r2;
-  trapY = e0y + (e1y-e0y)*r2;
-  trapZ = e0z + (e1z-e0z)*r2;
-}
-
-// ── 单条光线的冰晶追迹：返回出口槽数（0 = 被拒）──
-// 依赖 shim：rnd() fr(x) planeX/Y/Z/D(i) areaOf(i) projSet/Get(i) emit(slot,x,y,z,w) trapX/Y/Z
-func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
-                   @f S, @f A, @f h2, @f zTop, @f zBot, @f aTop, @f aBot,
-                   @i faceCount, @i hits, @i K, @f wmin,
-                   @i zenMode, @f zenMean, @f zenStd,
-                   @i rollMode, @f rollMean, @f rollStd, @f capScale, @f capT, @f capSoft,
-                   @f capSoftPow, @f capSoftAmp){
-  // 取向采样：顺序必须是 roll → zen → az（与两侧旧实现一致）
-  @fv roll = kSampleRoll(rollMode, rollMean, rollStd);
-  @fv zen = zenMean;
-  @fv az = 0.0;
-  if(zenMode == 0){
-    zen = acos(min(max(2.0*rnd() - 1.0, -1.0), 1.0));
-    az = 6.283185307179586*rnd();
-  } else if(zenMode == 1){
-    az = 6.283185307179586*rnd();
-  } else {
-    zen = (zenMode == 3) ? kSampleZenL(zenMean, zenStd) : kSampleZen(zenMean, zenStd);
-    az = 6.283185307179586*rnd();
-  }
-  zen = min(max(zen, 0.0), 3.141592653589793);
-  // 取向基（与 Lumice 一致）：R = Rz(az-π)·Ry(-θ)·Rz(roll)
-  @fv ca = cos(az - 3.141592653589793), cn = sin(az - 3.141592653589793);
-  @fv czen = cos(zen), szen = sin(zen);
-  @fv crr = cos(roll), srr = sin(roll);
-  @fv bxx = ca*czen*crr - cn*srr, bxy = cn*czen*crr + ca*srr, bxz = szen*crr;
-  @fv byx = -ca*czen*srr - cn*crr, byy = -cn*czen*srr + ca*crr, byz = -szen*srr;
-  @fv sax = -ca*szen, say = -cn*szen, saz = czen;
-  @fv dcx = fr(bxx*dirx + bxy*diry + bxz*dirz);
-  @fv dcy = fr(byx*dirx + byy*diry + byz*dirz);
-  @fv dcz = fr(sax*dirx + say*diry + saz*dirz);
-  // 入射面：按 cos·面积 抽
-  @fv ssum = 0.0;
-  for(@iv i=0;i<20;i++){
-    if(i >= faceCount){ projSet(i, 0.0); continue; }
-    @fv nx = planeX(i), ny = planeY(i), nz = planeZ(i);
-    @fv dp = -(dcx*nx + dcy*ny + dcz*nz);
-    if(dp > 0.0){
-      @fv p = dp*areaOf(i);
-      projSet(i, p);
-      ssum = ssum + p;
-    } else {
-      projSet(i, 0.0);
-    }
-  }
-  if(ssum <= 1e-12) return 0.0;
-  @fv pick = rnd()*ssum;
-  @iv fi = faceCount - 1;
-  for(@iv i=0;i<20;i++){
-    if(i >= faceCount) continue;
-    pick = pick - projGet(i);
-    if(pick <= 0.0){ fi = i; break; }
-  }
-  @fv nfx = planeX(fi), nfy = planeY(fi), nfz = planeZ(fi);
-  // 入射点
-  @fv px = 0.0, py = 0.0, pz = 0.0;
-  @fv Rv = A/cos(0.5235987755982988);
-  @fv Rtop = aTop/cos(0.5235987755982988);
-  @fv Rbot = aBot/cos(0.5235987755982988);
-  // 按"面类型"分支（与 Lumice 的槽位语义一致），不再按索引区间猜类型
-  @iv kind = kindOf(fi);
-  if(polyOn() != 0){
-    // faceD 生效时，按实际面多边形做扇形三角剖分的面积均匀采样
-    @iv nv = polyCount(fi);
-    @fv pu = rnd();
-    @iv tri = nv - 3;
-    for(@iv t=0;t<18;t++){
-      if(t < nv-2 && pu <= polyCdfAt(fi,t)){ tri = t; break; }
-    }
-    if(tri < 0) tri = 0;
-    @fv u1 = rnd(), u2 = rnd();
-    @fv sq = sqrt(u1);
-    @fv w0 = 1.0 - sq, w1 = sq*(1.0 - u2), w2 = sq*u2;
-    @fv v0x = polyVX(fi,0), v0y = polyVY(fi,0), v0z = polyVZ(fi,0);
-    @fv v1x = polyVX(fi,tri+1), v1y = polyVY(fi,tri+1), v1z = polyVZ(fi,tri+1);
-    @fv v2x = polyVX(fi,tri+2), v2y = polyVY(fi,tri+2), v2z = polyVZ(fi,tri+2);
-    px = v0x*w0 + v1x*w1 + v2x*w2;
-    py = v0y*w0 + v1y*w1 + v2y*w2;
-    pz = v0z*w0 + v1z*w1 + v2z*w2;
-  } else if(kind == 0){
-    @fv t = float(fi)*1.0471975511965976;
-    @fv ct = cos(t), stt = sin(t);
-    @fv e = (2.0*rnd() - 1.0)*(A*0.5773502691896258);
-    px = ct*A - stt*e; py = stt*A + ct*e; pz = h2*(rnd() - 0.5);
-  } else if(kind >= 20){
-    @iv k2 = kind - 20;
-    @fv t0b = float(k2)*1.0471975511965976 - 0.5235987755982988;
-    @fv t1b = t0b + 1.0471975511965976;
-    kSampleTrap(Rv*cos(t0b), Rv*sin(t0b), -0.5*h2, Rv*cos(t1b), Rv*sin(t1b), -0.5*h2,
-                Rbot*cos(t0b), Rbot*sin(t0b), zBot, Rbot*cos(t1b), Rbot*sin(t1b), zBot, rnd(), rnd());
-    px = trapX; py = trapY; pz = trapZ;
-  } else if(kind >= 10){
-    @iv k = kind - 10;
-    @fv t0 = float(k)*1.0471975511965976 - 0.5235987755982988;
-    @fv t1 = t0 + 1.0471975511965976;
-    kSampleTrap(Rv*cos(t0), Rv*sin(t0), 0.5*h2, Rv*cos(t1), Rv*sin(t1), 0.5*h2,
-                Rtop*cos(t0), Rtop*sin(t0), zTop, Rtop*cos(t1), Rtop*sin(t1), zTop, rnd(), rnd());
-    px = trapX; py = trapY; pz = trapZ;
-  } else {
-    @fv kf = floor(rnd()*6.0);
-    @fv th0 = (30.0 + 60.0*kf)*0.017453292519943295;
-    @fv th1 = (30.0 + 60.0*(kf + 1.0))*0.017453292519943295;
-    @fv aa = aBot, zz = zBot;
-    if(kind == 1){ aa = aTop; zz = zTop; }
-    @fv Rr = aa/cos(0.5235987755982988);
-    @fv uu = sqrt(rnd()), vr = rnd();
-    px = Rr*cos(th0)*(1.0 - uu) + Rr*cos(th1)*(uu*(1.0 - vr));
-    py = Rr*sin(th0)*(1.0 - uu) + Rr*sin(th1)*(uu*(1.0 - vr));
-    pz = zz;
-  }
-  // capScale：球冠 vs 全天球的面积补偿（几何量）；capProf：锥内强度剖面（光度量）。
-  // 两者显式分开，调几何时不会误改强度。
-  @fv capProf = kCapProfile(capT, capSoft, capSoftPow, capSoftAmp);
-  @fv w = ssum/(S*0.5)*capScale*capProf;
-  // 入口折射 + 外反射
-  @fv cos0 = fr(dcx*nfx + dcy*nfy + dcz*nfz);
-  @fv rr0 = 1.0/nrefr;
-  @fv ci0 = max(abs(cos0), 1e-7);
-  @fv ct0 = sqrt(max(0.0, 1.0 - rr0*rr0*(1.0 - ci0*ci0)));
-  @fv sq0 = ct0/ci0;
-  @fv R0 = fresnel2(ci0, ct0, rr0);
-  @fv rx = fr(dcx - 2.0*cos0*nfx), ry = fr(dcy - 2.0*cos0*nfy), rz = fr(dcz - 2.0*cos0*nfz);
-  emit(0, fr(bxx*rx + byx*ry + sax*rz),
-          fr(bxy*rx + byy*ry + say*rz),
-          fr(bxz*rx + byz*ry + saz*rz),
-          fr(w*R0));
-  @fv fdx = rr0*dcx - (rr0 - sq0)*cos0*nfx;
-  @fv fdy = rr0*dcy - (rr0 - sq0)*cos0*nfy;
-  @fv fdz = rr0*dcz - (rr0 - sq0)*cos0*nfz;
-  @fv dl0 = sqrt(fdx*fdx + fdy*fdy + fdz*fdz);
-  if(!(dl0 > 0.0)) dl0 = 1.0;
-  fdx = fdx/dl0; fdy = fdy/dl0; fdz = fdz/dl0;
-  w = w*(1.0 - R0);
-  // 内部多次反射
-  @iv slot = 1;
-  for(@iv b=0;b<12;b++){
-    if(b >= hits || slot >= K) break;
-    if(w < wmin) break;
-    @fv best = 1e30;
-    @iv bi = -1;
-    for(@iv i2=0;i2<20;i2++){
-      @fv nx = planeX(i2), ny = planeY(i2), nz = planeZ(i2);
-      @fv den = fdx*nx + fdy*ny + fdz*nz;
-      @fv num = planeD(i2) - (px*nx + py*ny + pz*nz);
-      // 无分支：den 非正或面索引越界时给一个不可能被选中的 t，避免 GPU 上的分支发散
-      @fv tt = (den > 1e-9) ? num/den : 1e30;
-      // 相对容差：两个面几乎等距时（薄片里常见）不让 fp32 的末位差异翻转选择，
-      // 谁先出现就取谁，保证 GPU 与 CPU 选出同一个面
-      @fv take = (i2 < faceCount && tt > 1e-7 && tt < best*(1.0 - 1e-6)) ? 1.0 : 0.0;
-      best = (take > 0.5) ? tt : best;
-      bi = (take > 0.5) ? i2 : bi;
-    }
-    if(bi < 0) break;
-    px = px + fdx*best; py = py + fdy*best; pz = pz + fdz*best;
-    @fv nbx = planeX(bi), nby = planeY(bi), nbz = planeZ(bi);
-    @fv cb = fdx*nbx + fdy*nby + fdz*nbz;
-    if(cb <= 0.0) break;
-    // 把交点重新投回刚离开的平面：fp32 下 p 相对平面的偏移会累积到 1e-7 量级，
-    // 下一次求交时 (d - p·n) 正是两个相近数相减，会把 t 判成 0 或负值而漏掉出射面
-    @fv rp = (px*nbx + py*nby + pz*nbz) - planeD(bi);
-    px = px - nbx*rp; py = py - nby*rp; pz = pz - nbz*rp;
-    @fv rr1 = nrefr;
-    @fv ci1 = min(max(cb, 1e-7), 1.0);
-    @fv ct2 = 1.0 - rr1*rr1*(1.0 - ci1*ci1);
-    // 全反射判据留 1e-6 余量：临界角附近 ct2 本就在 0 附近，fp32 会把它误判成全反射
-    // 注意：这里不能用 continue —— 某些驱动在"双条件 for + continue"下会直接跳出循环，
-    // 导致后续出射槽整段丢失（锥面小角度时表现为 GPU 只追一次交互）
-    if(ct2 > -1e-6){
-      @fv ct1 = sqrt(max(ct2, 0.0));
-      @fv sbn = ct1/ci1;
-      @fv R1 = fresnel2(ci1, ct1, rr1);
-      @fv ox = rr1*fdx - (rr1 - sbn)*cb*nbx;
-      @fv oy = rr1*fdy - (rr1 - sbn)*cb*nby;
-      @fv oz = rr1*fdz - (rr1 - sbn)*cb*nbz;
-      @fv ol = sqrt(ox*ox + oy*oy + oz*oz);
-      if(!(ol > 0.0)) ol = 1.0;
-      emit(slot, bxx*(ox/ol) + byx*(oy/ol) + sax*(oz/ol),
-                 bxy*(ox/ol) + byy*(oy/ol) + say*(oz/ol),
-                 bxz*(ox/ol) + byz*(oy/ol) + saz*(oz/ol),
-                 w*(1.0 - R1));
-      slot = slot + 1;
-      w = w*R1;
-    }
-    fdx = fdx - 2.0*cb*nbx; fdy = fdy - 2.0*cb*nby; fdz = fdz - 2.0*cb*nbz;
-    @fv dl2 = sqrt(fdx*fdx + fdy*fdy + fdz*fdz);
-    if(!(dl2 > 0.0)) dl2 = 1.0;
-    fdx = fdx/dl2; fdy = fdy/dl2; fdz = fdz/dl2;
-  }
-  return float(slot);
-}
-</script>
 
 <script type="text/kernel" id="kernPlace">// ── 盒子出射距离（消光用）──
 func kBoxExitT(@f px, @f py, @f pz, @f dx, @f dy, @f dz,
@@ -617,7 +336,7 @@ func kBoxExitT(@f px, @f py, @f pz, @f dx, @f dy, @f dz,
   return t;
 }
 // kPlaceOne 的闭合会绕 z 旋转入射方向 s；锥内柔边剖面必须在旋转后的真实入射
-// 方向上求值。kernShared 的 kCapProfile 同名函数不进入 splat shader，这里保留
+// 方向上求值。共享追迹内核的 kCapProfile 同名函数不进入 splat shader，这里保留
 // 一份纯标量实现（公式与 kCapProfile 完全一致）。
 func kPlaceCapProfile(@f t, @f soft, @f pwr, @f amp){
   if(!(soft > 0.0)) return 1.0;
@@ -838,6 +557,7 @@ let W = 0, H = 0, acc = null, raysDone = 0, running = false;
 let gnd = null, gndSrc = null, gndCum = new Float32Array(9);
 let planes = null, areas = null, faceCount = 8, A = 0.433, h2 = 1.2, zTop = 0.6, zBot = -0.6, aTop = 0.433, aBot = 0.433, S = 4.9;
 let hits = 6, K = 4, wmin = 1e-4;
+let zenLaplaceScale = 0.7071067811865476;
 let zenMode = 0, zenMean = 0, zenStd = 0;
 let rollMode = 0, rollMean = 0, rollStd = 0;
 let bandR = null, bandG = null, bandB = null, bandN = null, nB = 9;
@@ -886,6 +606,7 @@ function setup(c){
   cryTotal=cw||1; curCry=-1;
   useCrystal(0);
   hits = c.hits; K = c.k; wmin = c.wmin;
+  zenLaplaceScale = c.zenLaplaceScale === undefined ? 0.7071067811865476 : c.zenLaplaceScale;
   bandR = new Float32Array(c.bandR); bandG = new Float32Array(c.bandG);
   bandB = new Float32Array(c.bandB); bandN = new Float32Array(c.bandN); nB = c.bandR.length;
   camAlt = c.camAlt; camAz = c.camAz; fov = c.fov; lens = c.lens;
@@ -946,15 +667,6 @@ function selectSource(i){
   curSrc = srcList[i];
 }
 
-// ---- 晶体几何（与平行光版本一致） ----
-function sampleTrap(A0,A1,B0,B1,r1,r2,w0,w1){
-  const dw = w1 - w0;
-  const s = Math.abs(dw) < 1e-6 ? r1 : (-w0 + Math.sqrt(Math.max(w0*w0 + r1*(w1*w1-w0*w0), 0)))/dw;
-  const e0x = A0[0] + (B0[0]-A0[0])*s, e0y = A0[1] + (B0[1]-A0[1])*s, e0z = A0[2] + (B0[2]-A0[2])*s;
-  const e1x = A1[0] + (B1[0]-A1[0])*s, e1y = A1[1] + (B1[1]-A1[1])*s, e1z = A1[2] + (B1[2]-A1[2])*s;
-  return [e0x + (e1x-e0x)*r2, e0y + (e1y-e0y)*r2, e0z + (e1z-e0z)*r2];
-}
-
 // ---- 共享内核的 JS shim（单一源转译）----
 const kProj = new Float32Array(32);
 let trapX=0, trapY=0, trapZ=0;
@@ -1009,7 +721,7 @@ function diagSample(phi, bv, J, wfac){
 function traceCrystal(dirx, diry, dirz, nrefr, outN){
   const n = kTraceCrystal(dirx, diry, dirz, nrefr,
     S, A, h2, zTop, zBot, aTop, aBot, faceCount, hits, K, wmin,
-    zenMode, zenMean, zenStd, rollMode, rollMean, rollStd, curCapScale, curCapT, curCapSoft,
+    zenMode, zenMean, zenStd, zenLaplaceScale, rollMode, rollMean, rollStd, curCapScale, curCapT, curCapSoft,
     curCapPow, curCapAmp);
   if(F32){
     for(let k=0;k<n;k++){
@@ -1295,38 +1007,19 @@ self.onmessage = function(e){
    生成路网路灯+城市上射。它是一段独立 <script>（文件末尾），工具模式下主界面不启动。
    ========================================================================== */
 const DEG = Math.PI/180;
+const { polyFromPlanes, polyFaceArea } = HaloCrystal;
+// 共享内核的拉普拉斯天顶宽度：b = σ/√2（与高斯同方差）。
+const ZEN_LAPLACE_SCALE = HaloCrystal.ZEN_LAPLACE_SCALE;
 // ?omstool=1：整页切到「灯光地图生成器」——一个与渲染界面完全隔离的隐藏工具
 // （文件末尾那段 <script>），主界面在工具模式下不会启动。
 const OMSTOOL = /[?&]omstool=1/.test(location.search);
 // ================= §1 常量与工具 =================
 const $ = id => document.getElementById(id);
 
-// ---- 共享内核源 → 两侧代码（单一源 + 转译）----
-// 方言：@f = float 标注；func 关键字在 GLSL 侧变 float；只允许标量与 return。
-function kernelToJS(src){
-  const MATH = 'const sqrt=Math.sqrt,abs=Math.abs,min=Math.min,max=Math.max,cos=Math.cos,sin=Math.sin,'
-             + 'acos=Math.acos,atan2=Math.atan2,asin=Math.asin,pow=Math.pow,log=Math.log,exp=Math.exp,floor=Math.floor,float=(x)=>x;\n';
-  return MATH + src
-    .replace(/@fv /g, 'let ')
-    .replace(/@iv /g, 'let ')
-    .replace(/@bv /g, 'let ')
-    .replace(/@f /g, '')
-    .replace(/@i /g, '')
-    .replace(/\bproc\b/g, 'function')
-    .replace(/\bfunc\b/g, 'function');
-}
-function kernelToGLSL(src){
-  return src
-    .replace(/@f /g, 'float ')
-    .replace(/\bconst\b/g, 'float')
-    .replace(/@fv /g, 'float ')
-    .replace(/@iv /g, 'int ')
-    .replace(/@bv /g, 'bool ')
-    .replace(/@i /g, 'int ')
-    .replace(/\bproc\b/g, 'void')
-    .replace(/\bfunc(?:tion)?\b/g, 'float');
-}
-const KERNEL_SRC = (()=>{ const el=document.getElementById('kernShared'); return el ? el.textContent : ''; })();
+// 共享内核转译器（assets/halo/kernel.js）
+const kernelToJS = HaloKernel.kernelToJS;
+const kernelToGLSL = HaloKernel.kernelToGLSL;
+const KERNEL_SRC = HaloKernel.traceSrc;
 const KERNEL_PLACE_SRC = (()=>{ const el=document.getElementById('kernPlace'); return el ? el.textContent : ''; })();
 const KERNEL_JS = kernelToJS(KERNEL_SRC + '\n' + KERNEL_PLACE_SRC);   // worker 两块都要（一次转译，别名只注入一次）
 const KERNEL_TRACE_GLSL = kernelToGLSL(KERNEL_SRC);                        // 只进 trace VS
@@ -1459,21 +1152,10 @@ function sceneXiwu(){
 // ===== XIWU-DATA:END =====
 
 // ================= §2 状态 =================
-// 与 Lumice 对齐：zenith 是 c 轴与竖直方向的夹角（plate=0°、column=90°）；
-// column/plate 的 roll 均匀，parry/lowitz 额外叠加 roll 的高斯（“锁定滚转”）。
-const ORIENT_PRESETS = {
-  column: { label:'柱状 column',  short:'柱状',  type:0, height:1.2, upper:0.3, lower:0.3, wedge:28,
-            zenMode:2, zenMean:90, zenStd:1.5, rollMode:0, rollMean:0, rollStd:0 },
-  plate:  { label:'片状 plate',   short:'片状',   type:0, height:0.2, upper:0.3, lower:0.3, wedge:28,
-            zenMode:2, zenMean:0,  zenStd:1.5, rollMode:0, rollMean:0, rollStd:0 },
-  parry:  { label:'Parry',        short:'Parry',        type:0, height:1.2, upper:0.3, lower:0.3, wedge:28,
-            zenMode:2, zenMean:90, zenStd:1.5, rollMode:1, rollMean:0, rollStd:1 },
-  // Lumice 默认：Lowitz 的天顶高斯在极点但很宽（σ=40°），roll 锁定（σ=1°）
-  lowitz: { label:'Lowitz',       short:'Lowitz',       type:0, height:0.2, upper:0.3, lower:0.3, wedge:28,
-            zenMode:2, zenMean:0,  zenStd:40,  rollMode:1, rollMean:0, rollStd:1 },
-  random: { label:'随机取向',      short:'随机',      type:0, height:1.2, upper:0.3, lower:0.3, wedge:28,
-            zenMode:0, zenMean:0,  zenStd:0,   rollMode:0, rollMean:0, rollStd:0 },
-};
+// zenith 是 c 轴与竖直方向的夹角（plate=0°、column=90°）；column/plate 的 roll 均匀，
+// parry/lowitz 额外叠加 roll 的高斯（“锁定滚转”）。预设表来自共享晶体模型，
+// 四个取向预设的天顶分布统一为拉普拉斯。
+const ORIENT_PRESETS = HaloCrystal.presets('divergent');
 function defaultSources(n){
   let st=987654321;
   const rnd=()=>{ st=(Math.imul(st,1664525)+1013904223)>>>0; return st/4294967296; };
@@ -2149,163 +1831,10 @@ function sourceAxis(s){
 }
 
 let crystalSets=[];
-// 多边形面积（pts 已按环绕排序，n 为该面法向）
-function polyFaceArea(pts, n){
-  let ax=0, ay=0, az=0;
-  for(let i=0;i<pts.length;i++){
-    const p=pts[i], q=pts[(i+1)%pts.length];
-    ax+=p[1]*q[2]-p[2]*q[1];
-    ay+=p[2]*q[0]-p[0]*q[2];
-    az+=p[0]*q[1]-p[1]*q[0];
-  }
-  return 0.5*Math.abs(ax*n[0]+ay*n[1]+az*n[2]);
-}
-// 顶/底面不是独立参数：由高/宽比 L/D 与当前各侧面的实际面距自动推导。
-// 六个竖直侧面的平均面距决定实际直径；棱锥再取上/下锥面的平均锥顶高度，
-// 按上/下锥高比例截出顶/底面。返回的距离均为正值，aTop/aBot 供入口采样使用。
-function deriveFaceCaps(pl, pyr, aspect, upper, lower, wedgeRad, Aref){
-  let sumSide = 0;
-  for(let i=0;i<6;i++) sumSide += pl[i*4+3];
-  const sideMean = sumSide/6;
-  const H = aspect * sideMean / Aref;   // 中央柱高 = (L/D) × 实际直径；Aref=√3/4 对应单位直径
-  if(!pyr) return { top:H*0.5, bottom:H*0.5, aTop:sideMean, aBot:sideMean };
-  const sw = Math.sin(wedgeRad), tw = Math.tan(wedgeRad);
-  if(!(sw>1e-9) || !(tw>1e-9)) return { top:H*0.5, bottom:H*0.5, aTop:sideMean, aBot:sideMean };
-  let sumUp = 0, sumLo = 0;
-  for(let k=0;k<6;k++){ sumUp += pl[(6+k)*4+3]; sumLo += pl[(12+k)*4+3]; }
-  const upApex = (sumUp/6)/sw, loApex = (sumLo/6)/sw;   // 上/下锥顶到中心的距离
-  const top = H*0.5 + (upper>0 ? upper*(upApex - H*0.5) : 0);
-  const bottom = H*0.5 + (lower>0 ? lower*(loApex - H*0.5) : 0);
-  return { top, bottom,
-    aTop: Math.max(0, Math.min(sideMean, (upApex - top)*tw)),
-    aBot: Math.max(0, Math.min(sideMean, (loApex - bottom)*tw)) };
-}
-function buildCrystalData(c){
-  const A=Math.sqrt(3)/4, h2=c.height;
-  // 锥高为 0 时退化成棱柱：面表/面数/入口采样与棱柱完全一致，
-  // 否则 12 个面积为 0 的退化斜面仍留在面表里，近掠射光线会在「退化斜面 vs 顶盖」
-  // 之间挑到不同的面，导致同样几何的锥面与棱柱渲染结果不一致
-  let pyr = c.type===1;
-  if(pyr && !(c.upper>1e-9) && !(c.lower>1e-9)) pyr = false;
+// 晶体几何、面距、顶底盖推导与多边形采样统一在 assets/halo/crystal.js。
+// 保留本函数名以沿用页面内现有调用点。
+function buildCrystalData(c){ return HaloCrystal.buildCrystalData(c); }
 
-  const h1 = pyr?c.upper:0, h3 = pyr?c.lower:0;
-  const w=c.wedge*DEG, sw=Math.sin(w), cw=Math.cos(w), tw=Math.tan(w);
-  const zTop=h2*0.5 + (h1>0? h1*A/tw:0), zBot=-h2*0.5 - (h3>0? h3*A/tw:0);
-  const aTop=A-(zTop-h2*0.5)*tw, aBot=A-((-h2*0.5)-zBot)*tw;
-  // 面距（faceD）生效时，入口采样改用 polyFromPlanes 得到的实际面多边形：
-  // polyN[i] 顶点数、polyV[(i*20+k)*3] 第 k 个顶点、polyCdf[i*18+t] 扇形三角剖分的归一化面积 CDF。
-  const d={planes:new Float32Array(80), areas:new Float32Array(20),
-           A, h2, zTop, zBot, aTop, aBot, S:0, faceCount:8, isPyr:pyr?1:0,
-           polyMode:0, polyN:new Uint8Array(20), polyV:new Float32Array(20*20*3), polyCdf:new Float32Array(20*18)};
-  d.planes.fill(0); d.areas.fill(0);
-  for(let k=0;k<6;k++){
-    const t=k*60*DEG, ct=Math.cos(t), st=Math.sin(t);
-    d.planes[k*4]=ct; d.planes[k*4+1]=st; d.planes[k*4+2]=0; d.planes[k*4+3]=A;
-  }
-  const side=2*A*TAN30, latArea=side*h2;
-  if(!pyr){
-    d.faceCount=8;
-    d.planes[24]=0; d.planes[25]=0; d.planes[26]=1; d.planes[27]=zTop;
-    d.planes[28]=0; d.planes[29]=0; d.planes[30]=-1; d.planes[31]=-zBot;
-    const cap=2*Math.sqrt(3)*aTop*aTop;
-    for(let k=0;k<6;k++) d.areas[k]=latArea;
-    d.areas[6]=cap; d.areas[7]=cap;
-    d.S=6*latArea+2*cap;
-  } else {
-    d.faceCount=20;
-    for(let k=0;k<6;k++){
-      const t=k*60*DEG, ct=Math.cos(t), st=Math.sin(t);
-      d.planes[(6+k)*4]=ct*cw; d.planes[(6+k)*4+1]=st*cw; d.planes[(6+k)*4+2]=sw; d.planes[(6+k)*4+3]=A*cw+h2*0.5*sw;
-      d.planes[(12+k)*4]=ct*cw; d.planes[(12+k)*4+1]=st*cw; d.planes[(12+k)*4+2]=-sw; d.planes[(12+k)*4+3]=A*cw+h2*0.5*sw;
-    }
-    d.planes[72]=0; d.planes[73]=0; d.planes[74]=1; d.planes[75]=zTop;
-    d.planes[76]=0; d.planes[77]=0; d.planes[78]=-1; d.planes[79]=-zBot;
-    const upA=(h1>0)?0.5*(side+2*aTop*TAN30)*(h1*A/sw):0;
-    const loA=(h3>0)?0.5*(side+2*aBot*TAN30)*(h3*A/sw):0;
-    for(let k=0;k<6;k++){ d.areas[k]=latArea; d.areas[6+k]=upA; d.areas[12+k]=loA; }
-    d.areas[18]=2*Math.sqrt(3)*aTop*aTop; d.areas[19]=2*Math.sqrt(3)*aBot*aBot;
-    d.S=6*(latArea+upA+loA)+d.areas[18]+d.areas[19];
-  }
-  // 手动面距离（对齐 Lumice 的每面到中心距离）：只读取侧面；
-  // 顶/底面不独立编辑，由 L/D 与侧面实际面距推导
-  d.faceDApplied=false;
-  const capTop = pyr ? 18 : 6, capBot = pyr ? 19 : 7;
-  if(Array.isArray(c.faceD) && c.faceD.length===d.faceCount){
-    const pl=new Float32Array(d.planes);
-    let ok=true;
-    for(let i=0;i<d.faceCount;i++){
-      if(i===capTop || i===capBot) continue;
-      const v=+c.faceD[i];
-      if(!(isFinite(v) && v>1e-3)){ ok=false; break; }
-      pl[i*4+3]=v;
-    }
-    let caps=null;
-    if(ok){
-      caps=deriveFaceCaps(pl, pyr, h2, c.upper, c.lower, w, A);
-      if(!(caps.top>1e-3 && caps.bottom>1e-3)) ok=false;
-      else { pl[capTop*4+3]=caps.top; pl[capBot*4+3]=caps.bottom; }
-    }
-    if(ok){
-      const poly=polyFromPlanes(pl, d.faceCount);
-      if(poly.faces.length===d.faceCount){
-        const ar=new Float32Array(d.faceCount);
-        let sum=0, all=true;
-        for(const f of poly.faces){
-          const a=polyFaceArea(f.pts, f.n);
-          if(!(a>1e-7)){ all=false; break; }
-          ar[f.idx]=a; sum+=a;
-        }
-        if(all && sum>1e-6){
-          // 为实际面多边形构造扇形三角剖分的均匀采样数据。MAXV=20、MAXT=18：
-          // 面数最多 20（棱柱 8），凸多面体的面边数不会超过 19，因此足够。
-          const MAXV=20, MAXT=18;
-          const pn=new Uint8Array(20), pv=new Float32Array(20*MAXV*3), pc=new Float32Array(20*MAXT);
-          let pok=true;
-          for(const f of poly.faces){
-            const pts=f.pts, nv=pts.length, idx=f.idx;
-            if(nv<3 || nv>MAXV || idx<0 || idx>=d.faceCount){ pok=false; break; }
-            pn[idx]=nv;
-            for(let k=0;k<nv;k++){
-              const o=(idx*MAXV+k)*3;
-              pv[o]=pts[k][0]; pv[o+1]=pts[k][1]; pv[o+2]=pts[k][2];
-            }
-            let acc=0;
-            const cb=idx*MAXT;
-            for(let t=0;t<nv-2;t++){
-              const p0=pts[0], p1=pts[t+1], p2=pts[t+2];
-              const ux=p1[0]-p0[0], uy=p1[1]-p0[1], uz=p1[2]-p0[2];
-              const vx=p2[0]-p0[0], vy=p2[1]-p0[1], vz=p2[2]-p0[2];
-              const cx=uy*vz-uz*vy, cy=uz*vx-ux*vz, cz=ux*vy-uy*vx;
-              acc += 0.5*Math.sqrt(cx*cx+cy*cy+cz*cz);
-              pc[cb+t]=acc;
-            }
-            if(!(acc>1e-9)){ pok=false; break; }
-            for(let t=0;t<nv-2;t++) pc[cb+t]/=acc;
-          }
-          if(pok){
-            d.planes=pl; d.areas=ar; d.S=sum; d.faceDApplied=true;
-            d.polyN=pn; d.polyV=pv; d.polyCdf=pc; d.polyMode=1;
-            d.zTop=caps.top; d.zBot=-caps.bottom; d.aTop=caps.aTop; d.aBot=caps.aBot;
-            // 让保存/复用的 faceD 也带上一致的顶底距离（读取时仍按公式重新推导）
-            c.faceD[capTop]=caps.top; c.faceD[capBot]=caps.bottom;
-          }
-        }
-      }
-    }
-  }
-  // 面类型表：0=侧面（索引即侧号）1=顶盖 2=底盖 10+s=上锥第 s 块 20+s=下锥第 s 块。
-  // 入口采样按"类型"而不是"面索引区间"分支，避免棱柱的盖（6/7）落进锥面分支。
-  const kinds = new Uint8Array(20);
-  if(pyr){
-    for(let i=6;i<12;i++) kinds[i]=10+(i-6);
-    for(let i=12;i<18;i++) kinds[i]=20+(i-12);
-    kinds[18]=1; kinds[19]=2;
-  } else {
-    kinds[6]=1; kinds[7]=2;
-  }
-  d.kinds = kinds;
-  return d;
-}
 function buildCrystal(){
   crystalSets = state.crystals.map(c=>buildCrystalData(c));
   crystalData = crystalSets[state.selCrystal] || crystalSets[0];
@@ -2593,51 +2122,6 @@ function rebuildSceneGeometry(){
       }
     }
   }
-}
-
-function polyFromPlanes(planes, n){
-  const eps=1e-6;
-  const P=i=>[planes[i*4],planes[i*4+1],planes[i*4+2],planes[i*4+3]];
-  const verts=[];
-  const add=(p)=>{ for(const q of verts) if(Math.abs(q[0]-p[0])<1e-5 && Math.abs(q[1]-p[1])<1e-5 && Math.abs(q[2]-p[2])<1e-5) return; verts.push(p); };
-  for(let i=0;i<n;i++) for(let j=i+1;j<n;j++) for(let k=j+1;k<n;k++){
-    const A=P(i), B=P(j), C=P(k);
-    const det = A[0]*(B[1]*C[2]-B[2]*C[1]) - A[1]*(B[0]*C[2]-B[2]*C[0]) + A[2]*(B[0]*C[1]-B[1]*C[0]);
-    if(Math.abs(det)<1e-9) continue;
-    const x = (A[3]*(B[1]*C[2]-B[2]*C[1]) - A[1]*(B[3]*C[2]-B[2]*C[3]) + A[2]*(B[3]*C[1]-B[1]*C[3]))/det;
-    const y = (A[0]*(B[3]*C[2]-B[2]*C[3]) - A[3]*(B[0]*C[2]-B[2]*C[0]) + A[2]*(B[0]*C[3]-B[3]*C[0]))/det;
-    const z = (A[0]*(B[1]*C[3]-B[3]*C[1]) - A[1]*(B[0]*C[3]-B[3]*C[0]) + A[3]*(B[0]*C[1]-B[1]*C[0]))/det;
-    let inside=true;
-    for(let m=0;m<n;m++){
-      const Q=P(m);
-      if(Q[0]*x+Q[1]*y+Q[2]*z - Q[3] > 1e-4){ inside=false; break; }
-    }
-    if(inside) add([x,y,z]);
-  }
-  const faces=[];
-  for(let i=0;i<n;i++){
-    const A=P(i);
-    const on=[];
-    for(const v of verts) if(Math.abs(A[0]*v[0]+A[1]*v[1]+A[2]*v[2]-A[3])<1e-4) on.push(v);
-    if(on.length<3) continue;
-    const c=[0,0,0];
-    for(const v of on){ c[0]+=v[0]; c[1]+=v[1]; c[2]+=v[2]; }
-    c[0]/=on.length; c[1]/=on.length; c[2]/=on.length;
-    let u=[0,0,1];
-    if(Math.abs(A[2])>0.9) u=[1,0,0];
-    const e1=[A[1]*u[2]-A[2]*u[1], A[2]*u[0]-A[0]*u[2], A[0]*u[1]-A[1]*u[0]];
-    const L=Math.hypot(e1[0],e1[1],e1[2])||1; e1[0]/=L; e1[1]/=L; e1[2]/=L;
-    const e2=[A[1]*e1[2]-A[2]*e1[1], A[2]*e1[0]-A[0]*e1[2], A[0]*e1[1]-A[1]*e1[0]];
-    on.sort((p,q)=>{
-      const ap=Math.atan2((p[0]-c[0])*e2[0]+(p[1]-c[1])*e2[1]+(p[2]-c[2])*e2[2],
-                          (p[0]-c[0])*e1[0]+(p[1]-c[1])*e1[1]+(p[2]-c[2])*e1[2]);
-      const aq=Math.atan2((q[0]-c[0])*e2[0]+(q[1]-c[1])*e2[1]+(q[2]-c[2])*e2[2],
-                          (q[0]-c[0])*e1[0]+(q[1]-c[1])*e1[1]+(q[2]-c[2])*e1[2]);
-      return ap-aq;
-    });
-    faces.push({n:[A[0],A[1],A[2]], pts:on, c, idx:i});
-  }
-  return {verts, faces};
 }
 
 let _previewDirty = true;
@@ -3015,7 +2499,7 @@ function renderCrystalList(){
     const pct=Math.round(100*Math.max(0,c.weight||0)/tot);
     const tag=document.createElement('div'); tag.className='mono2';
     tag.textContent=`${c.type?'锥面':'棱柱'} · ${pct}%`;
-    tag.title=`${c.type?'锥面':'棱柱'} · ${c.zenMode===0?'随机':(c.zenMode===1?'固定':(c.zenMode===3?'拉普拉斯':'高斯'))}取向 · 光线占比 ${pct}%`;
+    tag.title=`${c.type?'锥面':'棱柱'} · ${HaloCrystal.zenTagLabel(HaloCrystal.zenKindOf(c.zenMode,'divergent'))}取向 · 光线占比 ${pct}%`;
     row.append(w,nm,tag);
     if(i===state.selCrystal) row.style.borderColor='var(--acc)';
     row.addEventListener('click',()=>{ state.selCrystal=i; renderCrystalList(); renderCrystalEditor(); buildCrystal(); buildPreview(); });
@@ -3039,10 +2523,13 @@ function renderCrystalEditor(){
   const preRow=document.createElement('div'); preRow.className='row';
   const pl=document.createElement('label'); pl.textContent='取向预设';
   const ps=document.createElement('select');
-  ps.innerHTML=Object.entries(ORIENT_PRESETS).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join('');
-  ps.value=c.preset||'column';
+  ps.innerHTML=Object.entries(ORIENT_PRESETS).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join('')
+    +'<option value="custom">自定义（保留当前值）</option>';
+  ps.value=ORIENT_PRESETS[c.preset]?c.preset:'custom';
+  ps.id='cryPreset'; pl.htmlFor='cryPreset'; ps.setAttribute('aria-label','取向预设');
   ps.addEventListener('change',()=>{
     const p=ORIENT_PRESETS[ps.value];
+    if(!p){ c.preset='custom'; renderCrystalEditor(); return; }
     Object.assign(c, {preset:ps.value}, p);
     c.faceD=null;
     c.name=uniqueCrystalName(p.short||ps.value, c);
@@ -3075,10 +2562,18 @@ function renderCrystalEditor(){
   const cShape=card(box,'形状');
   cShape.append(typeRow);
     // L/D 只决定顶/底面的推导高度：保留手动设置的侧面面距，只重算顶/底面。
-    slider(cShape,'高/宽比','height',0.01,3,0.01,c,()=>{
-      buildCrystal(); buildPreview();
-      if(c.faceD && !crystalData.faceDApplied){ c.faceD=null; buildCrystal(); buildPreview(); }
-    }, v=>fmt(v,2));
+    {
+      const hProxy={v:HaloCrystal.heightToT(c.height)};
+      const hUI=slider(cShape,'高径比 L/D（对数）','v',0,1,0.000001,hProxy,()=>{
+        c.height=HaloCrystal.tToHeight(hProxy.v);
+        buildCrystal(); buildPreview();
+        if(c.faceD && !crystalData.faceDApplied){ c.faceD=null; buildCrystal(); buildPreview(); }
+      }, v=>HaloCrystal.tToHeight(v).toFixed(4));
+      hUI.input.id='cryHeight';
+      hUI.input.title='高径比范围 '+HaloCrystal.LIMITS.heightMin+'–'+HaloCrystal.LIMITS.heightMax+'；对数刻度，显示到 4 位小数';
+      hUI.input.setAttribute('aria-valuetext', HaloCrystal.tToHeight(hProxy.v).toFixed(4));
+      hUI.input.addEventListener('input',()=>hUI.input.setAttribute('aria-valuetext',(+c.height).toFixed(4)));
+    }
   if(c.type===1){
     slider(cShape,'上锥高比例','upper',0,1,0.01,c,shapeChanged, v=>fmt(v,2));
     slider(cShape,'下锥高比例','lower',0,1,0.01,c,shapeChanged, v=>fmt(v,2));
@@ -3089,18 +2584,18 @@ function renderCrystalEditor(){
   const zr=document.createElement('div'); zr.className='row';
   const zl=document.createElement('label'); zl.textContent='天顶分布';
   const zs=document.createElement('select');
-  zs.innerHTML='<option value="0">球面均匀</option><option value="1">固定天顶</option><option value="2">高斯天顶</option><option value="3">拉普拉斯天顶</option>';
+  zs.innerHTML=HaloCrystal.zenOptions('divergent').map(o=>`<option value="${o.value}">${o.label}</option>`).join('');
   zs.value=String(c.zenMode);
   zs.addEventListener('change', ()=>{ c.zenMode=parseInt(zs.value); renderCrystalEditor(); buildPreview(); });
   zr.append(zl,zs); cOri.append(zr);
   if(c.zenMode!==0){
     slider(cOri,'天顶角均值','zenMean',0,180,1,c,()=>{ buildPreview(); }, v=>fmt(v,0)+'°');
-    if(c.zenMode>=2) logSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,c.preset==='lowitz'?90:40,c,()=>{});
+    if(c.zenMode>=2) logSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,HaloCrystal.zenStdUiMax(c.preset,c.zenStd),c,()=>{});
   }
   const rr=document.createElement('div'); rr.className='row';
   const rl=document.createElement('label'); rl.textContent='滚转分布';
   const rs=document.createElement('select');
-  rs.innerHTML='<option value="0">均匀 roll</option><option value="1">高斯 roll</option><option value="2">拉普拉斯 roll</option>';
+  rs.innerHTML=HaloCrystal.rollOptions('divergent').map(o=>`<option value="${o.value}">${o.label}</option>`).join('');
   rs.value=String(c.rollMode||0);
   rs.addEventListener('change', ()=>{ c.rollMode=parseInt(rs.value); if(c.rollMode && !(c.rollStd>0)) c.rollStd=5; renderCrystalEditor(); buildPreview(); });
   rr.append(rl,rs); cOri.append(rr);
@@ -3140,7 +2635,7 @@ function renderCrystalEditor(){
     }
     cF.append(grid);
     const note=document.createElement('div'); note.className='hint';
-    note.textContent='除顶面、底面外各面到晶体中心的距离（米）；顶面/底面不单独编辑，由高/宽比 L/D 与各侧面的实际面距自动推导。改动会重算面面积与总表面积，非凸/退化的组合会被忽略。';
+    note.textContent='除顶面、底面外各面到晶体中心的距离（米）；顶面/底面不单独编辑，由高径比 L/D 与各侧面的实际面距自动推导。改动会重算面面积与总表面积，非凸/退化的组合会被忽略。';
     cF.append(note);
     if(c.faceD){
       const rst=document.createElement('button'); rst.textContent='恢复为该形状的默认面距';
@@ -3855,6 +3350,7 @@ function workerConfig(){
     // 老版本是 hits=6/k=4，改成滑块后默认 bounces=3 得到 hits=3/k=4，全反射会吃掉迭代次数，
     // 导致多条内反射路径丢失（Parry 等细弧明显变暗）。这里把 hits 固定为 6（≥k）。
     hits: Math.max(6, traceKMax()), k: traceKMax(), wmin:1e-4, slotMin: traceSlotMin(),
+    zenLaplaceScale: ZEN_LAPLACE_SCALE,
     ...configBands(),
     camAlt:state.cam.alt*DEG, camAz:state.cam.az*DEG, fov:state.cam.fov*DEG, lens:state.cam.lens,
     lensBlur:0,
@@ -4643,12 +4139,6 @@ uint pcgNext(inout uint s){ s=s*747796405u+2891336453u; uint w=((s>>((s>>28u)+4u
 // 光源参数纹素：行布局与 JS 侧 encodeSrcTex 严格一一对应，k 为一维纹素序号
 vec4 srcT(int r){ int k = uSrcIdx*8 + r; return texelFetch(uSrcTex, ivec2(k % 4096, k / 4096), 0); }
 float rnd(inout uint s){ return float(pcgNext(s)>>8)*(1.0/16777216.0); }
-vec3 sampleTrap(vec3 A0,vec3 A1,vec3 B0,vec3 B1,float r1,float r2){
-  float w0=length(A1-A0), w1=length(B1-B0), dw=w1-w0, ss;
-  if(abs(dw)<1e-6) ss=r1; else ss=(-w0+sqrt(max(w0*w0+r1*(w1*w1-w0*w0),0.0)))/dw;
-  vec3 E0=mix(A0,B0,ss), E1=mix(A1,B1,ss);
-  return mix(E0,E1,r2);
-}
 ` + `
 float kProj[20];
 float trapX = 0.0, trapY = 0.0, trapZ = 0.0;
@@ -4717,7 +4207,7 @@ void main(){
   kSt = hash32(uSeed + ray*0x9e3779b9u);
   int nOut = int(kTraceCrystal(s0.x, s0.y, s0.z, nrefr,
     uS, uA, uH2, uZTop, uZBot, uATop, uABot, uFaceCount, uHits, uK, uWMin,
-    uZenMode, uZenMean, uZenStd, uRollMode, uRollMean, uRollStd, capScale, capT, capSoft,
+    uZenMode, uZenMean, uZenStd, ${ZEN_LAPLACE_SCALE}, uRollMode, uRollMean, uRollStd, capScale, capT, capSoft,
     capSoftPow, capSoftAmp));
   if(nOut < 1) v0 = vec4(0.0);
   if(nOut < 2) v1 = vec4(0.0);
@@ -6578,6 +6068,77 @@ requestAnimationFrame(function loop(){
 }
 if(!OMSTOOL) bootApp();
 </script>
+<script>
+// 冰晶设置导出/导入：格式、校验与跨页模式转换都在 assets/halo/crystal.js。
+// 导入整体替换 state.crystals；本页不支持灰体，遇到时跳过并在状态行提示。
+(function(){
+  'use strict';
+  if(typeof OMSTOOL!=='undefined' && OMSTOOL) return;
+  if(typeof state==='undefined' || typeof HaloCrystal==='undefined') return;
+  if(typeof buildCrystal!=='function' || typeof renderAll!=='function') return;
+  const btnExport=document.getElementById('btnCryExport');
+  const btnImport=document.getElementById('btnCryImport');
+  const fileInput=document.getElementById('fileCryImport');
+  if(!btnExport || !btnImport || !fileInput) return;
+  const status=document.getElementById('cryIOStatus');
+  const setStatus=(msg,isError)=>{
+    if(!status) return;
+    status.textContent=msg;
+    status.style.color=isError?'var(--danger-fg, #ff9a9a)':'';
+  };
+  const errText=e=>e && e.message ? e.message : String(e);
+
+  btnExport.addEventListener('click', ()=>{
+    try{
+      const data=HaloCrystal.exportCrystalSettings(state.crystals, 'divergent');
+      const blob=new Blob([JSON.stringify(data, null, 2)+'\n'], {type:'application/json'});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');
+      a.href=url; a.download='halo_crystals.json'; a.style.display='none';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url), 1000);
+      setStatus('已导出 '+data.crystals.length+' 颗冰晶设置到 halo_crystals.json', false);
+    }catch(e){
+      setStatus('导出失败：'+errText(e), true);
+    }
+  });
+
+  btnImport.addEventListener('click', ()=>{
+    fileInput.value='';
+    fileInput.click();
+  });
+
+  fileInput.addEventListener('change', async ()=>{
+    const f=fileInput.files && fileInput.files[0];
+    if(!f) return;
+    let began=false, applied=false;
+    try{
+      if(f.size > 8*1024*1024) throw new Error('文件过大（上限 8 MB）');
+      let text;
+      try{ text=await f.text(); }catch(e){ throw new Error('读取文件失败'); }
+      let data;
+      try{ data=JSON.parse(text); }catch(e){ throw new Error('不是有效的 JSON 文件'); }
+      const res=HaloCrystal.importCrystalSettings(data, 'divergent');
+      if(typeof beginEdit==='function'){ beginEdit(); began=true; }
+      state.crystals=res.crystals;
+      state.selCrystal=0;
+      applied=true;
+      buildCrystal();
+      renderAll();
+      let msg='已从「'+f.name+'」导入 '+res.crystals.length+' 颗冰晶，并整体替换当前列表';
+      if(res.skippedGray) msg+='；跳过 '+res.skippedGray+' 颗灰体（发散光页不支持）';
+      if(Array.isArray(data.crystals) && data.crystals.some(x=>x && x.diameterUm!==undefined)) msg+='；diameterUm 仅冰晕页使用，已忽略';
+      setStatus(msg, false);
+      if(typeof rendering!=='undefined' && rendering && typeof restartLookRender==='function') restartLookRender();
+    }catch(e){
+      setStatus((applied?'已导入冰晶，但刷新界面失败：':'导入失败：')+errText(e), true);
+    }finally{
+      if(began && typeof endEdit==='function') endEdit('导入冰晶设置');
+      fileInput.value='';
+    }
+  });
+})();
+</script>
 <!-- ================= 隐藏工具：灯光地图生成器（?omstool=1） =================
      输入 .osm.pbf → 解析路网 → 拖框裁剪 → 生成「路网路灯 + 城市上射」光源 →
      在渲染器里打开 / 导出场景 JSON。与主界面完全隔离（工具模式下 #app 不启动、不显示）。 -->
@@ -7305,7 +6866,7 @@ if(!OMSTOOL) bootApp();
     const scene = {
       sources, sel: 0,
       crystals: [
-        // 生成场景的冰晶默认值：plate 高/宽比 0.01（很薄的片），随机取向权重 0.5
+        // 生成场景的冰晶默认值：plate 高径比 L/D 0.01（很薄的片），随机取向权重 0.5
         Object.assign({id:4, name:'片状 plate σ0.2°', weight:0.7}, ORIENT_PRESETS.plate,
           { height:0.01, zenMean:0, zenStd:0.198, zenMode:3, rollMode:0, rollMean:0, rollStd:0, preset:'plate', faceD:null }),
         Object.assign({id:5, name:'片状 plate σ5°', weight:0.3}, ORIENT_PRESETS.plate,

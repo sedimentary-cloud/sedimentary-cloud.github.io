@@ -302,6 +302,12 @@ body.pgomMode .pgShare{display:block}
           <div class="pgShare">共享输入：PGOM 列表平均读取规则冰晶的取向分布、权重、高径比 L/D、形状与 D；「不规则 · 灰体近似」仅在几何光学中使用，PGOM 直接忽略。</div>
           <div id="crystalList"></div>
           <div class="hint" id="cryWeightHint">权重决定光线分配比例：占比 = 权重 / 权重之和（例如 1:1 = 各 50%）</div>
+          <div class="btns">
+            <button id="btnCryExport" type="button" title="导出全部冰晶的形状、取向与侧面面距（halo-crystals v1 JSON）">导出冰晶设置</button>
+            <button id="btnCryImport" type="button" title="从 JSON 文件导入并整体替换当前冰晶列表；冰晕页支持灰体">导入冰晶设置</button>
+          </div>
+          <input id="fileCryImport" type="file" accept=".json,application/json" style="display:none" aria-label="选择冰晶设置 JSON 文件">
+          <div class="hint" id="cryIOStatus" role="status" aria-live="polite"></div>
           <canvas id="crystalPrev" aria-label="选中冰晶的三维预览"></canvas>
           <div id="crystalEditor"></div>
         </div>
@@ -637,6 +643,8 @@ body.pgomMode .pgShare{display:block}
   </aside>
 </div>
 
+<script src="assets/halo/crystal.js"></script>
+<script src="assets/halo/kernel.js"></script>
 <script id="cpuSrc" type="text/plain">
 'use strict';
 // 冰晶晕 CPU 回退渲染器：SoA 标量 + 分块，结构参照 C++ legacy CPU 路径
@@ -646,7 +654,7 @@ let W = 0, H = 0, y0 = 0, y1 = 0, sh = 0, acc = null, rays = 0, running = false;
 let planes = null, areas = null, fc = 8, A = 0.433, h2 = 1.2, zTop = 0.6, zBot = -0.6, aTop = 0.433, aBot = 0.433, S = 4.9;
 const MAX_EXITS = 14;
 let hits = 6, K = 8, wmin = 1e-4;
-let sunX = 0, sunY = 0, sunZ = 1, sunRad = 0, zenMode = 0, zenMean = 0, zenStd = 0, zenLut = null, zenTheta = null;
+let sunX = 0, sunY = 0, sunZ = 1, sunRad = 0, zenMode = 0, zenMean = 0, zenStd = 0;
 let camR0 = 1, camR1 = 0, camR2 = 0, camU0 = 0, camU1 = 0, camU2 = 1, camF0 = 0, camF1 = 0, camF2 = 0;
 let lens = 0, fov = 2.0, ground = 1, cosMax = 0.5, oneMinusCosMax = 0.5, tanMax = 1.7;
 let bandR = null, bandG = null, bandB = null, bandN = null, nB = 9;
@@ -669,28 +677,43 @@ function pcg() {
 }
 function rnd() { return (pcg() >>> 8) * 5.960464477539063e-8; }
 
+// Host shims for assets/halo/kernel.js (shared geometric-optics trace kernel).
+let zenLaplaceScale = 0.7071067811865476;
+let curKinds = null, curPolyMode = 0, curPolyN = null, curPolyV = null, curPolyCdf = null;
+let trapX = 0, trapY = 0, trapZ = 0;
+function fallbackKinds(faceCount){
+  const k = new Uint8Array(20);
+  if((faceCount|0) > 8){ for(let i=6;i<12;i++) k[i]=10+(i-6); for(let i=12;i<18;i++) k[i]=20+(i-12); k[18]=1; k[19]=2; }
+  else { k[6]=1; k[7]=2; }
+  return k;
+}
+function planeX(i){ return planes[i*4]; }
+function planeY(i){ return planes[i*4+1]; }
+function planeZ(i){ return planes[i*4+2]; }
+function planeD(i){ return planes[i*4+3]; }
+function areaOf(i){ return areas[i]; }
+function kindOf(i){ return curKinds ? curKinds[i] : 0; }
+function polyOn(){ return curPolyMode && curPolyN && curPolyN.length && curPolyV && curPolyV.length && curPolyCdf && curPolyCdf.length ? 1 : 0; }
+function polyCount(i){ return curPolyN ? curPolyN[i] : 0; }
+function polyVX(i,k){ return curPolyV ? curPolyV[(i*20+k)*3] : 0; }
+function polyVY(i,k){ return curPolyV ? curPolyV[(i*20+k)*3+1] : 0; }
+function polyVZ(i,k){ return curPolyV ? curPolyV[(i*20+k)*3+2] : 0; }
+function polyCdfAt(i,t){ return curPolyCdf ? curPolyCdf[i*18+t] : 0; }
+function projSet(i,v){ proj[i]=v; }
+function projGet(i){ return proj[i]; }
+function emit(slot,x,y,z,w){ if(slot<0 || slot>=MAX_EXITS) return; exD[slot*3]=x; exD[slot*3+1]=y; exD[slot*3+2]=z; exW[slot]=w; }
+function fr(x){ return Math.fround(x); }
+
 let crystals=[], cryCum=[], cryTotal=1, curCryIdx=-1;
 let rollMode=0, rollMean=0, rollStd=0;
 let curGray=false, curGrayG=0;
-function gaussW(){ let u=0,v=0; while(u<=0) u=rnd(); v=rnd(); return Math.sqrt(-2*Math.log(u))*Math.cos(TAU*v); }
-// 滚转：0=均匀 1=高斯 2=拉普拉斯；天顶：0=均匀 1=固定 2=拉普拉斯(b=σ/√2) 3=高斯
-function sampleRollL(mu, sg){
-  const b = Math.max(0.4636*sg, 1e-6);
-  const u = rnd() - 0.5;
-  const sgn = u >= 0 ? 1 : -1;
-  const au = Math.min(Math.abs(u)*2, 0.999999);
-  return mu - b*sgn*Math.log(1 - au);
-}
-function sampleRollW(){
-  if (rollMode === 1) return rollMean + rollStd*gaussW();
-  if (rollMode === 2) return sampleRollL(rollMean, rollStd);
-  return TAU*rnd();
-}
 function useCrystal(ci){
   const q=crystals[ci]; if(!q) return;
   curCryIdx=ci;
   planes=q.planes; areas=q.areas; fc=q.faceCount; A=q.A; h2=q.h2; zTop=q.zTop; zBot=q.zBot; aTop=q.aTop; aBot=q.aBot; S=q.S;
-  zenMode=q.zenMode; zenMean=q.zenMean; zenStd=q.zenStd; zenLut=q.zenLut; zenTheta=q.zenTheta;
+  zenMode=q.zenMode; zenMean=q.zenMean; zenStd=q.zenStd;
+  curKinds=q.kinds && q.kinds.length ? q.kinds : fallbackKinds(fc);
+  curPolyMode=q.polyMode|0; curPolyN=q.polyN; curPolyV=q.polyV; curPolyCdf=q.polyCdf;
   rollMode=q.rollMode||0; rollMean=q.rollMean||0; rollStd=q.rollStd||0;
   curGray=!!q.gray; curGrayG=Number.isFinite(q.grayG)?q.grayG:0;
 }
@@ -700,15 +723,20 @@ function setup(c) {
   W = c.W; H = c.H; y0 = c.y0 | 0; y1 = c.y1 | 0; sh = y1 - y0;
   crystals = (c.crystals||[]).map(q=>({
     planes:new Float32Array(q.planes), areas:new Float32Array(q.areas), faceCount:q.faceCount,
+    kinds: q.kinds && q.kinds.length ? new Uint8Array(q.kinds) : fallbackKinds(q.faceCount),
+    polyMode: q.polyMode|0,
+    polyN: q.polyN && q.polyN.length ? new Uint8Array(q.polyN) : null,
+    polyV: q.polyV && q.polyV.length ? new Float32Array(q.polyV) : null,
+    polyCdf: q.polyCdf && q.polyCdf.length ? new Float32Array(q.polyCdf) : null,
     A:q.A, h2:q.h2, zTop:q.zTop, zBot:q.zBot, aTop:q.aTop, aBot:q.aBot, S:q.S,
     zenMode:q.zenMode, zenMean:q.zenMean, zenStd:q.zenStd,
-    zenLut:new Float32Array(q.zenLut||[]), zenTheta:new Float32Array(q.zenTheta||[]),
     rollMode:q.rollMode||0, rollMean:q.rollMean||0, rollStd:q.rollStd||0,
     gray:q.gray===true, grayG:Number.isFinite(q.grayG)?q.grayG:0, weight:q.weight||1
   }));
   cryCum=[]; let cw=0; for(const q of crystals){ cw+=q.weight; cryCum.push(cw); }
   cryTotal=cw||1; curCryIdx=-1; useCrystal(0);
   hits = c.hits; K = hits + 2; wmin = c.wmin;
+  zenLaplaceScale = c.zenLaplaceScale === undefined ? 0.7071067811865476 : c.zenLaplaceScale;
   sunX = c.sun[0]; sunY = c.sun[1]; sunZ = c.sun[2]; sunRad = c.sunRad;
   camR0 = c.camR[0]; camR1 = c.camR[1]; camR2 = c.camR[2];
   camU0 = c.camU[0]; camU1 = c.camU[1]; camU2 = c.camU[2];
@@ -754,186 +782,15 @@ function addPixel(dx, dy, dz, w, cr, cg, cb) {
   acc[o] += w * cr; acc[o + 1] += w * cg; acc[o + 2] += w * cb;
 }
 
+// 共享几何光学内核（assets/halo/kernel.js）的 CPU 薄包装。
+// maxSteps = 最大内部反射次数 + 1；K = 最大内部反射次数 + 2 个出射槽。
 function traceCrystal(dirx, diry, dirz, nrefr, outN) {
-  let zen, az, roll;
-  if (zenMode === 0) { zen = Math.acos(2 * rnd() - 1); az = TAU * rnd(); roll = sampleRollW(); }
-  else if (zenMode === 1) { zen = zenMean; az = TAU * rnd(); roll = sampleRollW(); }
-  else if (zenMode === 2) {
-    // 拉普拉斯天顶：双边指数提议 + sinθ 接受；b=σ/√2 与高斯同方差
-    const L = Math.PI/2 - zenMean;
-    const b = Math.max(zenStd/Math.SQRT2, 1e-6);
-    const thMax = Math.min(Math.PI/2, zenMean + 8*b);
-    const sinMax = Math.max(1e-6, Math.sin(thMax));
-    zen = zenMean;
-    for (let i = 0; i < 64; i++) {
-      const u1 = rnd() - 0.5;
-      const sgn = u1 >= 0 ? 1 : -1;
-      const au = Math.min(Math.abs(u1)*2, 0.999999);
-      const x = -b*sgn*Math.log(1 - au);
-      let th = Math.PI/2 - (L + x);
-      th = th % (2*Math.PI); if (th < 0) th += 2*Math.PI; if (th > Math.PI) th = 2*Math.PI - th;
-      zen = th;
-      if (rnd()*sinMax <= Math.sin(th)) break;
-    }
-    az = TAU * rnd(); roll = sampleRollW();
-  }
-  else {
-    // 高斯天顶：折叠高斯提议 + sinθ 接受
-    const L = Math.PI/2 - zenMean;
-    const sg = Math.max(zenStd, 1e-6);
-    const thMax = Math.min(Math.PI/2, zenMean + 3*sg);
-    const sinMax = Math.max(1e-6, Math.sin(thMax));
-    zen = zenMean;
-    for (let i = 0; i < 128; i++) {
-      const lat = L + sg*gaussW();
-      let th = Math.PI/2 - lat;
-      th = th % (2*Math.PI); if (th < 0) th += 2*Math.PI; if (th > Math.PI) th = 2*Math.PI - th;
-      zen = th;
-      if (rnd()*sinMax <= Math.sin(th)) break;
-    }
-    az = TAU * rnd(); roll = sampleRollW();
-  }
-  if (zen < 0) zen = 0; else if (zen > Math.PI) zen = Math.PI;
-  const sax = Math.sin(zen) * Math.cos(az), say = Math.sin(zen) * Math.sin(az), saz = Math.cos(zen);
-  const azc = Math.cos(az-Math.PI), azs = Math.sin(az-Math.PI);
-  const czn = Math.cos(zen), szn = Math.sin(zen);
-  const crr = Math.cos(roll), srr = Math.sin(roll);
-  const bxx = azc * czn * crr - azs * srr, bxy = azs * czn * crr + azc * srr, bxz = szn * crr;
-  const byx = -azc * czn * srr - azs * crr, byy = -azs * czn * srr + azc * crr, byz = -szn * srr;
-  const dcx = bxx * dirx + bxy * diry + bxz * dirz;
-  const dcy = byx * dirx + byy * diry + byz * dirz;
-  const dcz = sax * dirx + say * diry + saz * dirz;
-
-  let ssum = 0;
-  for (let i = 0; i < fc; i++) {
-    const nx = planes[i * 4], ny = planes[i * 4 + 1], nz = planes[i * 4 + 2];
-    const dp = -(dcx * nx + dcy * ny + dcz * nz);
-    if (dp > 0) { const p = dp * areas[i]; proj[i] = p; ssum += p; } else proj[i] = 0;
-  }
-  if (ssum <= 1e-12) { outN[0] = 0; return 0; }
-  let pick = rnd() * ssum, fi = fc - 1;
-  for (let i = 0; i < fc; i++) { pick -= proj[i]; if (pick <= 0) { fi = i; break; } }
-  const nfx = planes[fi * 4], nfy = planes[fi * 4 + 1], nfz = planes[fi * 4 + 2];
-  let px, py, pz;
-  const Rv = A / Math.cos(0.5235987755982988);
-  const Rtop = aTop / Math.cos(0.5235987755982988);
-  const Rbot = aBot / Math.cos(0.5235987755982988);
-  if (fi < 6) {
-    const t = fi * 1.0471975511965976;
-    const ct = Math.cos(t), stt = Math.sin(t);
-    const e = (2 * rnd() - 1) * (A * 0.5773502691896258);
-    px = ct * A - stt * e;
-    py = stt * A + ct * e;
-    pz = h2 * (rnd() - 0.5);
-  } else if (fi < 12) {
-    const k = fi - 6;
-    const t0 = k * 1.0471975511965976 - 0.5235987755982988;
-    const t1 = t0 + 1.0471975511965976;
-    const A0x = Rv * Math.cos(t0), A0y = Rv * Math.sin(t0), A1x = Rv * Math.cos(t1), A1y = Rv * Math.sin(t1);
-    const B0x = Rtop * Math.cos(t0), B0y = Rtop * Math.sin(t0), B1x = Rtop * Math.cos(t1), B1y = Rtop * Math.sin(t1);
-    const w0 = Math.hypot(A1x - A0x, A1y - A0y), w1 = Math.hypot(B1x - B0x, B1y - B0y);
-    const dw = w1 - w0;
-    const r1 = rnd(), r2 = rnd();
-    const s = Math.abs(dw) < 1e-6 ? r1 : (-w0 + Math.sqrt(Math.max(w0 * w0 + r1 * (w1 * w1 - w0 * w0), 0))) / dw;
-    const E0x = A0x + (B0x - A0x) * s, E0y = A0y + (B0y - A0y) * s, E0z = 0.5 * h2 + (zTop - 0.5 * h2) * s;
-    const E1x = A1x + (B1x - A1x) * s, E1y = A1y + (B1y - A1y) * s;
-    px = E0x + (E1x - E0x) * r2; py = E0y + (E1y - E0y) * r2; pz = E0z;
-  } else if (fi < 18) {
-    const k = fi - 12;
-    const t0 = k * 1.0471975511965976 - 0.5235987755982988;
-    const t1 = t0 + 1.0471975511965976;
-    const A0x = Rv * Math.cos(t0), A0y = Rv * Math.sin(t0), A1x = Rv * Math.cos(t1), A1y = Rv * Math.sin(t1);
-    const B0x = Rbot * Math.cos(t0), B0y = Rbot * Math.sin(t0), B1x = Rbot * Math.cos(t1), B1y = Rbot * Math.sin(t1);
-    const w0 = Math.hypot(A1x - A0x, A1y - A0y), w1 = Math.hypot(B1x - B0x, B1y - B0y);
-    const dw = w1 - w0;
-    const r1 = rnd(), r2 = rnd();
-    const s = Math.abs(dw) < 1e-6 ? r1 : (-w0 + Math.sqrt(Math.max(w0 * w0 + r1 * (w1 * w1 - w0 * w0), 0))) / dw;
-    const E0x = A0x + (B0x - A0x) * s, E0y = A0y + (B0y - A0y) * s, E0z = -0.5 * h2 + (zBot + 0.5 * h2) * s;
-    const E1x = A1x + (B1x - A1x) * s, E1y = A1y + (B1y - A1y) * s;
-    px = E0x + (E1x - E0x) * r2; py = E0y + (E1y - E0y) * r2; pz = E0z;
-  } else {
-    const k = (rnd() * 6) | 0;
-    const th0 = (30 + 60 * k) * 0.017453292519943295;
-    const th1 = (30 + 60 * (k + 1)) * 0.017453292519943295;
-    const capTop = (fi === 6 || fi === 18) ? 1 : 0;
-    const aa = capTop ? aTop : aBot;
-    const zz = capTop ? zTop : zBot;
-    const Rr = aa / Math.cos(0.5235987755982988);
-    const v0x = Rr * Math.cos(th0), v0y = Rr * Math.sin(th0), v1x = Rr * Math.cos(th1), v1y = Rr * Math.sin(th1);
-    const uu = Math.sqrt(rnd()), vr = rnd();
-    px = v0x * (1 - uu) + v1x * (uu * (1 - vr));
-    py = v0y * (1 - uu) + v1y * (uu * (1 - vr));
-    pz = zz;
-  }
-
-  let w = ssum / (S * 0.5);
-  const cos0 = dcx * nfx + dcy * nfy + dcz * nfz;
-  const rr0 = 1 / nrefr;
-  const D0 = (1 - rr0 * rr0) / (cos0 * cos0) + rr0 * rr0;
-  let sq0 = Math.sqrt(D0 > 0 ? D0 : 0);
-  let R0;
-  {
-    const sq = Math.sqrt(D0 > 0 ? D0 : 0);
-    const Rs = (rr0 - sq) / (rr0 + sq); const Rp = (1 - rr0 * sq) / (1 + rr0 * sq);
-    R0 = 0.5 * (Rs * Rs + Rp * Rp);
-  }
-  // 入口外反射（世界方向）
-  {
-    const rx = dcx - 2 * cos0 * nfx, ry = dcy - 2 * cos0 * nfy, rz = dcz - 2 * cos0 * nfz;
-    exD[0] = bxx * rx + byx * ry + sax * rz;
-    exD[1] = bxy * rx + byy * ry + say * rz;
-    exD[2] = bxz * rx + byz * ry + saz * rz;
-    exW[0] = w * R0;
-  }
-  // 折射进入
-  let fdx = rr0 * dcx - (rr0 - sq0) * cos0 * nfx;
-  let fdy = rr0 * dcy - (rr0 - sq0) * cos0 * nfy;
-  let fdz = rr0 * dcz - (rr0 - sq0) * cos0 * nfz;
-  {
-    const dl = Math.hypot(fdx, fdy, fdz) || 1; fdx /= dl; fdy /= dl; fdz /= dl;
-  }
-  w *= (1 - R0);
-  let slot = 1;
-  for (let b = 0; b <= hits && slot < K; b++) {
-    if (w < wmin) break;
-    let best = 1e30, bi = -1;
-    for (let i = 0; i < fc; i++) {
-      const nx = planes[i * 4], ny = planes[i * 4 + 1], nz = planes[i * 4 + 2];
-      const den = fdx * nx + fdy * ny + fdz * nz;
-      if (den <= 1e-7) continue;
-      const t = (planes[i * 4 + 3] - (px * nx + py * ny + pz * nz)) / den;
-      if (t > 1e-5 && t < best) { best = t; bi = i; }
-    }
-    if (bi < 0) break;
-    px += fdx * best; py += fdy * best; pz += fdz * best;
-    const nx = planes[bi * 4], ny = planes[bi * 4 + 1], nz = planes[bi * 4 + 2];
-    const cb = fdx * nx + fdy * ny + fdz * nz;
-    if (cb <= 0) break;
-    const rr1 = nrefr;
-    const D1 = (1 - rr1 * rr1) / (cb * cb) + rr1 * rr1;
-    if (D1 <= 0) {
-      fdx -= 2 * cb * nx; fdy -= 2 * cb * ny; fdz -= 2 * cb * nz;
-      const dl = Math.hypot(fdx, fdy, fdz) || 1; fdx /= dl; fdy /= dl; fdz /= dl;
-      continue;
-    }
-    const sb = Math.sqrt(D1);
-    const Rs = (rr1 - sb) / (rr1 + sb), Rp = (1 - rr1 * sb) / (1 + rr1 * sb);
-    const R1 = 0.5 * (Rs * Rs + Rp * Rp);
-    const ox = rr1 * fdx - (rr1 - sb) * cb * nx;
-    const oy = rr1 * fdy - (rr1 - sb) * cb * ny;
-    const oz = rr1 * fdz - (rr1 - sb) * cb * nz;
-    const ol = Math.hypot(ox, oy, oz) || 1;
-    exD[slot * 3] = bxx * (ox / ol) + byx * (oy / ol) + sax * (oz / ol);
-    exD[slot * 3 + 1] = bxy * (ox / ol) + byy * (oy / ol) + say * (oz / ol);
-    exD[slot * 3 + 2] = bxz * (ox / ol) + byz * (oy / ol) + saz * (oz / ol);
-    exW[slot] = w * (1 - R1);
-    slot++;
-    fdx -= 2 * cb * nx; fdy -= 2 * cb * ny; fdz -= 2 * cb * nz;
-    const dl = Math.hypot(fdx, fdy, fdz) || 1; fdx /= dl; fdy /= dl; fdz /= dl;
-    w *= R1;
-  }
-  outN[0] = slot;
-  return slot;
+  const n = kTraceCrystal(dirx, diry, dirz, nrefr,
+    S, A, h2, zTop, zBot, aTop, aBot, fc, hits + 1, K, wmin,
+    zenMode, zenMean, zenStd, zenLaplaceScale,
+    rollMode, rollMean, rollStd, 1.0, 0.0, 0.0, 1.0, 1.0);
+  outN[0] = n;
+  return n;
 }
 
 function traceGray(dirx, diry, dirz, g) {
@@ -2583,6 +2440,7 @@ self.onmessage = e => {
 "use strict";
 const DEG = Math.PI/180;
 const $ = id => document.getElementById(id);
+const { polyFromPlanes, polyFaceArea } = HaloCrystal;
 const errBox = $('err');
 function fail(msg){ errBox.style.display='block'; errBox.textContent += msg + "\n"; console.error(msg); }
 
@@ -2674,10 +2532,7 @@ function uploadBandTex(){
 
 // ================= §3 着色器 =================
 function traceVS(k){
-  const eFields=Array.from({length:k},(_,i)=>`vec4 e${i};`).join(' ');
-  const eInit=Array.from({length:k},(_,i)=>`  es.e${i} = vec4(0.0);`).join('\n');
-  const eSlot=Array.from({length:k},(_,i)=>`${i===0?'':'else '}if(slot == ${i}) es.e${i} = e;`).join(' ');
-  const eOut=Array.from({length:k},(_,i)=>`  v${i} = (es.n > ${i}) ? es.e${i} : vec4(0.0);`).join('\n');
+  const eOut=Array.from({length:k},(_,i)=>`  v${i} = kOut[${i}];`).join('\n');
   return `#version 300 es
 #define KEXITS ${k}
 precision highp float;
@@ -2688,11 +2543,10 @@ uniform float uSunRad;
 uniform int uZenMode;
 uniform float uZenMean;
 uniform float uZenStd;
+uniform float uZenLaplaceScale;
 uniform int uRollMode;
 uniform float uRollMean;
 uniform float uRollStd;
-uniform float uZenLut[257];
-uniform float uZenTheta[257];
 uniform float uA;
 uniform float uH2;
 uniform float uZTop;
@@ -2701,9 +2555,13 @@ uniform float uATop;
 uniform float uABot;
 uniform vec4 uPlane[20];
 uniform float uFaceArea[20];
+uniform int uFaceKind[20];
+uniform int uPolyMode;
+uniform int uPolyN[20];
+uniform float uPolyV[1200];
+uniform float uPolyCdf[360];
 uniform float uS;
 uniform int uFaceCount;
-uniform int uPyr;
 uniform int uMaxHits;
 uniform float uWMin;
 uniform sampler2D uBandTex;
@@ -2716,210 +2574,59 @@ uint pcgNext(inout uint s){
   uint w = ((s >> ((s>>28u)+4u)) ^ s) * 277803737u;
   return (w>>22u) ^ w;
 }
-float rnd(inout uint s){ return float(pcgNext(s)>>8) * (1.0/16777216.0); }
-float fresnel(float D, float rr){
-  float sq = sqrt(max(D,0.0));
-  float Rs = (rr-sq)/(rr+sq); Rs*=Rs;
-  float Rp = (1.0-rr*sq)/(1.0+rr*sq); Rp*=Rp;
-  return 0.5*(Rs+Rp);
-}
-vec3 sampleTrap(vec3 A0, vec3 A1, vec3 B0, vec3 B1, float r1, float r2){
-  float w0 = length(A1-A0), w1 = length(B1-B0);
-  float dw = w1-w0, s;
-  if(abs(dw) < 1e-6) s = r1;
-  else s = (-w0 + sqrt(max(w0*w0 + r1*(w1*w1-w0*w0), 0.0)))/dw;
-  vec3 E0 = mix(A0,B0,s), E1 = mix(A1,B1,s);
-  return mix(E0,E1,r2);
-}
-struct ExitSet { ${eFields} int n; };
+uint kSt = 0u;
+float rnd(){ return float(pcgNext(kSt)>>8) * (1.0/16777216.0); }
 
-ExitSet traceCrystal(vec3 din, float nrefr, inout uint st){
-  ExitSet es;
-${eInit}
-  es.n = 0;
+// Host shims required by assets/halo/kernel.js.  The kernel itself owns the
+// Fresnel, orientation sampling, entry sampling and traversal algorithms.
+float kProj[20];
+float trapX = 0.0, trapY = 0.0, trapZ = 0.0;
+vec4 kOut[KEXITS];
+float fr(float x){ return x; }
+float planeX(int i){ return uPlane[i].x; }
+float planeY(int i){ return uPlane[i].y; }
+float planeZ(int i){ return uPlane[i].z; }
+float planeD(int i){ return uPlane[i].w; }
+float areaOf(int i){ return uFaceArea[i]; }
+int kindOf(int i){ return uFaceKind[i]; }
+int polyOn(){ return uPolyMode; }
+int polyCount(int i){ return uPolyN[i]; }
+float polyVX(int i,int k){ return uPolyV[(i*20+k)*3]; }
+float polyVY(int i,int k){ return uPolyV[(i*20+k)*3+1]; }
+float polyVZ(int i,int k){ return uPolyV[(i*20+k)*3+2]; }
+float polyCdfAt(int i,int t){ return uPolyCdf[i*18+t]; }
+void projSet(int i,float v){ kProj[i]=v; }
+float projGet(int i){ return kProj[i]; }
+void emit(int s,float x,float y,float z,float w){ if(s>=0 && s<KEXITS) kOut[s]=vec4(x,y,z,w); }
 
-  float zen, az, roll;
-  if(uRollMode == 1){
-    float u1 = 1e-7;
-    for(int i=0;i<6;i++){ u1 = rnd(st); if(u1 > 1e-7) break; }
-    float u2 = rnd(st);
-    roll = radians(uRollMean) + radians(uRollStd)*sqrt(-2.0*log(max(u1,1e-7)))*cos(6.283185307179586*u2);
-  } else if(uRollMode == 2){
-    float b = max(0.4636*radians(uRollStd), 1e-6);
-    float u1 = rnd(st) - 0.5;
-    float sgn = (u1 >= 0.0) ? 1.0 : -1.0;
-    float au = min(abs(u1)*2.0, 0.999999);
-    roll = radians(uRollMean) - b*sgn*log(1.0 - au);
-  } else {
-    roll = 6.283185307179586*rnd(st);
-  }
-  if(uZenMode == 0){
-    zen = acos(clamp(2.0*rnd(st)-1.0,-1.0,1.0));
-    az = 6.283185307179586*rnd(st);
-  } else if(uZenMode == 1){
-    zen = radians(uZenMean); az = 6.283185307179586*rnd(st);
-  } else if(uZenMode == 2){
-    // 拉普拉斯天顶：双边指数提议 + sinθ 接受；b=σ/√2 与高斯同方差
-    float zenRad = radians(uZenMean);
-    float L = 1.5707963267948966 - zenRad;
-    float b = max(radians(uZenStd)*0.7071067811865476, 1e-6);
-    float thMax = min(1.5707963267948966, zenRad + 8.0*b);
-    float sinMax = max(1e-6, sin(thMax));
-    zen = zenRad;
-    for(int i=0;i<64;i++){
-      float u1 = rnd(st) - 0.5;
-      float sgn = (u1 >= 0.0) ? 1.0 : -1.0;
-      float au = min(abs(u1)*2.0, 0.999999);
-      float x = -b*sgn*log(1.0 - au);
-      float th = 1.5707963267948966 - (L + x);
-      th = mod(th, 6.283185307179586); if(th<0.0) th+=6.283185307179586; if(th>3.141592653589793) th=6.283185307179586-th;
-      zen = th;
-      if(rnd(st)*sinMax <= sin(th)) break;
-    }
-    az = 6.283185307179586*rnd(st);
-  }
-  else {
-    // 高斯天顶：折叠高斯提议 + sinθ 接受
-    float zenRad = radians(uZenMean);
-    float L = 1.5707963267948966 - zenRad;
-    float sg = max(radians(uZenStd), 1e-6);
-    float thMax = min(1.5707963267948966, zenRad + 3.0*sg);
-    float sinMax = max(1e-6, sin(thMax));
-    zen = zenRad;
-    for(int i=0;i<128;i++){
-      float u1 = max(rnd(st), 1e-7), u2 = rnd(st);
-      float g = sqrt(-2.0*log(u1))*cos(6.283185307179586*u2);
-      float lat = L + sg*g;
-      float th = 1.5707963267948966 - lat;
-      th = mod(th, 6.283185307179586); if(th<0.0) th+=6.283185307179586; if(th>3.141592653589793) th=6.283185307179586-th;
-      zen = th;
-      if(rnd(st)*sinMax <= sin(th)) break;
-    }
-    az = 6.283185307179586*rnd(st);
-  }
-  zen = clamp(zen, 0.0, 3.14159265358979);
-  float zca = cos(az-3.141592653589793), zsa = sin(az-3.141592653589793);
-  float zcn = cos(zen), zsn = sin(zen);
-  float cr = cos(roll), sr = sin(roll);
-  vec3 axis = vec3(-zca*zsn,-zsa*zsn,zcn);
-  vec3 bx = vec3(zca*zcn*cr-zsa*sr, zsa*zcn*cr+zca*sr, zsn*cr);
-  vec3 by = vec3(-zca*zcn*sr-zsa*cr, -zsa*zcn*sr+zca*cr, -zsn*sr);
-  mat3 R = mat3(bx,by,axis);
-  vec3 dc = transpose(R)*din;
-
-  float proj[20];
-  float ssum = 0.0;
-  for(int i=0;i<uFaceCount;i++){ proj[i] = max(-dot(dc,uPlane[i].xyz),0.0)*uFaceArea[i]; ssum += proj[i]; }
-  if(ssum <= 1e-12) return es;
-  float pick = rnd(st)*ssum;
-  int fi = uFaceCount-1;
-  for(int i=0;i<uFaceCount;i++){ pick -= proj[i]; if(pick <= 0.0){ fi = i; break; } }
-
-  vec3 nf = uPlane[fi].xyz;
-  vec3 p;
-  float Rv = uA/cos(0.5235987755982988);
-  float Rtop = uATop/cos(0.5235987755982988);
-  float Rbot = uABot/cos(0.5235987755982988);
-  if(fi < 6){
-    float t = float(fi)*1.0471975511965976;
-    vec3 e = vec3(-sin(t), cos(t), 0.0);
-    p = vec3(cos(t), sin(t), 0.0)*uA + e*((2.0*rnd(st)-1.0)*(uA*0.5773502691896258));
-    p.z = uH2*(rnd(st)-0.5);
-  } else if(uPyr == 1 && fi < 12){
-    int k = fi-6;
-    float t0 = float(k)*1.0471975511965976 - 0.5235987755982988;
-    float t1 = t0 + 1.0471975511965976;
-    vec3 A0 = vec3(Rv*cos(t0), Rv*sin(t0), 0.5*uH2);
-    vec3 A1 = vec3(Rv*cos(t1), Rv*sin(t1), 0.5*uH2);
-    vec3 B0 = vec3(Rtop*cos(t0), Rtop*sin(t0), uZTop);
-    vec3 B1 = vec3(Rtop*cos(t1), Rtop*sin(t1), uZTop);
-    p = sampleTrap(A0,A1,B0,B1, rnd(st), rnd(st));
-  } else if(uPyr == 1 && fi < 18){
-    int k = fi-12;
-    float t0 = float(k)*1.0471975511965976 - 0.5235987755982988;
-    float t1 = t0 + 1.0471975511965976;
-    vec3 A0 = vec3(Rv*cos(t0), Rv*sin(t0), -0.5*uH2);
-    vec3 A1 = vec3(Rv*cos(t1), Rv*sin(t1), -0.5*uH2);
-    vec3 B0 = vec3(Rbot*cos(t0), Rbot*sin(t0), uZBot);
-    vec3 B1 = vec3(Rbot*cos(t1), Rbot*sin(t1), uZBot);
-    p = sampleTrap(A0,A1,B0,B1, rnd(st), rnd(st));
-  } else {
-    int k = int(rnd(st)*6.0);
-    float th0 = radians(30.0 + 60.0*float(k));
-    float th1 = radians(30.0 + 60.0*float(k+1));
-    int capTop = (fi == 6 || fi == 18) ? 1 : 0;
-    float aa = (capTop == 1) ? uATop : uABot;
-    float zz = (capTop == 1) ? uZTop : uZBot;
-    float Rr = aa/cos(0.5235987755982988);
-    vec3 vv0 = vec3(Rr*cos(th0), Rr*sin(th0), 0.0);
-    vec3 vv1 = vec3(Rr*cos(th1), Rr*sin(th1), 0.0);
-    float uu = sqrt(rnd(st)), vr = rnd(st);
-    vec3 q = vv0*(1.0-uu) + vv1*(uu*(1.0-vr));
-    p = vec3(q.xy, zz);
-  }
-
-  float w = ssum/(uS*0.5);
-  float cos0 = dot(dc, nf);
-  float rr0 = 1.0/nrefr;
-  float D0 = (1.0-rr0*rr0)/(cos0*cos0) + rr0*rr0;
-  float sq0 = sqrt(max(D0,0.0));
-  float R0 = fresnel(D0, rr0);
-  vec3 refl0 = dc - 2.0*cos0*nf;
-  es.e0 = vec4(normalize(R*refl0), w*R0);
-  es.n = 1;
-  vec3 dir = normalize(rr0*dc - (rr0-sq0)*cos0*nf);
-  w *= (1.0-R0);
-  int slot = 1;
-  for(int b=0;b<13;b++){
-    if(b > uMaxHits || slot >= KEXITS) break;
-    if(w < uWMin) break;
-    float best = 1e30; int bi = -1;
-    for(int i=0;i<uFaceCount;i++){
-      float den = dot(dir, uPlane[i].xyz);
-      if(den <= 1e-7) continue;
-      float t = (uPlane[i].w - dot(p,uPlane[i].xyz))/den;
-      if(t > 1e-5 && t < best){ best = t; bi = i; }
-    }
-    if(bi < 0) break;
-    p = p + dir*best;
-    vec3 nb = uPlane[bi].xyz;
-    float cb = dot(dir, nb);
-    if(cb <= 0.0) break;
-    float rr1 = nrefr;
-    float D1 = (1.0-rr1*rr1)/(cb*cb) + rr1*rr1;
-    if(D1 <= 0.0){ dir = normalize(dir - 2.0*cb*nb); continue; }
-    float sb = sqrt(D1);
-    float R1 = fresnel(D1, rr1);
-    vec3 dout = normalize(rr1*dir - (rr1-sb)*cb*nb);
-    vec4 e = vec4(normalize(R*dout), w*(1.0-R1));
-    ${eSlot}
-    slot++;
-    dir = normalize(dir - 2.0*cb*nb);
-    w *= R1;
-  }
-  es.n = slot;
-  return es;
-}
+${HaloKernel.traceGlsl}
 
 void main(){
   uint ray = uint(gl_VertexID);
-  uint st = hash32(uSeed + ray*0x9e3779b9u);
+  kSt = hash32(uSeed + ray*0x9e3779b9u);
   int band = int(hash32(ray ^ 0x85ebca6bu) % uint(uNB));
   float nrefr = texelFetch(uBandTex, ivec2(band,0), 0).a;
 
   vec3 sun = uSunDir;
   if(uSunRad > 1e-6){
-    float cz = 1.0 - rnd(st)*(1.0-cos(uSunRad));
+    float cz = 1.0 - rnd()*(1.0-cos(uSunRad));
     float sp = sqrt(max(0.0,1.0-cz*cz));
-    float ph = 6.283185307179586*rnd(st);
+    float ph = 6.283185307179586*rnd();
     vec3 up = abs(sun.z) < 0.999 ? vec3(0.0,0.0,1.0) : vec3(1.0,0.0,0.0);
     vec3 e1 = normalize(cross(up,sun));
     vec3 e2 = cross(sun,e1);
     sun = normalize(sun*cz + (e1*cos(ph)+e2*sin(ph))*sp);
   }
 
-  // 单次散射：每根光线只追迹一颗冰晶
-  ExitSet es = traceCrystal(sun, nrefr, st);
+  for(int i=0;i<KEXITS;i++) kOut[i] = vec4(0.0);
+  // 单次散射：每根光线只追迹一颗冰晶。maxSteps = 最大内部反射次数 + 1，
+  // 与旧实现 b <= uMaxHits 的循环次数一致；输出槽容量为 KEXITS。
+  kTraceCrystal(sun.x, sun.y, sun.z, nrefr,
+    uS, uA, uH2, uZTop, uZBot, uATop, uABot,
+    uFaceCount, uMaxHits + 1, KEXITS, uWMin,
+    uZenMode, uZenMean, uZenStd, uZenLaplaceScale,
+    uRollMode, uRollMean, uRollStd,
+    1.0, 0.0, 0.0, 1.0, 1.0);
 ${eOut}
 }`; }
 
@@ -3129,8 +2836,8 @@ function locs(p, names){
   for(const n of names) o[n] = gl.getUniformLocation(p, n);
   return o;
 }
-const TU_NAMES = ['uSeed','uSunDir','uSunRad','uZenMode','uZenMean','uZenStd','uRollMode','uRollMean','uRollStd','uA','uH2','uZTop','uZBot','uATop','uABot',
-  'uPlane','uFaceArea','uS','uFaceCount','uPyr','uMaxHits','uWMin','uZenLut','uZenTheta','uBandTex','uNB'];
+const TU_NAMES = ['uSeed','uSunDir','uSunRad','uZenMode','uZenMean','uZenStd','uZenLaplaceScale','uRollMode','uRollMean','uRollStd','uA','uH2','uZTop','uZBot','uATop','uABot',
+  'uPlane','uFaceArea','uFaceKind','uPolyMode','uPolyN','uPolyV','uPolyCdf','uS','uFaceCount','uMaxHits','uWMin','uBandTex','uNB'];
 
 function getTraceProgram(k){
   let item=tracePrograms.get(k);
@@ -3188,13 +2895,7 @@ if(GL_OK){
 }
 
 // ================= §4 状态与几何 =================
-const ORIENT_PRESETS = {
-  column: { label:'柱状 column',  short:'柱状',   type:0, height:1.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:90, zenStd:1.5, rollMode:0, rollMean:0, rollStd:0, faceD:null },
-  plate:  { label:'片状 plate',   short:'片状',   type:0, height:0.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:0,  zenStd:1.5, rollMode:0, rollMean:0, rollStd:0, faceD:null },
-  parry:  { label:'Parry',        short:'Parry',  type:0, height:1.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:90, zenStd:1.5, rollMode:1, rollMean:0, rollStd:1, faceD:null },
-  lowitz: { label:'Lowitz',       short:'Lowitz', type:0, height:0.2, upper:0.3, lower:0.3, wedge:28, zenMode:2, zenMean:0,  zenStd:40,  rollMode:1, rollMean:0, rollStd:1, faceD:null },
-  random: { label:'随机取向',      short:'随机',   type:0, height:1.2, upper:0.3, lower:0.3, wedge:28, zenMode:0, zenMean:0,  zenStd:0,   rollMode:0, rollMean:0, rollStd:0, faceD:null },
-};
+const ORIENT_PRESETS = HaloCrystal.presets('ice');
 const GRAY_G_MIN=0, GRAY_G_MAX=0.95, GRAY_G_DEFAULT=0;
 function isGrayCrystal(c){ return !!c && Number(c.type)===2; }
 function grayGOf(c){
@@ -3213,55 +2914,7 @@ const A = Math.sqrt(3)/4; // 面距（与 C++ 的 face_distance=1 同单位）
 const TAN30 = Math.tan(30*DEG);
 let planes = new Float32Array(80), faceAreas = new Float32Array(20);
 let S = 0, h2 = 1.2, zTop = 0, zBot = 0, aTop = 0, aBot = 0, faceCount = 8, isPyr = 0;
-
-// 天顶角采样：折叠拉普拉斯 proposal × sin(theta) 面积雅可比，逆 CDF；b=σ/√2 与高斯同方差
-// 关键改进：theta 节点用 cos 间隔（两极密、赤道疏），把 θ≈0 处的节点间距从 0.7° 降到 ~0.007°，
-// 避免"第一个区间内线性插值"在极点附近堆出假的小尖峰。
-const _zenLutCache = new Map();
-function buildZenLut(meanDeg, stdDeg, mode){
-  const gauss = mode === 3;
-  const key = meanDeg.toFixed(4) + '|' + stdDeg.toFixed(4) + '|' + (gauss ? 'g' : 'l');
-  const hit = _zenLutCache.get(key);
-  if(hit) return hit;
-  const N = 256, KN = N + 1, PI = Math.PI;
-  const theta = new Float32Array(KN), cdf = new Float32Array(KN);
-  for(let i=0;i<KN;i++) theta[i] = 0.5*PI*(1 - Math.cos(PI*i/N));
-  const L = (90 - meanDeg) * DEG;
-  const s = Math.abs(stdDeg) * DEG;
-  if(s > 1e-9){
-    const NQ = 65536;
-    const scale = gauss ? Math.max(s, 1e-9) : Math.max(s/Math.SQRT2, 1e-9);
-    const lo = L - 12*scale, hi = L + 12*scale, dL = (hi - lo) / NQ;
-    const mass = new Float64Array(N);
-    for(let i=0;i<NQ;i++){
-      const lat = lo + (i + 0.5) * dL;
-      const d = lat - L;
-      const w = gauss ? Math.exp(-d*d / (2*scale*scale)) : Math.exp(-Math.abs(d) / scale);
-      let th = PI/2 - lat;
-      th = th % (2*PI); if(th < 0) th += 2*PI;
-      if(th > PI) th = 2*PI - th;
-      const ww = w * Math.sin(th);
-      if(ww <= 0) continue;
-      let fi = (N / PI) * Math.acos(Math.max(-1, Math.min(1, 1 - 2*th/PI)));
-      let bin = Math.floor(fi);
-      if(bin < 0) bin = 0; else if(bin > N-1) bin = N-1;
-      mass[bin] += ww;
-    }
-    let acc = 0;
-    for(let i=0;i<N;i++){ cdf[i] = acc; acc += mass[i]; }
-    cdf[N] = acc;
-    const inv = acc > 0 ? 1/acc : 0;
-    for(let i=0;i<KN;i++) cdf[i] *= inv;
-  } else {
-    let th = PI/2 - L;
-    th = th % (2*PI); if(th < 0) th += 2*PI;
-    if(th > PI) th = 2*PI - th;
-    for(let i=0;i<KN;i++) cdf[i] = (theta[i] < th) ? 0 : 1;
-  }
-  const out = { theta, cdf };
-  _zenLutCache.set(key, out);
-  return out;
-}
+let curGeom = null; // 当前冰晶几何（面类型 / faceD 多边形），供共享追迹内核使用
 
 function buildShape(){
   const h2 = state.h;
@@ -3665,60 +3318,6 @@ class Scene3D {
   }
 }
 
-function polyFaceArea(pts, n){
-  let ax=0, ay=0, az=0;
-  for(let i=0;i<pts.length;i++){
-    const p=pts[i], q=pts[(i+1)%pts.length];
-    ax+=p[1]*q[2]-p[2]*q[1];
-    ay+=p[2]*q[0]-p[0]*q[2];
-    az+=p[0]*q[1]-p[1]*q[0];
-  }
-  return 0.5*Math.abs(ax*n[0]+ay*n[1]+az*n[2]);
-}
-function polyFromPlanes(planes, n){
-  const eps=1e-6;
-  const P=i=>[planes[i*4],planes[i*4+1],planes[i*4+2],planes[i*4+3]];
-  const verts=[];
-  const add=(p)=>{ for(const q of verts) if(Math.abs(q[0]-p[0])<1e-5 && Math.abs(q[1]-p[1])<1e-5 && Math.abs(q[2]-p[2])<1e-5) return; verts.push(p); };
-  for(let i=0;i<n;i++) for(let j=i+1;j<n;j++) for(let k=j+1;k<n;k++){
-    const A=P(i), B=P(j), C=P(k);
-    const det = A[0]*(B[1]*C[2]-B[2]*C[1]) - A[1]*(B[0]*C[2]-B[2]*C[0]) + A[2]*(B[0]*C[1]-B[1]*C[0]);
-    if(Math.abs(det)<1e-9) continue;
-    const x = (A[3]*(B[1]*C[2]-B[2]*C[1]) - A[1]*(B[3]*C[2]-B[2]*C[3]) + A[2]*(B[3]*C[1]-B[1]*C[3]))/det;
-    const y = (A[0]*(B[3]*C[2]-B[2]*C[3]) - A[3]*(B[0]*C[2]-B[2]*C[0]) + A[2]*(B[0]*C[3]-B[3]*C[0]))/det;
-    const z = (A[0]*(B[1]*C[3]-B[3]*C[1]) - A[1]*(B[0]*C[3]-B[3]*C[0]) + A[3]*(B[0]*C[1]-B[1]*C[0]))/det;
-    let inside=true;
-    for(let m=0;m<n;m++){
-      const Q=P(m);
-      if(Q[0]*x+Q[1]*y+Q[2]*z - Q[3] > 1e-4){ inside=false; break; }
-    }
-    if(inside) add([x,y,z]);
-  }
-  const faces=[];
-  for(let i=0;i<n;i++){
-    const A=P(i);
-    const on=[];
-    for(const v of verts) if(Math.abs(A[0]*v[0]+A[1]*v[1]+A[2]*v[2]-A[3])<1e-4) on.push(v);
-    if(on.length<3) continue;
-    const c=[0,0,0];
-    for(const v of on){ c[0]+=v[0]; c[1]+=v[1]; c[2]+=v[2]; }
-    c[0]/=on.length; c[1]/=on.length; c[2]/=on.length;
-    let u=[0,0,1];
-    if(Math.abs(A[2])>0.9) u=[1,0,0];
-    const e1=[A[1]*u[2]-A[2]*u[1], A[2]*u[0]-A[0]*u[2], A[0]*u[1]-A[1]*u[0]];
-    const L=Math.hypot(e1[0],e1[1],e1[2])||1; e1[0]/=L; e1[1]/=L; e1[2]/=L;
-    const e2=[A[1]*e1[2]-A[2]*e1[1], A[2]*e1[0]-A[0]*e1[2], A[0]*e1[1]-A[1]*e1[0]];
-    on.sort((p,q)=>{
-      const ap=Math.atan2((p[0]-c[0])*e2[0]+(p[1]-c[1])*e2[1]+(p[2]-c[2])*e2[2],
-                          (p[0]-c[0])*e1[0]+(p[1]-c[1])*e1[1]+(p[2]-c[2])*e1[2]);
-      const aq=Math.atan2((q[0]-c[0])*e2[0]+(q[1]-c[1])*e2[1]+(q[2]-c[2])*e2[2],
-                          (q[0]-c[0])*e1[0]+(q[1]-c[1])*e1[1]+(q[2]-c[2])*e1[2]);
-      return ap-aq;
-    });
-    faces.push({n:[A[0],A[1],A[2]], pts:on, c, idx:i});
-  }
-  return {verts, faces};
-}
 // 预览用的取向：拉普拉斯/固定天顶取均值角，均匀分布则按 0 摆放；roll 同理
 function previewOrientation(){
   const c=curCrystal()||{};
@@ -3810,111 +3409,9 @@ $('secCry').addEventListener('toggle', ()=>{
 });
 
 // ================= §4 状态与几何 · 多冰晶 =================
-// 顶/底面不是独立参数：由高径比 L/D 与当前各侧面的实际面距自动推导。
-// 六个竖直侧面的平均面距决定实际直径；棱锥再取上/下锥面的平均锥顶高度，
-// 按上/下锥高比例截出顶/底面。返回的距离均为正值，aTop/aBot 供入口采样使用。
-function deriveFaceCaps(pl, pyr, aspect, upper, lower, wedgeRad, Aref){
-  let sumSide = 0;
-  for(let i=0;i<6;i++) sumSide += pl[i*4+3];
-  const sideMean = sumSide/6;
-  const H = aspect * sideMean / Aref;   // 中央柱高 = (L/D) × 实际直径；Aref=√3/4 对应单位直径
-  if(!pyr) return { top:H*0.5, bottom:H*0.5, aTop:sideMean, aBot:sideMean };
-  const sw = Math.sin(wedgeRad), tw = Math.tan(wedgeRad);
-  if(!(sw>1e-9) || !(tw>1e-9)) return { top:H*0.5, bottom:H*0.5, aTop:sideMean, aBot:sideMean };
-  let sumUp = 0, sumLo = 0;
-  for(let k=0;k<6;k++){ sumUp += pl[(6+k)*4+3]; sumLo += pl[(12+k)*4+3]; }
-  const upApex = (sumUp/6)/sw, loApex = (sumLo/6)/sw;   // 上/下锥顶到中心的距离
-  const top = H*0.5 + (upper>0 ? upper*(upApex - H*0.5) : 0);
-  const bottom = H*0.5 + (lower>0 ? lower*(loApex - H*0.5) : 0);
-  return { top, bottom,
-    aTop: Math.max(0, Math.min(sideMean, (upApex - top)*tw)),
-    aBot: Math.max(0, Math.min(sideMean, (loApex - bottom)*tw)) };
-}
-function buildShapeFor(c){
-  if(isGrayCrystal(c)) return {planes:new Float32Array(0), areas:new Float32Array(0), faceCount:0,
-    A:A, h2:Number(c.height)>0?Number(c.height):1, zTop:0, zBot:0, aTop:A, aBot:A, S:1,
-    isPyr:0, faceDApplied:false};
-  const h2=c.height;
-  // 锥高为 0 时退化成棱柱（面表与棱柱完全一致），避免退化的 12 个斜面参与求交
-  let pyr=c.type===1;
-  if(pyr && !(c.upper>1e-9) && !(c.lower>1e-9)) pyr=false;
-
-  const h1=pyr?c.upper:0, h3=pyr?c.lower:0;
-  const w=c.wedge*DEG, sw=Math.sin(w), cw=Math.cos(w), tw=Math.tan(w);
-  let zTop=h2*0.5 + (h1>0 ? h1*A/tw : 0);
-  let zBot=-h2*0.5 - (h3>0 ? h3*A/tw : 0);
-  let aTop=A - (zTop-h2*0.5)*tw;
-  let aBot=A - ((-h2*0.5)-zBot)*tw;
-  let planes=new Float32Array(80), areas=new Float32Array(20);
-  for(let k=0;k<6;k++){
-    const t=k*60*DEG, ct=Math.cos(t), st=Math.sin(t);
-    planes[k*4+0]=ct; planes[k*4+1]=st; planes[k*4+2]=0; planes[k*4+3]=A;
-  }
-  const side=2*A*TAN30, latArea=side*h2;
-  let faceCount, S;
-  if(!pyr){
-    faceCount=8;
-    planes[24]=0; planes[25]=0; planes[26]=1;  planes[27]=zTop;
-    planes[28]=0; planes[29]=0; planes[30]=-1; planes[31]=-zBot;
-    const capT=2*Math.sqrt(3)*aTop*aTop, capB=2*Math.sqrt(3)*aBot*aBot;
-    for(let k=0;k<6;k++) areas[k]=latArea;
-    areas[6]=capT; areas[7]=capB;
-    S=6*latArea+capT+capB;
-  } else {
-    faceCount=20;
-    for(let k=0;k<6;k++){
-      const t=k*60*DEG, ct=Math.cos(t), st=Math.sin(t);
-      planes[(6+k)*4+0]=ct*cw;  planes[(6+k)*4+1]=st*cw;  planes[(6+k)*4+2]=sw;  planes[(6+k)*4+3]=A*cw+h2*0.5*sw;
-      planes[(12+k)*4+0]=ct*cw; planes[(12+k)*4+1]=st*cw; planes[(12+k)*4+2]=-sw; planes[(12+k)*4+3]=A*cw+h2*0.5*sw;
-    }
-    planes[72]=0; planes[73]=0; planes[74]=1;  planes[75]=zTop;
-    planes[76]=0; planes[77]=0; planes[78]=-1; planes[79]=-zBot;
-    const upArea=(h1>0)?0.5*(side+2*aTop*TAN30)*(h1*A/sw):0;
-    const loArea=(h3>0)?0.5*(side+2*aBot*TAN30)*(h3*A/sw):0;
-    const capT=2*Math.sqrt(3)*aTop*aTop, capB=2*Math.sqrt(3)*aBot*aBot;
-    for(let k=0;k<6;k++){ areas[k]=latArea; areas[6+k]=upArea; areas[12+k]=loArea; }
-    areas[18]=capT; areas[19]=capB;
-    S=6*(latArea+upArea+loArea)+capT+capB;
-  }
-  // 手动面距离：只读取侧面；顶/底面不独立编辑，由 L/D 与侧面实际面距推导
-  let faceDApplied = false;
-  const capTop = pyr ? 18 : 6, capBot = pyr ? 19 : 7;
-  if(Array.isArray(c.faceD) && c.faceD.length === faceCount){
-    const pl = new Float32Array(planes);
-    let ok = true;
-    for(let i=0;i<faceCount;i++){
-      if(i === capTop || i === capBot) continue;
-      const v = +c.faceD[i];
-      if(!(isFinite(v) && v > 1e-3)){ ok = false; break; }
-      pl[i*4+3] = v;
-    }
-    if(ok){
-      const caps = deriveFaceCaps(pl, pyr, h2, c.upper, c.lower, w, A);
-      if(!(caps.top > 1e-3 && caps.bottom > 1e-3)) ok = false;
-      if(ok){
-        pl[capTop*4+3] = caps.top;
-        pl[capBot*4+3] = caps.bottom;
-        const poly = polyFromPlanes(pl, faceCount);
-        if(poly.faces.length === faceCount){
-          const ar = new Float32Array(faceCount);
-          let sum = 0, all = true;
-          for(const f of poly.faces){
-            const ar2 = polyFaceArea(f.pts, f.n);
-            if(!(ar2 > 1e-7)){ all = false; break; }
-            ar[f.idx] = ar2; sum += ar2;
-          }
-          if(all && sum > 1e-6){
-            planes = pl; areas = ar; S = sum; faceDApplied = true;
-            zTop = caps.top; zBot = -caps.bottom; aTop = caps.aTop; aBot = caps.aBot;
-            // 让保存/复用的 faceD 也带上一致的顶底距离（读取时仍按公式重新推导）
-            c.faceD[capTop] = caps.top; c.faceD[capBot] = caps.bottom;
-          }
-        }
-      }
-    }
-  }
-  return {planes, areas, faceCount, A, h2, zTop, zBot, aTop, aBot, S, isPyr:pyr?1:0, faceDApplied};
-}
+// 晶体几何、面距、顶底盖推导与多边形采样统一在 assets/halo/crystal.js。
+// 保留本函数名以沿用页面内现有调用点。
+function buildShapeFor(c){ return HaloCrystal.buildCrystalData(c); }
 
 let crystalSets=[];
 let curCry=null;
@@ -3994,7 +3491,7 @@ function renderCrystalList(){
     w.addEventListener('change', ()=>{ c.weight=Math.max(0,parseFloat(w.value)||0); renderCrystalList(); updateSectionHints(); });
     const nm=document.createElement('div'); nm.className='nm2'; nm.textContent=c.name; nm.title=c.name;
     const pct=Math.round(100*Math.max(0,c.weight||0)/tot);
-    const zenKind = c.zenMode===0 ? '随机' : (c.zenMode===1 ? '固定' : (c.zenMode===3 ? '高斯' : '拉普拉斯'));
+    const zenKind = HaloCrystal.zenTagLabel(HaloCrystal.zenKindOf(c.zenMode, 'ice'));
     const gray=isGrayCrystal(c);
     const shapeKind=gray?(window.__pgomActive?'不规则（PGOM 忽略）':'不规则 · 灰体'):(window.__pgomActive?'PGOM 列表输入':(c.type?'锥面':'棱柱'));
     const tag=document.createElement('div'); tag.className='mono2'; tag.textContent=`${shapeKind} · ${pct}%`;
@@ -4023,11 +3520,13 @@ function renderCrystalEditor(){
   const preRow=document.createElement('div'); preRow.className='row';
   const pl=document.createElement('label'); pl.textContent='取向预设';
   const ps=document.createElement('select');
-  ps.innerHTML=Object.entries(ORIENT_PRESETS).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join('');
-  ps.value=c.preset||'random';
+  ps.innerHTML=Object.entries(ORIENT_PRESETS).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join('')
+    +'<option value="custom">自定义（保留当前值）</option>';
+  ps.value=ORIENT_PRESETS[c.preset]?c.preset:'custom';
   ps.id='cryPreset'; pl.htmlFor='cryPreset'; ps.setAttribute('aria-label','取向预设');
   ps.addEventListener('change', ()=>{
     const p=ORIENT_PRESETS[ps.value];
+    if(!p){ c.preset='custom'; renderCrystalEditor(); return; }
     Object.assign(c, {preset:ps.value}, p);
     c.name=uniqueCrystalName(p.short||ps.value, c);
     buildCrystal(); renderCrystalEditor();
@@ -4056,19 +3555,17 @@ function renderCrystalEditor(){
     cShape.append(note);
   }
   if(!isGrayCrystal(c)){
-    const amin=0.02, amax=20;
+    const amin=HaloCrystal.LIMITS.heightMin, amax=HaloCrystal.LIMITS.heightMax;
     const initAspect=Math.max(amin,Math.min(amax,Number(c.height)>0?Number(c.height):1));
-    const aspectSpan=Math.log10(amax/amin);
-    const aspectProxy={v:Math.log10(initAspect/amin)/aspectSpan};
+    const aspectProxy={v:HaloCrystal.heightToT(c.height)};
     const hInp=crySlider(cShape,'高径比 L/D（对数）','v',0,1,0.000001,aspectProxy,()=>{
-      const t=Math.max(0,Math.min(1,aspectProxy.v));
-      c.height=+(amin*Math.pow(amax/amin,t)).toFixed(4);
+      c.height=HaloCrystal.tToHeight(aspectProxy.v);
       // L/D 只决定顶/底面的推导高度：保留手动设置的侧面面距，只重算顶/底面。
       buildCrystal();
       if(c.faceD && !(crystalAt(state.selCrystal)||{}).faceDApplied){ c.faceD=null; buildCrystal(); }
-    }, v=> (amin*Math.pow(amax/amin,Math.max(0,Math.min(1,v)))).toFixed(4));
+    }, v=> HaloCrystal.tToHeight(v).toFixed(4));
     hInp.id='cryHeight';
-    hInp.title='高径比范围 0.02–20；对数刻度，显示到 4 位小数';
+    hInp.title='高径比范围 '+amin+'–'+amax+'；对数刻度，显示到 4 位小数';
     hInp.setAttribute('aria-valuetext',initAspect.toFixed(4));
     hInp.addEventListener('input',()=>hInp.setAttribute('aria-valuetext',(+c.height).toFixed(4)));
   }
@@ -4098,7 +3595,7 @@ function renderCrystalEditor(){
   const zr=document.createElement('div'); zr.className='row';
   const zl=document.createElement('label'); zl.textContent='天顶分布';
   const zs=document.createElement('select');
-  zs.innerHTML='<option value="0">球面均匀</option><option value="1">固定天顶</option><option value="2">拉普拉斯天顶</option><option value="3">高斯天顶</option>';
+  zs.innerHTML=HaloCrystal.zenOptions('ice').map(o=>`<option value="${o.value}">${o.label}</option>`).join('');
   c.zenMode=Math.max(0,Math.min(3,Number(c.zenMode)||0));
   zs.value=String(c.zenMode);
   zs.id='cryZenMode'; zl.htmlFor='cryZenMode'; zs.setAttribute('aria-label','天顶分布');
@@ -4106,12 +3603,12 @@ function renderCrystalEditor(){
   zr.append(zl,zs); cOri.append(zr);
   if(c.zenMode!==0){
     crySlider(cOri,'天顶角均值','zenMean',0,180,1,c,()=>buildPreview(), v=>v.toFixed(0)+'°');
-    if(c.zenMode>=2) cryLogSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,c.preset==='lowitz'?90:40,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
+    if(c.zenMode>=2) cryLogSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,HaloCrystal.zenStdUiMax(c.preset,c.zenStd),c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
   }
   const rr=document.createElement('div'); rr.className='row';
   const rl=document.createElement('label'); rl.textContent='滚转分布';
   const rs=document.createElement('select');
-  rs.innerHTML='<option value="0">均匀 roll</option><option value="1">高斯 roll</option><option value="2">拉普拉斯 roll</option>';
+  rs.innerHTML=HaloCrystal.rollOptions('ice').map(o=>`<option value="${o.value}">${o.label}</option>`).join('');
   rs.value=String(c.rollMode||0);
   rs.id='cryRollMode'; rl.htmlFor='cryRollMode'; rs.setAttribute('aria-label','滚转分布');
   rs.addEventListener('change', ()=>{ c.rollMode=parseInt(rs.value); if(c.rollMode && !(c.rollStd>0)) c.rollStd=1; buildCrystal(); renderCrystalEditor(); });
@@ -4277,28 +3774,30 @@ function renderPass(n, seed, kx, histMode){
     gl.uniform3f(U.uSunDir, sunProp[0], sunProp[1], sunProp[2]);
     gl.uniform1f(U.uSunRad, state.dia*0.5*DEG);
     const _cr = curCry || curCrystal();
-    gl.uniform1i(U.uZenMode, _cr.zenMode);
-    gl.uniform1f(U.uZenMean, _cr.zenMean);
-    gl.uniform1f(U.uZenStd, _cr.zenStd);
+    // 共享内核：天顶模式用规范编号，角度全部用弧度。
+    gl.uniform1i(U.uZenMode, HaloCrystal.canonicalZenMode(_cr.zenMode, 'ice'));
+    gl.uniform1f(U.uZenMean, _cr.zenMean*DEG);
+    gl.uniform1f(U.uZenStd, _cr.zenStd*DEG);
+    gl.uniform1f(U.uZenLaplaceScale, HaloCrystal.ZEN_LAPLACE_SCALE);
     gl.uniform1i(U.uRollMode, _cr.rollMode||0);
-    gl.uniform1f(U.uRollMean, _cr.rollMean||0);
-    gl.uniform1f(U.uRollStd, _cr.rollStd||0);
-    {
-    const zl = buildZenLut(_cr.zenMean, _cr.zenStd, _cr.zenMode);
-      gl.uniform1fv(U.uZenLut, zl.cdf);
-      gl.uniform1fv(U.uZenTheta, zl.theta);
-    }
-    gl.uniform1f(U.uA, A);
-    gl.uniform1f(U.uH2, state.h);
+    gl.uniform1f(U.uRollMean, (_cr.rollMean||0)*DEG);
+    gl.uniform1f(U.uRollStd, (_cr.rollStd||0)*DEG);
+    const g = curGeom;
+    gl.uniform1f(U.uA, g ? g.A : A);
+    gl.uniform1f(U.uH2, h2);
     gl.uniform1f(U.uZTop, zTop);
     gl.uniform1f(U.uZBot, zBot);
     gl.uniform1f(U.uATop, aTop);
     gl.uniform1f(U.uABot, aBot);
     gl.uniform4fv(U.uPlane, planes);
     gl.uniform1fv(U.uFaceArea, faceAreas);
+    gl.uniform1i(U.uPolyMode, g ? (g.polyMode|0) : 0);
+    gl.uniform1iv(U.uFaceKind, new Int32Array(g.kinds));
+    gl.uniform1iv(U.uPolyN, new Int32Array(g.polyN));
+    gl.uniform1fv(U.uPolyV, g.polyV);
+    gl.uniform1fv(U.uPolyCdf, g.polyCdf);
     gl.uniform1f(U.uS, S);
     gl.uniform1i(U.uFaceCount, faceCount);
-    gl.uniform1i(U.uPyr, isPyr);
     gl.uniform1i(U.uMaxHits, state.hits);
     gl.uniform1f(U.uWMin, state.wmin);
     gl.uniform1i(U.uNB, NBANDS);
@@ -4353,7 +3852,7 @@ function renderBatch(n, skipTone){
   curCry=state.crystals[_ci];
   const _d=crystalAt(_ci);
   planes=_d.planes; faceAreas=_d.areas; faceCount=_d.faceCount;
-  h2=_d.h2; zTop=_d.zTop; zBot=_d.zBot; aTop=_d.aTop; aBot=_d.aBot; S=_d.S; isPyr=_d.isPyr;
+  h2=_d.h2; zTop=_d.zTop; zBot=_d.zBot; aTop=_d.aTop; aBot=_d.aBot; S=_d.S; isPyr=_d.isPyr; curGeom=_d;
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   gl.viewport(0,0,W,H);
   gl.enable(gl.BLEND);
@@ -4410,7 +3909,7 @@ function renderHistBatch(n, seed){
   curCry = state.crystals[ci];
   const d = crystalAt(ci);
   planes = d.planes; faceAreas = d.areas; faceCount = d.faceCount;
-  h2 = d.h2; zTop = d.zTop; zBot = d.zBot; aTop = d.aTop; aBot = d.aBot; S = d.S; isPyr = d.isPyr;
+  h2 = d.h2; zTop = d.zTop; zBot = d.zBot; aTop = d.aTop; aBot = d.aBot; S = d.S; isPyr = d.isPyr; curGeom = d;
   gl.bindFramebuffer(gl.FRAMEBUFFER, ghistFbo);
   gl.viewport(0,0,ghistW,ghistH);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
@@ -4793,11 +4292,11 @@ function cpuCfgFor(y0, y1, seed){
   for(let i=0;i<NBANDS;i++){ bandR.push(bandData[i*4]); bandG.push(bandData[i*4+1]); bandB.push(bandData[i*4+2]); bandN.push(bandData[i*4+3]); }
   const crystals = state.crystals.map((c,i)=>{
     const d = crystalAt(i);
-    const zl = buildZenLut(c.zenMean, c.zenStd, c.zenMode);
     return { planes:Array.from(d.planes), areas:Array.from(d.areas), faceCount:d.faceCount,
       A:d.A, h2:d.h2, zTop:d.zTop, zBot:d.zBot, aTop:d.aTop, aBot:d.aBot, S:d.S,
-      zenMode:c.zenMode, zenMean:c.zenMean*DEG, zenStd:c.zenStd*DEG,
-      zenLut:Array.from(zl.cdf), zenTheta:Array.from(zl.theta),
+      kinds:Array.from(d.kinds), polyMode:d.polyMode||0,
+      polyN:d.polyMode?Array.from(d.polyN):[], polyV:d.polyMode?Array.from(d.polyV):[], polyCdf:d.polyMode?Array.from(d.polyCdf):[],
+      zenMode:HaloCrystal.canonicalZenMode(c.zenMode,'ice'), zenMean:c.zenMean*DEG, zenStd:c.zenStd*DEG,
       rollMode:c.rollMode||0, rollMean:(c.rollMean||0)*DEG, rollStd:(c.rollStd||0)*DEG,
       gray:isGrayCrystal(c), grayG:grayGOf(c), weight:c.weight??1 };
   });
@@ -4805,6 +4304,7 @@ function cpuCfgFor(y0, y1, seed){
     W: cpuCanvas.width, H: cpuCanvas.height, y0, y1,
     crystals,
     hits: state.hits, wmin: state.wmin,
+    zenLaplaceScale: HaloCrystal.ZEN_LAPLACE_SCALE,
     sun: [-sun[0], -sun[1], -sun[2]], sunRad: state.dia*0.5*DEG,
     camR: [cam[0], cam[3], cam[6]], camU: [cam[1], cam[4], cam[7]], camF: [cam[2], cam[5], cam[8]],
     lens: state.lens, fov: state.fov*DEG, ground: state.ground ? 1 : 0,
@@ -4873,7 +4373,7 @@ function cpuSpawn(i, n){
   const W = cpuCanvas.width, H = cpuCanvas.height;
   const y0 = Math.floor(H*i/n), y1 = Math.floor(H*(i+1)/n);
   let w;
-  try{ w = new Worker(URL.createObjectURL(new Blob([$('cpuSrc').textContent], {type:'text/javascript'}))); }
+  try{ w = new Worker(URL.createObjectURL(new Blob(["'use strict';\n", HaloKernel.traceJs, $('cpuSrc').textContent], {type:'text/javascript'}))); }
   catch(e){ fail('无法创建 CPU 工作线程: ' + e.message); return; }
   const rec = { w, y0, y1, rays: 0 };
   w.onerror = (e)=>{ fail('CPU 工作线程错误: ' + (e.message || e.type)); };
@@ -5105,6 +4605,74 @@ if(!GL_OK || qs.get('cpu') === '1'){
 syncRunUI();
 updateSectionHints();
 foldLongHelpText();
+</script>
+<script>
+// 冰晶设置导出/导入：格式、校验与跨页模式转换都在 assets/halo/crystal.js。
+// 导入会整体替换 state.crystals；冰晕页完整支持灰体，D 随普通冰晶一起导入。
+(function(){
+  'use strict';
+  if (typeof state === 'undefined' || typeof HaloCrystal === 'undefined') return;
+  if (typeof buildCrystal !== 'function' || typeof renderCrystalEditor !== 'function') return;
+  const btnExport=document.getElementById('btnCryExport');
+  const btnImport=document.getElementById('btnCryImport');
+  const fileInput=document.getElementById('fileCryImport');
+  if(!btnExport || !btnImport || !fileInput) return;
+  const status=document.getElementById('cryIOStatus');
+  const setStatus=(msg,isError)=>{
+    if(!status) return;
+    status.textContent=msg;
+    status.style.color=isError?'var(--danger-fg, #ff9a9a)':'';
+  };
+  const errText=e=>e && e.message ? e.message : String(e);
+
+  btnExport.addEventListener('click', ()=>{
+    try{
+      const data=HaloCrystal.exportCrystalSettings(state.crystals, 'ice');
+      const blob=new Blob([JSON.stringify(data, null, 2)+'\n'], {type:'application/json'});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');
+      a.href=url; a.download='halo_crystals.json'; a.style.display='none';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url), 1000);
+      setStatus('已导出 '+data.crystals.length+' 颗冰晶设置到 halo_crystals.json', false);
+    }catch(e){
+      setStatus('导出失败：'+errText(e), true);
+    }
+  });
+
+  btnImport.addEventListener('click', ()=>{
+    fileInput.value='';
+    fileInput.click();
+  });
+
+  fileInput.addEventListener('change', async ()=>{
+    const f=fileInput.files && fileInput.files[0];
+    if(!f) return;
+    let applied=false;
+    try{
+      if(f.size > 8*1024*1024) throw new Error('文件过大（上限 8 MB）');
+      let text;
+      try{ text=await f.text(); }catch(e){ throw new Error('读取文件失败'); }
+      let data;
+      try{ data=JSON.parse(text); }catch(e){ throw new Error('不是有效的 JSON 文件'); }
+      const res=HaloCrystal.importCrystalSettings(data, 'ice');
+      state.crystals=res.crystals;
+      state.selCrystal=0;
+      applied=true;
+      buildCrystal();
+      renderCrystalEditor();
+      if(typeof invalidate==='function') invalidate(0);
+      if(typeof updateSectionHints==='function') updateSectionHints();
+      let msg='已从「'+f.name+'」导入 '+res.crystals.length+' 颗冰晶，并整体替换当前列表';
+      if(res.skippedGray) msg+='（跳过了 '+res.skippedGray+' 颗灰体）';
+      setStatus(msg, false);
+    }catch(e){
+      setStatus((applied?'已导入冰晶，但刷新界面失败：':'导入失败：')+errText(e), true);
+    }finally{
+      fileInput.value='';
+    }
+  });
+})();
 </script>
 </body>
 <script id="pgomGpu">

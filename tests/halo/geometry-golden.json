@@ -1,0 +1,17 @@
+{
+  "profile": "pristine-divergent",
+  "shapes": {
+    "prism_column": "159605bce8f60ef5c31b411a52ed661efd6eba4d836f0664f798808dbf1d280b",
+    "prism_plate": "f03ddc3c03e7bbf0f8c42b4b0686cac5c19a758ef750f66e138ee1db0b83e44f",
+    "prism_long": "392f7584a7a18afee6317936e4e4efbcf97564cedcdb740596332cf55fb3de4b",
+    "prism_thin": "049e31e83c6c8f12d3ab4043f557b911614acc4d1a7161287bafa5ff50760026",
+    "pyramid_default": "7c93d98ca9903e87d6d3870408de442af1d16de6a7f7b94a6f8db7459ecb5b5c",
+    "pyramid_skew": "18c98cf20cc76690ae567ec0e4a81957671e373f2c6ab9ee114aa5b33207eb9f",
+    "pyramid_zero_cones": "159605bce8f60ef5c31b411a52ed661efd6eba4d836f0664f798808dbf1d280b",
+    "prism_faceD": "c013f88d049385ef75b3bd0c16325cd2a6cb2f0f0316970d1ad3571620504810",
+    "prism_faceD_cone_ready": "2f273fc79134e45f1ed1d525b34e5a5b5e6db50cf3715f9ee5b5d109bb59716d",
+    "pyramid_faceD": "56dfdccc67a5c01e853e9bced5db245669cfa90d1f1bf94bd20aec9a12c68266",
+    "pyramid_faceD_skew": "fc6d39e4527382f174bf4421b79b378bd7893160f87cc197d277ba6902758b4f",
+    "prism_invalid_faceD": "159605bce8f60ef5c31b411a52ed661efd6eba4d836f0664f798808dbf1d280b"
+  }
+}
