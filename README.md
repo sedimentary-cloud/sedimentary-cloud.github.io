@@ -14,7 +14,7 @@
 
 冬日阳光照进雪院，冰晶随风落下，在合适角度忽然闪亮。
 
-![雪院里的钻石尘](assets/cover-diamond-dust.webp)
+![雪院里的钻石尘](assets/cover-diamond-dust.webp?v=2)
 
 [观看 10 秒 720p MP4](assets/diamond-dust.mp4)
 
@@ -22,7 +22,7 @@
 
 近处的白灯与钠路灯同时照亮空气中的冰晶，可自由摆放多盏光源。
 
-![发散光钻石尘](assets/cover-divergent-dust.webp)
+![发散光钻石尘](assets/cover-divergent-dust.webp?v=2)
 
 [观看 10 秒 720p MP4](assets/divergent-dust.mp4)
 
