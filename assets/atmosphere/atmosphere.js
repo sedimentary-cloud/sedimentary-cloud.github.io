@@ -264,10 +264,11 @@ vec2 atmTransmittanceUv(float r,float mu){
 float atmRayleighPhase(float mu){
   return 3.0/(16.0*ATM_PI)*(1.0+mu*mu);
 }
-float atmMiePhase(float mu){
-  float g=ATM_MIE_G, g2=g*g;
+float atmHgPhase(float mu,float g){
+  float g2=g*g;
   return (1.0-g2)/(4.0*ATM_PI*pow(max(1.0+g2-2.0*g*mu,1e-5),1.5));
 }
+float atmMiePhase(float mu){ return atmHgPhase(mu,ATM_MIE_G); }
 ${m.groundAlbedo != null ? `const float ATM_GROUND_ALBEDO=${glslFloat(m.groundAlbedo)};\n` : ''}vec3 atmSunFrameDir(vec3 rd,vec3 sunDir){
   vec2 sh=sunDir.xz;
   float l=length(sh);

@@ -227,7 +227,7 @@ body.ui-hidden #restoreUi{display:inline-flex}
 }
 </style>
 <link rel="stylesheet" href="assets/ui/theme.css">
-<script src="assets/atmosphere/atmosphere.js"></script>
+<script src="assets/atmosphere/atmosphere.js?v=aureole-1"></script>
 <script defer src="assets/ui/ui.js"></script>
 </head>
 <body>
@@ -291,7 +291,19 @@ body.ui-hidden #restoreUi{display:inline-flex}
             <div class="rangeWrap"><input id="exposureFollow" type="range" min="0" max="1" step="0.01" value="0.8"></div>
             <div class="rangeScale" aria-hidden="true"><span>0 固定曝光</span><span>100% 完全保持画面亮度</span></div>
           </label>
+          <div class="groupLabel">太阳窄光环 <span class="tiny">解析前向散射层，太阳高于地平线时可见</span></div>
+          <div class="ctrlGrid">
+            <label class="ctrl" for="sunAureole">
+              <div class="ctrlTop"><span>窄光环强度</span><output id="sunAureoleOut" for="sunAureole">0.60×</output></div>
+              <div class="rangeWrap"><input id="sunAureole" type="range" min="0" max="2" step="0.01" value="0.6"></div>
+            </label>
+            <label class="ctrl" for="sunAureoleWidth">
+              <div class="ctrlTop"><span>窄核半高宽</span><output id="sunAureoleWidthOut" for="sunAureoleWidth">1.20°</output></div>
+              <div class="rangeWrap"><input id="sunAureoleWidth" type="range" min="0.4" max="5" step="0.05" value="1.2"></div>
+            </label>
+          </div>
           <details class="noteFold"><summary>日落后为什么还亮？</summary><div class="note">这里改变的是观察点的<b>几何太阳高度</b>（不含折射）。即使太阳已落到相机地平线下，22–25 km 的云点仍可能高出当地地影数度；每个云内采样点各自判断地球遮挡、半影和大气斜程透射率。</div></details>
+          <details class="noteFold"><summary>太阳窄光环是什么？</summary><div class="note">在太阳高于地平线时，用窄前向相函数在太阳方向叠加一层小角度亮核；强度是视觉标定，半高宽按约 0.4°–5° 控制，不经过 192×108 的 Sky-view LUT。它是太阳光环的解析近似，不是 22° 冰晕；若要严格对应气溶胶 Mie 窄峰，需要粗模态粒径分布。</div></details>
         </div>
       </details>
 
@@ -878,7 +890,7 @@ const RH_LEVELS_DEFAULT = 72;
   }
 
   const PARAMS = [
-    'sunAlt', 'exposure', 'exposureFollow', 'cloudAlt', 'cloudDepth', 'tauLog', 'radiusLog', 'sigmaVar', 'edgeSize',
+    'sunAlt', 'exposure', 'exposureFollow', 'sunAureole', 'sunAureoleWidth', 'cloudAlt', 'cloudDepth', 'tauLog', 'radiusLog', 'sigmaVar', 'edgeSize',
     'humNoise', 'rhNoiseSeed', 'condGain',
     'gwAmpM', 'gwVertLen', 'gwFineAmpM', 'gwFineLength', 'liftNoiseAmpM', 'liftNoiseScale', 'liftNoiseVertRatio',
     'bodyFollow',
@@ -900,7 +912,8 @@ const RH_LEVELS_DEFAULT = 72;
       // 2027-01-01T04-43-27Z export.  This is the single default look.
       label: '默认珠母',
       formationMode: 'physical',
-      sunAlt: -1.7, exposure: 1.8, exposureFollow: 0.80, cloudAlt: 23.75, cloudDepth: 5.1,
+      sunAlt: -1.7, exposure: 1.8, exposureFollow: 0.80, sunAureole: 0.6, sunAureoleWidth: 1.2,
+      cloudAlt: 23.75, cloudDepth: 5.1,
       tauLog: -1.16, radiusLog: -0.08303, sigmaVar: 0.0, edgeSize: 0.21,
       rhProfile: RH_DEFAULT.slice(),
       rhLevels: 72,
@@ -1105,6 +1118,28 @@ let lastExposureMeterAt = -1e9, exposureDirty = true;
   function currentRadius() { return Math.pow(10, S.radiusLog); }
   function currentSigmaG() { return clamp(Math.exp(Math.sqrt(Math.max(0, S.sigmaVar))), 1.001, 1.9); }
   function currentTau() { return Math.pow(10, S.tauLog); }
+  // Narrow solar aureole: solve for the HG asymmetry g whose forward-lobe
+  // half-width (HWHM) matches the user-facing value in degrees.  For a
+  // normalized HG phase P(mu,g), the half-maximum angle satisfies
+  //   cos(theta_h) = (1 + g^2 - 2^(2/3) (1-g)^2) / (2g).
+  let sunAureoleG = 0.97, sunAureoleWidthCache = NaN;
+  function hgHalfWidthDeg(g) {
+    const c = (1 + g*g - Math.pow(2, 2/3) * (1-g) * (1-g)) / (2*g);
+    return Math.acos(clamp(c, -1, 1)) * 180 / Math.PI;
+  }
+  function currentSunAureoleG() {
+    const width = clamp(Number(S.sunAureoleWidth) || 1.2, 0.4, 5);
+    if (!(Math.abs(width - sunAureoleWidthCache) < 1e-9)) {
+      let lo = 0.5, hi = 0.99999;
+      for (let i = 0; i < 40; i++) {
+        const mid = (lo + hi) * 0.5;
+        if (hgHalfWidthDeg(mid) > width) lo = mid; else hi = mid;
+      }
+      sunAureoleG = (lo + hi) * 0.5;
+      sunAureoleWidthCache = width;
+    }
+    return sunAureoleG;
+  }
   function formatSigned(v, d, suffix) {
     const s = Math.abs(v).toFixed(d);
     return (v < 0 ? '−' : v > 0 ? '+' : '') + s + (suffix || '');
@@ -1148,6 +1183,8 @@ let lastExposureMeterAt = -1e9, exposureDirty = true;
       case 'sunAlt': return '太阳高度 ' + deg(v);
       case 'exposure': return '曝光 ' + formatSigned(v, 1, ' EV');
       case 'exposureFollow': return '曝光跟随度 ' + Math.round(v * 100) + '%';
+      case 'sunAureole': return '太阳窄光环强度 ' + v.toFixed(2);
+      case 'sunAureoleWidth': return '窄核半高宽 ' + v.toFixed(2) + ' 度';
       case 'cloudAlt': return '云层中心 ' + v.toFixed(1) + ' 公里';
       case 'cloudDepth': return '云层厚度 ' + v.toFixed(1) + ' 公里';
       case 'tauLog': return '550 纳米云核光学厚度 ' + fmtTau(currentTau());
@@ -1372,6 +1409,8 @@ let lastExposureMeterAt = -1e9, exposureDirty = true;
     dom.sunAltOut.textContent = formatDeg(S.sunAlt, 1, true);
     dom.exposureOut.textContent = formatSigned(S.exposure, 1, ' EV');
     dom.exposureFollowOut.textContent = Math.round(clamp(S.exposureFollow, 0, 1) * 100) + '%';
+    dom.sunAureoleOut.textContent = S.sunAureole.toFixed(2) + '×';
+    dom.sunAureoleWidthOut.textContent = S.sunAureoleWidth.toFixed(2) + '°';
     dom.cloudAltOut.textContent = S.cloudAlt.toFixed(1) + ' km';
     dom.cloudDepthOut.textContent = S.cloudDepth.toFixed(1) + ' km';
     dom.tauLogOut.textContent = fmtTau(currentTau());
@@ -1628,7 +1667,8 @@ let lastExposureMeterAt = -1e9, exposureDirty = true;
       'bandSeed2','bandLayersOut','bandSeed2Out','bandSeed2Ctrl','btnBandSeed2',
       'bandSeed3','bandSeed3Out','bandSeed3Ctrl','btnBandSeed3',
       'seed','morphScale','morphElong','morphWarp','morphDetail','morphSlope',
-      'sunAltOut','exposureOut','exposureFollowOut','cloudAltOut','cloudDepthOut','tauLogOut','radiusLogOut','sigmaVarOut','edgeSizeOut','natFracOut',
+      'sunAltOut','exposureOut','exposureFollowOut','sunAureole','sunAureoleOut','sunAureoleWidth','sunAureoleWidthOut',
+      'cloudAltOut','cloudDepthOut','tauLogOut','radiusLogOut','sigmaVarOut','edgeSizeOut','natFracOut',
       'humNoiseOut','rhNoiseSeedOut','condGainOut','rhLevelsOut','gwAmpMOut','gwVertLenOut','gwFineAmpMOut','gwFineLengthOut',
       'liftNoiseAmpMOut','liftNoiseScaleOut','liftNoiseVertRatioOut',
       'bodyFollowOut',
@@ -2033,6 +2073,7 @@ let lastExposureMeterAt = -1e9, exposureDirty = true;
       uniform vec3 uBandRGB[7];
       uniform vec3 uBandSumRGB;
       uniform float uAspect,uTanHalf,uExposure,uTime,uSunLuminance,uStage,uMeter;
+      uniform float uSunAureole,uSunAureoleG;
       uniform float uCloudCenterKm,uCloudDepthKm,uTau550,uRIceUm,uRNatUm,uSigmaG,uEdgeSize;
       uniform float uCloud2D;
       uniform float uNatFrac,uShear,uWaveAmp,uWaveLenKm,uWaveDirRad,uObsAltKm;
@@ -2439,6 +2480,15 @@ let lastExposureMeterAt = -1e9, exposureDirty = true;
               float disc=smoothstep(0.9999825,0.9999905,c);
               vec3 sunT=texture(uTransLut,atmTransmittanceUv(ATM_RG+uObsAltKm*1000.0,clamp(uSunDir.y,-1.0,1.0))).rgb;
               bg+=uSunColor*disc*uSunLuminance*6.0*sunT;
+              // Narrow solar aureole: an explicit high-resolution forward
+              // lobe rather than the low-res Sky-view LUT.  The HG asymmetry
+              // is derived from the user-facing HWHM in the page script.
+              float muA=clamp(dot(rd,uSunDir),-1.0,1.0);
+              // This is a thin haze layer close to the observer, so the
+              // direct sun transmittance is the relevant attenuation; using
+              // the full view-to-space transmittance would double-extinguish
+              // the low-sun aureole.
+              bg+=uSunColor*uSunLuminance*sunT*(uSunAureole*0.002)*atmHgPhase(muA,uSunAureoleG);
             }
           }
           outColor=vec4(bg,1.0);
@@ -3153,6 +3203,8 @@ let lastExposureMeterAt = -1e9, exposureDirty = true;
       // longer drives the automatic part.
       u1f(p, 'uExposure', S.exposure);
       u1f(p, 'uTime', simTime); u1f(p, 'uSunLuminance', SUN_LUMINANCE);
+      u1f(p, 'uSunAureole', clamp(S.sunAureole, 0, 2));
+      u1f(p, 'uSunAureoleG', currentSunAureoleG());
       u1f(p, 'uCloudCenterKm', S.cloudAlt); u1f(p, 'uCloudDepthKm', S.cloudDepth);
       u1f(p, 'uCloud2D', S.cloudMode === 'volume' ? 0 : 1);
       u1f(p, 'uFormation', S.formationMode === 'legacy' ? 0 : 1);

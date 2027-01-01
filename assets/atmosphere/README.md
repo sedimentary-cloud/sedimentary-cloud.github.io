@@ -38,6 +38,8 @@ const haze = AtmoCore.hazeScatter(medium, 50); // 百分比
 
 `polarTwilight.spectral` 还保存贝母云 7 波段 CPU 透射表的波长、Rayleigh 系数、臭氧截面和 300 DU 高斯廓线参数。该 7 波段表只服务云束颜色，仍由贝母云页面生成，但物理常数不再散落在页面里。
 
+共享 GLSL 还提供通用归一化 Henyey–Greenstein 相位函数 `atmHgPhase(mu,g)`；页面可以在自己的场景着色器中叠加显式的前向散射层（例如太阳窄光环），无需复制 HG 核。`atmMiePhase(mu)` 等价于 `atmHgPhase(mu, medium.mieG)`。
+
 ## 两种多次散射模式
 
 - `full`：Hillaire 高阶反馈，64 方向 × 20 步，包含地面反弹和 `L2/(1-f)`。贝母云与 Cloud Lab 的晴空使用。

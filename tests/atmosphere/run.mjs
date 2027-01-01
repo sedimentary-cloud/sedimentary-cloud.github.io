@@ -240,7 +240,7 @@ function sourceContract() {
     const full = path.join(ROOT, file);
     const text = fs.readFileSync(full, 'utf8');
     checks.push([`${file}: loads shared atmosphere script`,
-      text.includes('<script src="assets/atmosphere/atmosphere.js"></script>')]);
+      /<script src="assets\/atmosphere\/atmosphere\.js(?:\?[^"]*)?"><\/script>/.test(text)]);
     checks.push([`${file}: uses shared multi-scattering mode ${mode}`,
       new RegExp(`AtmoCore\\.shaderMultiScattering\\([^\\n]+, '${mode}'\\)`).test(text)]);
     checks.push([`${file}: uses shared aerial policy ${policy}`,
