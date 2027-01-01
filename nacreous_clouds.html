@@ -1758,8 +1758,10 @@ let lastExposureMeterAt = -1e9, exposureDirty = true;
       const k = 0.125 * (S.fov / 55);
       const dx = e.clientX - dragging.x, dy = e.clientY - dragging.y;
       dragging.x = e.clientX; dragging.y = e.clientY;
-      S.camAz = wrap180(S.camAz + dx * k);
-      S.camAlt = clamp(S.camAlt - dy * k, -20, 70);
+      // Drag-to-pan: the cloud/sky image follows the pointer, so the camera
+      // view turns opposite to the drag direction.
+      S.camAz = wrap180(S.camAz - dx * k);
+      S.camAlt = clamp(S.camAlt + dy * k, -20, 70);
       syncUI(); dirty = true;
     });
     const endDrag = e => {

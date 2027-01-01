@@ -31,4 +31,6 @@ node tests/atmosphere/run.mjs --update
 
 更新后必须检查 diff 中的采样值变化，并在提交说明里写明原因。
 
-`run.mjs` 还会检查三页确实加载共享脚本、贝母云/钻石尘调用对应的 mode/policy、三页不再保留私有的通用大气或阴影辅助函数；当前为 20 项契约检查。
+`run.mjs` 还会检查各页确实加载共享脚本、贝母云/钻石尘调用对应的 mode/policy、不再保留私有的通用大气或阴影辅助函数，以及 Cloud Lab 选中 `cleanRayleigh` 并调用共享的透射率 / Sky-view / `full` 多次散射构建器；当前为 25 项契约检查。
+
+`cleanRayleigh` 是 Cloud Lab 新增的晴空介质，目前只进入源码契约（页面冒烟），没有加入上面的固定 LUT 黄金用例；黄金用例仍以重构前两页的旧输出为基线。

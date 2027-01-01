@@ -2,10 +2,11 @@
  * Notes — shared Hillaire-style atmospheric scattering core
  * --------------------------------------------------------------------------
  * One implementation of the atmosphere maths, ray-marched LUT shaders and
- * medium configuration used by Nacreous Clouds and Diamond Dust.
+ * medium configuration used by Nacreous Clouds, Diamond Dust and Cloud Lab.
  *
  * Deliberately kept as data + shader builders:
- *   - two media: polarTwilight (Nacreous) and snowDust (Diamond Dust);
+ *   - three media: polarTwilight (Nacreous), snowDust (Diamond Dust) and
+ *     cleanRayleigh (Cloud Lab's clear-sky laboratory);
  *   - two multi-scattering modes: "full" and "averageSingle";
  *   - two aerial-perspective policies: "farFieldAngular" and
  *     "cameraShadowed".
@@ -95,6 +96,34 @@
       aerialD: 24,
       apNear: 0.10,
       apFar: 1400.0,
+      sunLuminance: 2.85,
+    },
+    // Cloud Lab: an aerosol-free daytime sky. Rayleigh + standard ozone
+    // absorption only; both Mie scattering and the haze layer are zero.
+    cleanRayleigh: {
+      id: 'cleanRayleigh',
+      planetRadius: 6360e3,
+      topRadius: 6460e3,
+      rayleighScatter: [5.802e-6, 13.558e-6, 33.1e-6],
+      rayleighScale: 8000,
+      mieScatter: [0, 0, 0],
+      mieAbsorb: [0, 0, 0],
+      mieScale: 1200,
+      mieG: 0.8,
+      ozoneAbsorb: [0.650e-6, 1.881e-6, 0.085e-6],
+      ozoneCenter: 25000,
+      ozoneHalfWidth: 15000,
+      hazeMode: 'fixed',
+      hazeScatter: 0,
+      hazeScale: 1000,
+      transW: 256,
+      transH: 64,
+      multiW: 32,
+      multiH: 32,
+      skyW: 192,
+      skyH: 108,
+      multiMode: 'full',
+      multiGroundAlbedo: [0.26, 0.27, 0.26],
       sunLuminance: 2.85,
     },
   };

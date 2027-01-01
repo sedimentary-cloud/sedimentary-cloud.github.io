@@ -268,6 +268,28 @@ function sourceContract() {
       !text.includes('float shadowPCF(vec3 world, float bias, float radius)') &&
       !text.includes('float mountainShadow(vec3 world, float bias, float radius)')]);
   }
+  // Cloud Lab is the first page that mounts a volumetric cloud over the shared
+  // clear-sky atmosphere. It may own the cloud march, but not the atmosphere
+  // core or the LUT shader builders.
+  {
+    const pagePath = path.join(ROOT, 'cloud_lab/index.html');
+    const appPath = path.join(ROOT, 'cloud_lab/app.js');
+    if (fs.existsSync(pagePath) && fs.existsSync(appPath)) {
+      const page = fs.readFileSync(pagePath, 'utf8');
+      const app = fs.readFileSync(appPath, 'utf8');
+      checks.push(['cloud_lab/index.html: loads shared atmosphere script',
+        page.includes('<script src="../assets/atmosphere/atmosphere.js"></script>')]);
+      checks.push(['cloud_lab/app.js: selects the cleanRayleigh medium',
+        app.includes("AtmoCore.getMedium('cleanRayleigh')")]);
+      checks.push(['cloud_lab/app.js: uses shared transmittance and sky-view builders',
+        app.includes('AtmoCore.shaderTransmittance(MEDIUM)') && app.includes('AtmoCore.shaderSkyView(MEDIUM)')]);
+      checks.push(['cloud_lab/app.js: uses shared full multi-scattering',
+        app.includes("AtmoCore.shaderMultiScattering(MEDIUM, 'full')")]);
+      checks.push(['cloud_lab/app.js: no private atmosphere helper definitions',
+        !app.includes('float atmRaySphereFar(vec3 ro,vec3 rd,float radius)') &&
+        !app.includes('vec2 atmTransmittanceUv(float r,float mu)')]);
+    }
+  }
   // Local editable sources are intentionally untracked; check them when present
   // so a future generated page cannot hide a copied implementation.
   for (const file of ['tools/nacreous-app.js', 'tools/diamond-dust.js']) {
