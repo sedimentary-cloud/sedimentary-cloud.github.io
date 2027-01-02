@@ -203,6 +203,23 @@ test('shared height/sigma controls replace the divergent-only ranges', () => {
   assert.ok(ice.includes('title="范围为 0.02–20，对数刻度，显示到 4 位小数"'), 'PGOM aspect range still 0.02–20');
 });
 
+test('both pages expose logarithmic 0–90 spread sliders and linear 0–360 angle means', () => {
+  for (const [name, src] of pages) {
+    assert.ok(src.includes("'天顶角 σ（对数）','zenStd',0.01,HaloCrystal.zenStdUiMax(c.preset,c.zenStd)"),
+      name + ' zenith sigma uses the shared logarithmic 0–90 range');
+    assert.ok(src.includes("'方位角 σ（对数）','azStd',0.01,90"),
+      name + ' azimuth sigma is logarithmic through 90°');
+    assert.ok(src.includes("'滚转 σ（对数）','rollStd',0.01,90"),
+      name + ' roll sigma is logarithmic through 90°');
+    assert.ok(src.includes("'方位角均值','azMean',0,360,1"),
+      name + ' azimuth mean spans the full 0–360° linearly');
+    assert.ok(src.includes("'滚转均值','rollMean',0,360,1"),
+      name + ' roll mean spans the full 0–360° linearly');
+    assert.ok(src.includes("'天顶角均值','zenMean',0,180,1"),
+      name + ' zenith mean remains on its physical 0–180° range');
+  }
+});
+
 test('PGOM diameter has a single population-bound editor', () => {
   assert.ok(!/\bpgD\b/.test(ice), 'the standalone PGOM D control and all its readers/writers are gone');
   assert.ok(!ice.includes('id="pgDRow"') && !ice.includes('id="pgDHint"'), 'no orphaned PGOM D row/hint');

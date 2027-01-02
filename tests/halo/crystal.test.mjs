@@ -205,11 +205,17 @@ test('height and sigma slider mappings are shared and cover imported values', ()
   assert.equal(C.heightToT(0), 0);
   assert.equal(C.heightToT(0.0009), 0);
   assert.equal(C.heightToT(1e9), 1);
-  assert.equal(C.zenStdUiMax('column', 10), 40);
+  assert.equal(C.zenStdUiMax('column', 10), 90);
   assert.equal(C.zenStdUiMax('lowitz', 10), 90);
-  assert.equal(C.zenStdUiMax('column', 70), 70);
+  assert.equal(C.zenStdUiMax('column', 70), 90);
   assert.equal(C.zenStdUiMax('column', 120), 90);
   assert.equal(C.zenStdUiMax('custom', 90), 90);
+  for (const profile of ['ice', 'divergent']) {
+    for (const key of C.PRESET_KEYS) {
+      assert.equal(C.zenStdUiMax(key, 0), 90,
+        profile + ' ' + key + ' exposes the full zenith sigma range');
+    }
+  }
 });
 
 test('L/D 0.001 round-trips and builds finite thin prism and pyramid geometry', () => {

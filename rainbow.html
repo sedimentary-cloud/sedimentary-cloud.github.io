@@ -11,7 +11,8 @@
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
 body{display:flex;min-height:100vh;overflow:hidden}
 #stage{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;background:#000;position:relative}
-#view{display:block;width:min(92vh,calc(100vw - 360px));height:min(92vh,calc(100vw - 360px));max-width:100%;image-rendering:auto;background:#000;border:1px solid #142331}
+#view{display:block;width:min(92vh,calc(100vw - 360px));height:min(92vh,calc(100vw - 360px));max-width:100%;image-rendering:auto;background:#000;border:1px solid #142331;touch-action:none;-webkit-user-select:none;user-select:none;cursor:grab}
+body.dragging #view{cursor:grabbing}
 #hud{position:absolute;left:14px;top:12px;padding:7px 10px;border:1px solid #223546;border-radius:7px;background:rgba(7,13,19,.72);color:#9db3c4;font:11px ui-monospace,monospace;pointer-events:none}
 aside{width:330px;flex:none;height:100vh;overflow:hidden;background:var(--panel);border-left:1px solid var(--line);padding:0;display:flex;flex-direction:column}
 #scroll{flex:1;overflow:auto;padding:18px 16px 12px;min-height:0}
@@ -112,8 +113,8 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
 </head>
 <body class="ui-square-stage">
 <div id="stage">
-  <canvas id="view" width="512" height="512"></canvas>
-  <div id="hud">几何光学 · 待机</div>
+  <canvas id="view" width="512" height="512" title="拖动转视角，滚轮缩放视场，双击回正"></canvas>
+  <div id="hud">几何光学 · 待机 · 拖动转视角 / 滚轮缩放 / 双击回正</div>
 </div>
 <aside>
   <header class="sideHead ui-panel-head">
@@ -269,10 +270,10 @@ input[type=color]{width:66px;height:24px;padding:0;border:1px solid #2a4357;bord
       <option value="2">直线投影</option>
     </select></div>
     <div class="row"><label>相机高度</label><span class="val" id="vCamAlt">-25.0°</span></div>
-    <input type="range" id="camAlt" min="-90" max="90" step="0.5" value="-25">
+    <input type="range" id="camAlt" min="-90" max="90" step="0.1" value="-25">
     <div class="row"><label>相机方位</label><span class="val" id="vCamAz">180°</span></div>
-    <input type="range" id="camAz" min="0" max="360" step="1" value="180">
-    <div class="hint">相机高度/方位为视轴方向；方位以太阳方位为 0°，反日方向为 180°。预设：高度 -25°、方位 180°、FOV 135°、等距鱼眼。</div>
+    <input type="range" id="camAz" min="-180" max="180" step="0.1" value="180">
+    <div class="hint">相机高度/方位为视轴方向；方位以太阳方位为 0°，反日方向为 ±180°。在画面上拖动可转视角，滚轮可缩放 FOV，双击回正。预设：高度 -25°、方位 180°、FOV 135°、等距鱼眼。</div>
     <div class="row"><label>分辨率</label><select id="res">
       <option value="256">256</option>
       <option value="384">384</option>
@@ -2784,11 +2785,24 @@ function bindRange(id, key, fmt, after){
   el.addEventListener('input', apply);
   apply();
 }
-let restartTimer = 0;
+let restartTimer = 0, lookRestartTimer = 0;
 function scheduleRestart(){
   if(!state.running) { drawShapePreview(); return; }
   clearTimeout(restartTimer);
   restartTimer = setTimeout(()=>{ stopRender(); startRender(); }, 120);
+}
+// Drag and wheel interactions should keep refreshing while the gesture is
+// active, rather than waiting for a long debounce to expire.
+function scheduleLookRestart(){
+  if(!state.running || lookRestartTimer) return;
+  lookRestartTimer = setTimeout(()=>{
+    lookRestartTimer = 0;
+    if(state.running){ stopRender(); startRender(); }
+  }, 100);
+}
+function commitLookRestart(){
+  if(lookRestartTimer){ clearTimeout(lookRestartTimer); lookRestartTimer = 0; }
+  if(state.running){ stopRender(); startRender(); }
 }
 function updateSunSummary(){
   if($('sumSun')) $('sumSun').textContent = state.alt.toFixed(1)+'° · '+state.dia.toFixed(2)+'°';
@@ -2817,9 +2831,93 @@ $('aspectNum').addEventListener('keydown', e=>{
 });
 bindRange('budget','rayBudgetM', v=>v.toFixed(0)+'M', ()=>{ updateViewSummary(); });
 bindRange('fov','fov', v=>v.toFixed(0)+'°', ()=>{ scheduleRestart(); });
-bindRange('camAlt','camAlt', v=>v.toFixed(1)+'°', ()=>{ scheduleRestart(); });
-bindRange('camAz','camAz', v=>v.toFixed(0)+'°', ()=>{ scheduleRestart(); });
+bindRange('camAlt','camAlt', v=>v.toFixed(1)+'°', ()=>{ syncCameraUi(); scheduleRestart(); });
+bindRange('camAz','camAz', v=>v.toFixed(1)+'°', ()=>{ syncCameraUi(); scheduleRestart(); });
 bindRange('exp','expBias', v=>v.toFixed(1)+' EV', ()=>{});
+
+// ---------- 画面相机交互 ----------
+function wrapCamAz(v){
+  let a = ((Number(v) || 0) + 180) % 360;
+  if(a < 0) a += 360;
+  a -= 180;
+  return a === -180 ? 180 : a;
+}
+function syncCameraUi(){
+  state.camAlt = Math.max(-90, Math.min(90, Number(state.camAlt) || 0));
+  state.camAz = wrapCamAz(state.camAz);
+  const alt = $('camAlt'), az = $('camAz');
+  if(alt) alt.value = state.camAlt.toFixed(1);
+  if(az) az.value = state.camAz.toFixed(1);
+  if($('vCamAlt')) $('vCamAlt').textContent = state.camAlt.toFixed(1)+'°';
+  if($('vCamAz')) $('vCamAz').textContent = state.camAz.toFixed(1)+'°';
+}
+const RAINBOW_FOV_MIN = 30, RAINBOW_FOV_MAX = 170, FOV_WHEEL_ZOOM_RATE = 0.001;
+function nextWheelFov(fov, deltaY, deltaMode, min, max){
+  const lo = Number.isFinite(min) ? min : RAINBOW_FOV_MIN;
+  const hi = Number.isFinite(max) ? max : RAINBOW_FOV_MAX;
+  const cur = Math.max(lo, Math.min(hi, Number.isFinite(fov) ? fov : 135));
+  if(!Number.isFinite(deltaY) || deltaY === 0) return cur;
+  const unit = deltaMode === 1 ? 32 : (deltaMode === 2 ? 800 : 1);
+  const target = cur * Math.exp(deltaY * unit * FOV_WHEEL_ZOOM_RATE);
+  const next = deltaY < 0
+    ? Math.min(cur - 1, Math.floor(target))
+    : Math.max(cur + 1, Math.ceil(target));
+  return Math.max(lo, Math.min(hi, next));
+}
+function resetRainbowCamera(){
+  state.camAlt = -25; state.camAz = 180; state.fov = 135;
+  syncCameraUi();
+  if($('fov')) $('fov').value = '135';
+  if($('vFov')) $('vFov').textContent = '135°';
+  commitLookRestart();
+}
+let lookDrag = null;
+(function bindLookInteraction(){
+  const view = $('view'); if(!view) return;
+  view.addEventListener('pointerdown', e=>{
+    if(e.pointerType === 'mouse' && e.button !== 0) return;
+    lookDrag = {id:e.pointerId, x:e.clientX, y:e.clientY, moved:false};
+    document.body.classList.add('dragging');
+    try{ view.setPointerCapture(e.pointerId); }catch(_){}
+    e.preventDefault();
+  });
+  view.addEventListener('pointermove', e=>{
+    if(!lookDrag || e.pointerId !== lookDrag.id) return;
+    const dx = e.clientX - lookDrag.x, dy = e.clientY - lookDrag.y;
+    lookDrag.x = e.clientX; lookDrag.y = e.clientY;
+    if(Math.abs(dx) + Math.abs(dy) > 0) lookDrag.moved = true;
+    const rect = view.getBoundingClientRect();
+    const side = Math.max(1, Math.min(rect.width, rect.height));
+    const k = state.fov / side;
+    // 彩虹页约定：水平向右拖动使相机方位增大；垂直向下拖动使高度增大。
+    state.camAz = wrapCamAz(state.camAz + dx * k);
+    state.camAlt = Math.max(-90, Math.min(90, state.camAlt + dy * k));
+    syncCameraUi();
+    scheduleLookRestart();
+  });
+  const end = e=>{
+    if(!lookDrag || (e && e.pointerId !== undefined && e.pointerId !== lookDrag.id)) return;
+    const moved = lookDrag.moved;
+    lookDrag = null;
+    document.body.classList.remove('dragging');
+    if(moved) commitLookRestart();
+  };
+  view.addEventListener('pointerup', end);
+  view.addEventListener('pointercancel', end);
+  view.addEventListener('lostpointercapture', end);
+  view.addEventListener('dblclick', e=>{ e.preventDefault(); resetRainbowCamera(); });
+  view.addEventListener('wheel', e=>{
+    if(e.ctrlKey || e.metaKey || !e.deltaY) return;
+    const next = nextWheelFov(state.fov, e.deltaY, e.deltaMode, RAINBOW_FOV_MIN, RAINBOW_FOV_MAX);
+    e.preventDefault();
+    if(next === state.fov) return;
+    state.fov = next;
+    if($('fov')) $('fov').value = String(next);
+    if($('vFov')) $('vFov').textContent = next.toFixed(0)+'°';
+    scheduleLookRestart();
+  }, {passive:false});
+})();
+syncCameraUi();
 
 function popKindLabel(c){
   if(c.rainD != null) return '雨滴 ' + (+c.rainD).toFixed(2) + ' mm';

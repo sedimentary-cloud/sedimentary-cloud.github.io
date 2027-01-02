@@ -3552,10 +3552,10 @@ function foldGroup(parent, title){
   d.append(sm, body); parent.append(d);
   return body;
 }
-// 展宽常要跨两三个数量级（0.01°~40°），小值更需要精细档位：对数滑块
+// 展宽常要跨多个数量级（0.01°~90°），小值更需要精细档位：对数滑块
 function cryLogSlider(parent, label, key, min, max, obj, onChange, fmtFn){
   const lo = Math.log10(min), hi = Math.log10(max);
-  const step = (hi - lo) / 4000; // 等分整段量程，最大值（Lowitz 90°）也能恰好到达
+  const step = (hi - lo) / 4000; // 等分整段量程，最大值 90° 也能恰好到达
   const cur = +obj[key];
   const proxy = { v: Math.log10(Math.max(min, Math.min(max, cur > 0 ? cur : min))) };
   const snap = (v)=> v <= lo + 1e-9 ? 0 : Math.pow(10, v);

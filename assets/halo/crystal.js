@@ -424,12 +424,10 @@
     const u = Math.max(0, Math.min(1, Number(t)));
     return +(LIMITS.heightMin * Math.pow(LIMITS.heightMax / LIMITS.heightMin, u)).toFixed(4);
   }
-  // Lowitz keeps its wider 90° range; any value imported above the usual 40°
-  // stays editable on the target page instead of being silently clamped.
+  // Every zenith preset/custom distribution exposes the full 0–90° sigma
+  // range.  Preset names are kept in the signature for compatibility.
   function zenStdUiMax(preset, currentStd) {
-    const base = preset === 'lowitz' ? LIMITS.zenStdMax : 40;
-    const cur = Number(currentStd);
-    return Math.max(base, Number.isFinite(cur) ? Math.min(LIMITS.zenStdMax, cur) : 0);
+    return LIMITS.zenStdMax;
   }
 
   // ── Interchange format (JSON) ────────────────────────────────────────────
