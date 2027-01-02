@@ -13,13 +13,16 @@
  * trapX/Y/Z.  Hosts also own spectral-band choice, sun/source sampling, camera,
  * grey particles, physical optics (PGOM) and the surrounding render pipeline.
  *
- * Orientation mode numbering in this kernel is canonical:
- *   0 uniform, 1 fixed, 2 gaussian, 3 laplace.
- * ice_halo stores 2=laplace/3=gaussian internally and maps through
- * HaloCrystal.canonicalZenMode before calling the kernel.  Roll uses the same
- * 0/1/2 numbering on both pages.
+ * Orientation sampling mode numbering:
+ *   zenith/azimuth: 0 uniform, 1 fixed, 2 gaussian, 3 laplace.
+ *   roll: 0 uniform, 1 gaussian, 2 laplace, 3 fixed (the historical values are
+ *   kept so existing saved roll modes do not change meaning).
+ * ice_halo stores 2=laplace/3=gaussian zenith values internally and maps through
+ * HaloCrystal.canonicalZenMode before calling the kernel.  Roll and azimuth use
+ * their page values directly on both pages.
  *
- * `zenLaplaceScale` is the zenith Laplace width factor b = scale * sigma.
+ * `zenLaplaceScale` is the Laplace width factor b = scale * sigma for zenith
+ * and the new azimuth direction (roll keeps its legacy 0.4636 calibration).
  * The unified physical definition is HaloCrystal.ZEN_LAPLACE_SCALE = 1/sqrt(2)
  * (equal variance with the Gaussian sigma).
  */
@@ -72,7 +75,7 @@ function kCapProfile(@f t, @f soft, @f pwr, @f amp){
   return amp*pow(s, pwr);
 }
 
-// Roll: 0 uniform, 1 Gaussian, 2 Laplace (b = 0.4636 sigma on both pages).
+// Roll: 0 uniform, 1 Gaussian, 2 Laplace (b = 0.4636 sigma), 3 fixed.
 func kSampleRoll(@i rollMode, @f rollMean, @f rollStd){
   if(rollMode == 1){
     @fv u1 = max(rnd(), 1e-7);
@@ -85,6 +88,26 @@ func kSampleRoll(@i rollMode, @f rollMean, @f rollStd){
     @fv sgn = (uu >= 0.0) ? 1.0 : -1.0;
     @fv au = min(abs(uu)*2.0, 0.999999);
     return rollMean - b*sgn*log(1.0 - au);
+  }
+  if(rollMode == 3) return rollMean;
+  return 6.283185307179586*rnd();
+}
+
+// Azimuth: 0 uniform, 1 fixed, 2 Gaussian, 3 Laplace.  Gaussian/Laplace draws
+// may lie outside [0,2pi); the rotation below wraps them through cos/sin.
+func kSampleAz(@i azMode, @f azMean, @f azStd, @f laplaceScale){
+  if(azMode == 1) return azMean;
+  if(azMode == 2){
+    @fv u1 = max(rnd(), 1e-7);
+    @fv u2 = rnd();
+    return azMean + azStd*sqrt(-2.0*log(u1))*cos(6.283185307179586*u2);
+  }
+  if(azMode == 3){
+    @fv b = max(laplaceScale*azStd, 1e-6);
+    @fv u = rnd() - 0.5;
+    @fv sgn = (u >= 0.0) ? 1.0 : -1.0;
+    @fv au = min(abs(u)*2.0, 0.999999);
+    return azMean - b*sgn*log(1.0 - au);
   }
   return 6.283185307179586*rnd();
 }
@@ -153,21 +176,18 @@ func kTraceCrystal(@f dirx, @f diry, @f dirz, @f nrefr,
                    @f S, @f A, @f h2, @f zTop, @f zBot, @f aTop, @f aBot,
                    @i faceCount, @i maxSteps, @i K, @f wmin,
                    @i zenMode, @f zenMean, @f zenStd, @f zenLaplaceScale,
-                   @i rollMode, @f rollMean, @f rollStd, @f capScale, @f capT, @f capSoft,
+                   @i rollMode, @f rollMean, @f rollStd,
+                   @i azMode, @f azMean, @f azStd, @f capScale, @f capT, @f capSoft,
                    @f capSoftPow, @f capSoftAmp){
   // Orientation draw order: roll -> zen -> az.
   @fv roll = kSampleRoll(rollMode, rollMean, rollStd);
   @fv zen = zenMean;
-  @fv az = 0.0;
   if(zenMode == 0){
     zen = acos(min(max(2.0*rnd() - 1.0, -1.0), 1.0));
-    az = 6.283185307179586*rnd();
-  } else if(zenMode == 1){
-    az = 6.283185307179586*rnd();
-  } else {
+  } else if(zenMode != 1){
     zen = (zenMode == 3) ? kSampleZenL(zenMean, zenStd, zenLaplaceScale) : kSampleZen(zenMean, zenStd);
-    az = 6.283185307179586*rnd();
   }
+  @fv az = kSampleAz(azMode, azMean, azStd, zenLaplaceScale);
   zen = min(max(zen, 0.0), 3.141592653589793);
   // Lumice-compatible basis: R = Rz(az-pi) * Ry(-zen) * Rz(roll).
   @fv ca = cos(az - 3.141592653589793), cn = sin(az - 3.141592653589793);

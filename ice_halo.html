@@ -35,7 +35,7 @@
 /* Ice Halo 样式表（单文件发布）
    1) 设计 token 与 divergent_halo.html 保持一致：改颜色 / 圆角 / 控件配色先改 :root
    2) 基础元素：button / input / select / range
-   3) 共享组件：.row .card .hint .note .stat .cryRow .linkBtn .renderActions 等
+   3) 共享组件：.row .groupBox .hint .note .stat .cryRow .linkBtn .renderActions 等
    4) 布局：舞台 / 可滚动侧栏 / sticky 底部操作条 / 窄屏底部面板 */
 /* Shared surface/type tokens: assets/ui/theme.css. */
 *{box-sizing:border-box}
@@ -47,6 +47,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 #view,#view2d,#pgomView{width:100%;height:100%;object-fit:contain;display:block;outline:none;background:#05080c;
   touch-action:none;-webkit-user-select:none;user-select:none;cursor:grab}
 #pgomView{display:none;cursor:default}
+#skyGuide{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none}
 body.pgomMode #view,body.pgomMode #view2d{display:none!important}
 body.pgomMode #pgomView{display:block}
 body.pgomMode #hud{display:none}
@@ -59,7 +60,7 @@ body.lookDrag #pgomView.lookable{cursor:grabbing}
   border:1px solid #7a2b33;border-radius:10px;padding:14px;color:#ffb4b4;font:12px/1.5 ui-monospace,monospace;
   overflow:auto;white-space:pre-wrap}
 aside{background:var(--panel);border-left:1px solid var(--line);height:100vh;height:100dvh;min-height:0;
-  display:flex;flex-direction:column;overflow:hidden}
+  display:flex;flex-direction:column;overflow:hidden;container-type:inline-size}
 .sideScroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 16px 0;
   scrollbar-width:thin;scrollbar-color:#22303f transparent}
 .sideScroll::-webkit-scrollbar{width:8px}
@@ -83,28 +84,31 @@ h2 .hint{color:var(--dim);letter-spacing:0;text-transform:none;font-weight:400;f
   max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sec:not([open])>.secBody{display:none}
 .secBody{padding:0 0 10px}
-/* 卡片内的二级折叠（高级/少用块） */
-.sub{margin:8px 0 2px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);padding:0 9px}
-.sub>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:6px;padding:7px 0;
-  font-size:11px;color:var(--dim);user-select:none}
-.sub>summary::-webkit-details-marker{display:none}
-.sub>summary::before{content:'▸';font-size:9px;color:var(--dim)}
-.sub[open]>summary::before{content:'▾'}
-.sub[open]{padding-bottom:9px}
-.sub:not([open])>.subBody{display:none}
-.subBody{padding-top:2px}
-.subBody>.hint{margin-top:6px}
-.exportStack{display:flex;flex-direction:column;gap:8px;margin-top:8px}
-.exportStack>.sub{margin:0}
-.exportCard{padding:0 10px}
-.exportCard>summary{align-items:center;flex-wrap:wrap;padding:9px 0;color:var(--text);
-  font-size:11.5px;font-weight:600;letter-spacing:.02em}
-.exportCard>summary::before{content:'+';width:11px;font:400 12px/1 ui-monospace,monospace;color:var(--accent)}
-.exportCard[open]>summary::before{content:'−'}
-.exportCard[open]>summary{border-bottom:1px solid var(--line);margin-bottom:2px}
+/* 分组框：静态分组（div.groupBox）与可折叠分组（details.groupBox）共用一套外形。
+   折叠只改变交互，不改变圆角、底色、标题或内边距；页面不再借用主题的 .card / 旧的 .sub。 */
+.groupBox{margin:6px 0 2px;padding:0 9px;border:1px solid var(--ui-line);
+  border-radius:var(--ui-radius-lg);background:rgba(10,18,29,.5)}
+.groupBox:not(details){padding-bottom:7px}
+details.groupBox[open]{padding-bottom:7px}
+details.groupBox:not([open])>.groupBody{display:none}
+.groupBox>summary,.groupTitle{display:flex;align-items:center;gap:5px;margin:0;padding:6px 0;
+  color:var(--dim);font:500 10px/1.35 var(--ui-font-mono);letter-spacing:.06em;
+  list-style:none;user-select:none}
+.groupTitle::before{content:'';flex:none;width:11px}
+.groupBox>summary{cursor:pointer}
+.groupBox>summary:hover{color:var(--accent-soft)}
+.groupBox>summary::-webkit-details-marker{display:none}
+.groupBox>summary::before{content:'+';flex:none;width:11px;color:var(--dim);
+  font:400 12px/1 var(--ui-font-mono);letter-spacing:0;text-align:center}
+.groupBox[open]>summary::before{content:'−'}
+.groupBody{padding-top:0}
+.groupBody>.hint{margin-top:6px}
+.exportStack{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.exportStack>.groupBox{margin:0}
+.exportGroup>summary{flex-wrap:wrap}
 .exportBadge{margin-left:auto;padding:1px 5px;border:1px solid var(--line);border-radius:4px;
   color:var(--dim);font:9px/1.45 ui-monospace,monospace;letter-spacing:.02em;white-space:nowrap}
-.exportCard[open] .exportBadge{color:var(--accent-soft);border-color:rgba(127,230,218,.26);background:rgba(127,230,218,.05)}
+.exportGroup[open] .exportBadge{color:var(--accent-soft);border-color:rgba(127,230,218,.26);background:rgba(127,230,218,.05)}
 .hint.exportShared{margin:2px 0 0;font-size:10px}
 .hint{font-size:11px;color:var(--dim);line-height:1.5}
 .note{color:#6e8296;font-size:11px;line-height:1.55;margin-top:8px}
@@ -122,6 +126,9 @@ h2 .hint{color:var(--dim);letter-spacing:0;text-transform:none;font-weight:400;f
 .row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin:5px 0 0}
 .row label{color:var(--dim);font-size:12px;min-width:0}
 .row .val{font:11px/1.2 ui-monospace,monospace;color:var(--text);text-align:right;min-width:56px}
+.row .camNum{display:inline-flex;align-items:center;justify-content:flex-end;gap:2px;min-width:0}
+.row .camNum input[type=number]{width:68px;text-align:right}
+.row .camNum .unit{color:var(--dim);font-size:10px}
 input[type=range]{width:100%;height:14px;margin:1px 0 2px;accent-color:var(--accent);background:transparent;cursor:pointer}
 input[type=number],input[type=text],select{width:100%;background:var(--input-bg);color:var(--text);
   border:1px solid var(--line);border-radius:7px;padding:5px 7px;font-size:12px;font-family:inherit}
@@ -147,15 +154,13 @@ button:disabled:hover{background:var(--btn-bg)}
 .btnBlock{display:block;width:100%;margin:5px 0 0}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .btns.near{margin:6px 0 2px}
-button:focus-visible,select:focus-visible,input:focus-visible,.linkBtn:focus-visible,.sec>summary:focus-visible,.sub>summary:focus-visible,.noteFold>summary:focus-visible{
+button:focus-visible,select:focus-visible,input:focus-visible,.linkBtn:focus-visible,.sec>summary:focus-visible,.groupBox>summary:focus-visible,.noteFold>summary:focus-visible{
   outline:2px solid var(--accent-soft);outline-offset:2px}
 /* 标题行小按钮 */
 .linkBtn{flex:none;color:var(--link-fg);font:11px ui-monospace,monospace;text-decoration:none;
   background:var(--link-bg);border:1px solid var(--line);border-radius:6px;padding:3px 9px;cursor:pointer}
 .linkBtn:hover{background:var(--btn-bg);color:var(--text)}
-/* 卡片 / 列表 / 预览 */
-.card{border:1px solid var(--line);border-radius:8px;padding:4px 9px 7px;margin:6px 0;background:var(--card-bg)}
-.cardT{font-size:9px;letter-spacing:.06em;color:var(--dim);margin:0 0 3px}
+/* 列表 / 预览 */
 .cryRow{display:grid;grid-template-columns:88px minmax(0,1fr) auto;align-items:center;gap:8px;
   padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);cursor:pointer;margin-bottom:6px}
 .cryRow:hover{border-color:#2b3f52}
@@ -171,13 +176,12 @@ button:focus-visible,select:focus-visible,input:focus-visible,.linkBtn:focus-vis
   background:radial-gradient(circle at 50% 30%, #17222e, #0c131b);margin:8px 0;cursor:grab;touch-action:none}
 #crystalPrev.dragging{cursor:grabbing}
 /* PGOM-lite 研究模式：独立远场画布，不复用几何光学累积缓冲 */
-.pgLead{margin:0 0 8px;color:var(--dim);font-size:11px;line-height:1.55}
-.pgLead b{color:var(--text);font-weight:600}
 .pgStatus{font:11px/1.6 ui-monospace,monospace;color:var(--dim);margin:7px 0 0;white-space:pre-wrap}
+#pgomStats:empty{display:none}
 .pgStatus b{color:var(--text)}
 .pgWarn{color:var(--accent2)}
 .pgSubTitle{font:11px/1.55 ui-monospace,Consolas,monospace;color:var(--text);background:var(--card-bg);
-  border:1px solid var(--line);border-radius:7px;padding:6px 8px;margin:6px 0 2px}
+  border:1px solid var(--line);border-radius:var(--ui-radius);padding:6px 8px;margin:6px 0 2px}
 #secPgom input:disabled{opacity:.42;cursor:not-allowed}
 /* 固定操作条：主按钮 / 进度 / 状态始终可见 */
 #actionBar{flex:none;z-index:4;background:var(--panel);border-top:1px solid var(--line);
@@ -205,7 +209,6 @@ button:focus-visible,select:focus-visible,input:focus-visible,.linkBtn:focus-vis
   .tagline{font-size:11px;margin-bottom:8px}
   .sec>summary{padding:9px 0 7px}
   .secBody{padding-bottom:8px}
-  .card{padding:3px 8px 5px}
   #crystalList{max-height:96px}
   #crystalPrev{height:126px}
   .btns{margin-top:6px}
@@ -231,16 +234,10 @@ button:focus-visible,select:focus-visible,input:focus-visible,.linkBtn:focus-vis
   box-shadow:inset 0 0 0 1px rgba(63,208,192,.35)}
 .workspaceTab:hover{color:var(--text)}
 body.pgomMode #secTrace,body.pgomMode #secCamera,body.pgomMode #secRender,body.pgomMode #secAbout{display:none!important}
-body.pgomMode #stat{display:none}
 body:not(.pgomMode) #secPgom{display:none!important}
-body.pgomMode #rowSunDia,body.pgomMode #sDia,body.pgomMode #srcSpecNote,body.pgomMode #crystalPrev{display:none!important}
+body.pgomMode #rowSunDia,body.pgomMode #sDia,body.pgomMode #srcSpecNote{display:none!important}
 body.pgomMode .geoOnly{display:none!important}
 body:not(.pgomMode) .pgOnly{display:none!important}
-.pgShare{display:none;margin:0 0 8px;padding:6px 8px;border:1px solid rgba(63,208,192,.25);border-radius:7px;
-  background:rgba(63,208,192,.06);color:#91c4cb;font-size:11px;line-height:1.5}
-body.pgomMode .pgShare{display:block}
-.pgScope{margin:0 0 8px;padding:7px 8px;border-left:2px solid rgba(255,180,84,.5);
-  background:rgba(255,180,84,.05);color:#b9c8d2;font-size:11px;line-height:1.55}
 .orientSampleRow{display:flex;align-items:center;gap:8px;margin:1px 0 3px}
 .orientSampleRow input[type=number]{width:112px;padding:5px 7px;background:#0e1a24;border:1px solid var(--line);
   border-radius:7px;color:var(--text);font:12px ui-monospace,Consolas,monospace}
@@ -252,15 +249,64 @@ body.pgomMode .pgShare{display:block}
 }
 </style>
 <link rel="stylesheet" href="assets/ui/theme.css">
+<style id="iceSideLayout">
+/* The stage is always square, so the panel uses the horizontal space beyond it. */
+#app{--ui-panel-w:clamp(380px, calc(100vw - 100vh), 860px);--ui-panel-pad:12px}
+.sideCols{display:grid;grid-template-columns:minmax(0,1fr);align-items:start}
+.sideCol{min-width:0;container-type:inline-size}
+@container (min-width:460px){
+  .sideCols{grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:12px}
+}
+@media (max-width:860px){ .sideCols{grid-template-columns:minmax(0,1fr)} }
+/* Compact post-theme overrides: inputs and documentation live mostly in the scroll area. */
+#app aside .sideTop{padding-top:10px;padding-bottom:8px}
+#app aside .sideTop .ui-kicker{padding-top:0}
+#app aside .sideTop h1{margin-top:2px}
+#app aside .sideTop .ui-tagline{margin:4px 0 8px}
+#app aside .sideTop .workspaceTabs{margin-bottom:0}
+#app aside .sideTop .workspaceTab{padding:5px 4px}
+#app aside .sideScroll details.sec>summary{padding:8px 0 6px}
+#app aside .sideScroll .secBody{padding-bottom:7px}
+#app aside .sideScroll .row{margin-top:3px;gap:6px}
+#app aside .sideScroll .row label{font-size:11px}
+#app aside .sideScroll .row .val{min-width:46px;font-size:10px}
+#app aside .sideScroll input[type=range]{margin:0 0 1px}
+#app aside .sideScroll input[type=number],#app aside .sideScroll input[type=text]{padding:4px 7px;font-size:11px}
+#app aside .sideScroll .camNum input[type=number]{width:68px;padding:3px 5px;font-size:10px}
+#app aside .sideScroll select{padding:4px 22px 4px 7px;font-size:11px}
+#app aside .sideScroll .row>select{min-width:110px;max-width:190px}
+#app aside .sideScroll button{padding:4px 8px;font-size:11px}
+#app aside .sideScroll .btns{gap:6px;margin-top:6px}
+#app aside .sideScroll .hint,#app aside .sideScroll .note{font-size:10px;line-height:1.45}
+#app aside .sideScroll .sep{margin:6px 0}
+#app aside .sideScroll .grid2{gap:5px}
+#app aside .sideScroll .grid3{gap:5px;grid-template-columns:repeat(auto-fit,minmax(84px,1fr))}
+#app aside .sideScroll .pgSubTitle{padding:4px 7px;margin:4px 0 2px;font-size:10.5px}
+#app aside .sideScroll .orientSampleRow input[type=number]{width:96px}
+#app aside #actionBar{padding-top:8px;padding-bottom:8px}
+@container (max-width:300px){
+  #app aside .sideScroll .cryRow{grid-template-columns:64px minmax(0,1fr);gap:4px 6px;padding:5px 6px}
+  #app aside .sideScroll .cryRow .mono2{grid-column:2;grid-row:2;font-size:9.5px}
+  #app aside .sideScroll .row>select{max-width:58%}
+  #app aside .sideScroll .grid3{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #app aside .sideScroll .orientSampleRow input[type=number]{width:72px}
+  #app aside .sideScroll .camNum input[type=number]{width:58px}
+  #app aside .sideScroll .orientSampleRow .hint{display:none}
+  #app aside .sideScroll #crystalPrev{height:112px}
+  #app aside .sideScroll .btns{gap:4px}
+  #app aside .sideScroll .btns button{padding:4px 4px;font-size:10.5px}
+}
+</style>
 <script defer src="assets/ui/ui.js"></script>
 </head>
 <body>
 <div id="app">
   <div id="stage">
-    <canvas id="view" width="1024" height="1024" aria-label="冰晕渲染结果"></canvas>
-    <canvas id="view2d" width="1024" height="1024" style="display:none" aria-label="CPU 冰晕渲染结果"></canvas>
+    <canvas id="view" width="1024" height="1024" aria-label="冰晕渲染结果" title="拖动转视角，滚轮缩放视场，双击回正"></canvas>
+    <canvas id="view2d" width="1024" height="1024" style="display:none" aria-label="CPU 冰晕渲染结果" title="拖动转视角，滚轮缩放视场，双击回正"></canvas>
     <canvas id="pgomView" width="1200" height="700" aria-label="PGOM-lite 固定取向远场散射图"></canvas>
-    <div id="hud">冰晶折射光线追踪 · WebGL2 · 拖动转视角 / 双击回正</div>
+    <canvas id="skyGuide" aria-hidden="true"></canvas>
+    <div id="hud">冰晶折射光线追踪 · WebGL2 · 拖动转视角 / 滚轮缩放 / 双击回正</div>
     <div id="err" role="alert"></div>
   </div>
 
@@ -271,27 +317,28 @@ body.pgomMode .pgShare{display:block}
         <a href="./" class="ghostLink ui-back">← 随笔</a>
       </div>
       <h1 class="ui-page-title">冰晶晕<span class="ui-title-en" lang="en">Ice Halo</span></h1>
-      <p class="tagline ui-tagline" id="tagline">平行日光 · 六角冰晶 · 折射 / 全反射 / 菲涅尔 · GPU 蒙特卡洛</p>
+      <p class="tagline ui-tagline" id="tagline">六角冰晶 · 几何光学</p>
       <div class="workspaceTabs" role="tablist" aria-label="工作模式">
         <button type="button" id="modeGeo" class="workspaceTab" role="tab" aria-selected="true">几何光学<small>实时冰晕</small></button>
         <button type="button" id="modePgom" class="workspaceTab" role="tab" aria-selected="false">物理光学<small>PGOM-lite</small></button>
       </div>
     </header>
     <div class="sideScroll">
+      <div class="sideCols">
+        <div class="sideCol sideInputs">
 
       <details class="sec" id="secSource" open>
         <summary>光源 <span class="hint" id="hintSource">太阳 20.0° · 6500 K</span></summary>
         <div class="secBody">
-          <div class="pgShare">共享输入：物理光学使用太阳高度与色温；太阳角直径和 9 波段显示权重只属于几何模式，已隐藏。</div>
-          <div class="card">
-            <div class="cardT" id="sourceCardTitle">太阳圆面与色温</div>
+          <div class="groupBox">
+            <div class="groupTitle" id="sourceCardTitle">太阳圆面与色温</div>
             <div class="row"><label for="sAlt">太阳高度角</label><span class="val" id="vAlt">20°</span></div>
-            <input type="range" id="sAlt" min="-10" max="90" step="0.5" value="20">
+          <input type="range" id="sAlt" min="-90" max="90" step="0.5" value="20">
             <div class="row" id="rowSunDia"><label for="sDia">太阳角直径</label><span class="val" id="vDia">0.5°</span></div>
             <input type="range" id="sDia" min="0" max="4" step="0.1" value="0.5">
             <div class="row"><label for="sTemp">光源色温</label><span class="val" id="vTemp">6500 K</span></div>
             <input type="range" id="sTemp" min="1800" max="12000" step="100" value="6500">
-            <div class="hint" id="srcSpecNote">黑体谱给 9 个波段重新加权；按 Σw·Y 归一，亮度不变、只改色相。调整太阳高度会同步视角高度。</div>
+            <div class="hint" id="srcSpecNote">黑体谱只改色相，不改亮度；太阳高度同步视角。</div>
           </div>
         </div>
       </details>
@@ -299,9 +346,8 @@ body.pgomMode .pgShare{display:block}
       <details class="sec" id="secCry">
         <summary>冰晶 <span class="hint" id="hintCry">1 个</span></summary>
         <div class="secBody">
-          <div class="pgShare">共享输入：PGOM 列表平均读取规则冰晶的取向分布、权重、高径比 L/D、形状与 D；「不规则 · 灰体近似」仅在几何光学中使用，PGOM 直接忽略。</div>
           <div id="crystalList"></div>
-          <div class="hint" id="cryWeightHint">权重决定光线分配比例：占比 = 权重 / 权重之和（例如 1:1 = 各 50%）</div>
+          <div class="hint" id="cryWeightHint">权重决定各冰晶的光线分配比例。</div>
           <div class="btns">
             <button id="btnCryExport" type="button" title="导出全部冰晶的形状、取向与侧面面距（halo-crystals v1 JSON）">导出冰晶设置</button>
             <button id="btnCryImport" type="button" title="从 JSON 文件导入并整体替换当前冰晶列表；冰晕页支持灰体">导入冰晶设置</button>
@@ -312,13 +358,15 @@ body.pgomMode .pgShare{display:block}
           <div id="crystalEditor"></div>
         </div>
       </details>
+        </div>
+        <div class="sideCol sideOptics">
 
       <details class="sec" id="secTrace">
         <summary>追踪 <span class="hint" id="hintTrace">内反射 6 次 · 最多 8 支</span></summary>
         <div class="secBody">
-          <div class="card">
-            <div class="cardT">光线追迹</div>
-            <div class="row"><label for="sHits">最大内部反射次数</label><span class="val" id="vHits">6</span></div>
+          <div class="groupBox">
+            <div class="groupTitle">光线追迹</div>
+            <div class="row"><label for="sHits">最大内反射</label><span class="val" id="vHits">6</span></div>
             <input type="range" id="sHits" min="1" max="12" step="1" value="6">
             <div class="row"><label for="wminSel">权重截断阈值</label>
               <select id="wminSel">
@@ -335,8 +383,8 @@ body.pgomMode .pgShare{display:block}
       <details class="sec" id="secCamera">
         <summary>相机 <span class="hint" id="hintCamera">视场 120° · 1024²</span></summary>
         <div class="secBody">
-          <div class="card">
-            <div class="cardT">投影与视角</div>
+          <div class="groupBox">
+            <div class="groupTitle">投影与视角</div>
             <div class="row"><label for="resSel">分辨率</label>
               <select id="resSel">
                 <option value="512">512 × 512</option>
@@ -355,33 +403,34 @@ body.pgomMode .pgShare{display:block}
               </select>
             </div>
             <div class="row"><label for="sFov">视场角</label><span class="val" id="vFov">120°</span></div>
-            <input type="range" id="sFov" min="30" max="180" step="1" value="120">
-            <div class="row"><label for="sCamAlt">视角高度</label><span class="val" id="vCamAlt">20°</span></div>
-            <input type="range" id="sCamAlt" min="-20" max="90" step="0.5" value="20">
-            <div class="row"><label for="sCamAz">视角方位</label><span class="val" id="vCamAz">0°</span></div>
-            <input type="range" id="sCamAz" min="-180" max="180" step="1" value="0">
+<input type="range" id="sFov" min="3" max="180" step="1" value="120">
+            <div class="row"><label for="sCamAlt">视角高度</label><span class="val camNum"><input type="number" id="vCamAlt" min="-90" max="90" step="0.1" value="20" inputmode="decimal" aria-label="视角高度（度）"><span class="unit">°</span></span></div>
+            <input type="range" id="sCamAlt" min="-90" max="90" step="0.1" value="20">
+            <div class="row"><label for="sCamAz">视角方位</label><span class="val camNum"><input type="number" id="vCamAz" min="-180" max="180" step="0.1" value="0" inputmode="decimal" aria-label="视角方位（度）"><span class="unit">°</span></span></div>
+            <input type="range" id="sCamAz" min="-180" max="180" step="0.1" value="0">
+            <div class="row"><label for="skyGridChk">天球方位/高度网格</label><span class="val"><input type="checkbox" id="skyGridChk"></span></div>
             <div class="row"><label for="groundChk">地平线遮挡</label><span class="val"><input type="checkbox" id="groundChk" checked></span></div>
           </div>
           <button id="btnResetCam" type="button" class="btnBlock" title="回到太阳高度所在的默认视角（方位 0°、视场 120°）">重置视角</button>
-          <div class="note">直接拖动画面可转动视角并清屏重新累积；双击画面也可回正。</div>
+          <div class="note">拖动画面转视角并重算；滚轮缩放视场并重算；双击回正。</div>
         </div>
       </details>
 
       <details class="sec" id="secRender">
         <summary>渲染 <span class="hint" id="hintRender">自动曝光 · 1.0M / 帧</span></summary>
         <div class="secBody">
-          <div class="card">
-            <div class="cardT">曝光与采样</div>
+          <div class="groupBox">
+            <div class="groupTitle">曝光与采样</div>
             <div class="row"><label for="autoExp">自动曝光</label><span class="val"><input type="checkbox" id="autoExp" checked></span></div>
             <div class="row"><label for="sExp">曝光偏移</label><span class="val" id="vExp">0.0 EV</span></div>
             <input type="range" id="sExp" min="-8" max="8" step="0.5" value="0">
             <div class="row"><label for="sBatch">每帧光线</label><span class="val" id="vBatch">1.0M</span></div>
             <input type="range" id="sBatch" min="14" max="21" step="1" value="20">
           </div>
-          <div class="note">画面逐帧累积，暂停后保留结果；任一参数变化都会自动清空并重新累积。</div>
-          <details class="sub" id="secAdvanced">
+          <div class="note">暂停保留结果；参数变化会清空累积。</div>
+          <details class="groupBox" id="secAdvanced">
             <summary>清空与基准测试</summary>
-            <div class="subBody">
+            <div class="groupBody">
               <div class="btns near">
                 <button id="btnClear" type="button" title="只清空已累积的样本，不改变参数">清空累积</button>
                 <button id="btnBench" type="button" title="同步运行约 1.2 秒，测 GPU 的 Mray/s">基准测试</button>
@@ -396,7 +445,7 @@ body.pgomMode .pgShare{display:block}
         <summary>散射表导出 <span class="hint">DDSCT/2 · DDLUT3D/1</span></summary>
         <div class="secBody">
           <div class="exportStack">
-            <details class="sub exportCard" id="geo2dExport" open>
+            <details class="groupBox exportGroup" id="geo2dExport" open>
               <summary><span class="exportTitle">2D 散射表</span><span class="exportBadge">DDSCT/2 → Diamond Dust</span></summary>
               <div class="hint exportShared">θ / φ 网格与批大小同时供下方 3D LUT 使用。</div>
               <div class="note" data-fold-label="2D 导出说明"><b>导出散射表：</b>用当前冰晶列表、追踪参数和光源，在 GPU 里重新统计一张二维角度表；不会改动画面的逐帧累积。输出为每通道 16 位对数编码的 RGB 表，可直接用 <b>diamond_dust.html</b> 的「导入散射表」读取。</div>
@@ -410,7 +459,7 @@ body.pgomMode .pgShare{display:block}
               <div class="hint" id="geoTableState">默认 5000 万条光线；高分辨率或高光线数会更慢。</div>
               <div class="note" data-fold-label="DDSCT/2 格式说明">文件是 <b>DDSCT/2</b>（PGF16v1 容器）：小端 uint16LE 对数编码的 <code>rgb_r / rgb_g / rgb_b</code> 与 <code>scalar</code> 数组，每个数组带独立的 <code>lo / hi</code>。q=0 表示精确零，q=1–65535 覆盖该通道峰值以下的 32 个自然对数单位动态范围。RGB 写成每立体角的相对线性强度（每格出射权重除以 sinθ·dθ·2d|φ|）；<code>scalar</code> 仍保留每格出射计数。θ 从入射方向（−太阳方向）起算，φ 是钻石尘运行时的折叠方位角 |φ|（0–180°，φ=0 为投影天顶）。分辨率和光线数独立于上面的相机/逐帧设置；导出时会把当前冰晶配置、太阳高度、色温、太阳角直径和最大内反射次数写入头信息。</div>
             </details>
-            <details class="sub exportCard" id="geo3dExport" open>
+            <details class="groupBox exportGroup" id="geo3dExport" open>
               <summary><span class="exportTitle">3D 散射 LUT</span><span class="exportBadge">DDLUT3D/1 → Divergent Dust</span></summary>
               <div class="hint exportShared">网格与批大小沿用上方 2D 卡片。</div>
               <div class="note" data-fold-label="3D 导出说明"><b>导出 3D LUT：</b>使用同一套当前冰晶列表、追踪参数、太阳角和光源色温，对每个太阳高度层重新烘焙一张几何光学直方图；输出 <b>DDLUT3D/1</b>，可直接交给 <b>divergent_dust.html</b> 的「3D 散射 LUT」导入。光线数按<b>每层</b>独立设置；θ、φ 为 0–180° 的折叠表，φ=0 为投影天顶，alt 层从 0° 开始每层 1°。</div>
@@ -427,51 +476,43 @@ body.pgomMode .pgShare{display:block}
       </details>
 
       <details class="sec" id="secPgom">
-        <summary>物理光学 <span class="hint" id="hintPgom">PGOM-lite · 取向 / 波长可平均</span></summary>
+        <summary>物理光学 <span class="hint" id="hintPgom">PGOM-lite</span></summary>
         <div class="secBody">
-          <div class="pgScope"><b>当前是物理光学（PGOM）模式。</b>上面的「光源」和「冰晶」是共享输入；几何光学的追踪、相机与逐帧渲染设置已隐藏，不再和这里的 PGOM 参数并排出现。PGOM 自己的采样、投影和后端设置都在本节。</div>
-<div class="pgLead"><b>PGOM-lite：</b>非吸收凸六角冰晶（六角柱或锥面）的物理光学远场。可固定一个取向，或沿用水晶列表的取向分布，并对连续可见谱做强度平均；只在单颗晶粒内传播，不做吸收、凹晶和粒间多次散射。</div>
-          <div class="row"><label for="pgGpu">WebGPU 加速（仅取向平均）</label><span class="val"><input type="checkbox" id="pgGpu" disabled></span></div>
+          <div class="row"><label for="pgGpu">WebGPU 加速</label><span class="val"><input type="checkbox" id="pgGpu" disabled></span></div>
           <div class="note" id="pgGpuNote">正在检测 WebGPU…</div>
+          <div class="pgStatus" id="pgomStats"></div>
           <button id="pgomOpen" type="button" class="btnBlock">进入 PGOM 并计算</button>
-          <div class="pgStatus" id="pgomStats">尚未计算</div>
 
-          <details class="sub" id="pgomCfg">
+          <details class="groupBox" id="pgomCfg">
             <summary>① 晶体、取样与光谱</summary>
-            <div class="subBody">
-              <div class="row" id="pgDRow"><label for="pgD">六边形外接圆直径 D</label><span class="val" id="pgVD">24 µm</span></div>
-              <input type="range" id="pgD" min="4" max="200" step="1" value="24" aria-label="冰晶外接圆直径">
-              <div class="hint" id="pgDHint">D 可到 200 µm。大冰晶的远场对取向更敏感；未手动改过样本数时，自动取样预算会随 D 线性增加。</div>
-              <div class="note" id="pgDListNote" hidden>列表模式：D 绑定在每颗冰晶上，请展开上方「冰晶」编辑器分别设置；PGOM 列表平均会按各自的 D 做束迹和远场，自动预算按列表中最大的 D 计算。</div>
+            <div class="groupBody">
               <div class="row"><label for="pgLambda">真空波长 λ</label><span class="val" id="pgVLambda">550 nm</span></div>
               <input type="range" id="pgLambda" min="400" max="700" step="5" value="550" aria-label="单色真空波长">
-              <div class="row"><label for="pgBounces">最大内部反射次数</label><span class="val" id="pgVBounces">3 次</span></div>
+              <div class="row"><label for="pgBounces">最大内反射</label><span class="val" id="pgVBounces">3 次</span></div>
               <input type="range" id="pgBounces" min="0" max="6" step="1" value="3" aria-label="最大内部反射次数">
               <div class="sep"></div>
-              <div class="row"><label for="pgOrient">PGOM 取样方式</label>
+              <div class="row"><label for="pgOrient">取样方式</label>
                 <select id="pgOrient">
-                  <option value="fixed">手动固定一个取向（独立单晶）</option>
-                  <option value="crystals" selected>沿用水晶列表的取向分布（系综平均）</option>
+                  <option value="fixed">固定取向</option>
+                  <option value="crystals" selected>沿用水晶列表</option>
                 </select>
               </div>
-              <div class="note" id="pgOrientHint">固定取向只影响 PGOM，不会修改上方冰晶列表。切到「沿用水晶列表」后，随机、柱状、片状、Parry、Lowitz 以及自定义分布的权重、取向分布和高径比都会参与平均。</div>
               <div id="pgListBlock" hidden>
-                <div class="pgSubTitle" id="pgListSummary">当前列表：—</div>
+                <div class="pgSubTitle" id="pgListSummary">列表：—</div>
                 <div class="row"><label for="pgOrientSamples">取向样本数</label><span class="val" id="pgVOrientSamples">16</span></div>
-                <input type="range" id="pgOrientSlider" min="2" max="16" step="0.01" value="4" aria-label="取向样本数（对数滑动）">
-                <div class="pgSliderNote"><span>4</span><span>256</span><span>4k</span><span>64k</span></div>
-                <div class="orientSampleRow"><input type="number" id="pgOrientSamples" min="4" max="65536" step="4" value="16" aria-label="取向平均的样本数"><span class="hint">精确输入；上方滑条为对数刻度。默认值会随 D 自动提高。</span></div>
-                <div class="row"><label for="pgWaveAvg">波长平均（连续可见谱）</label><span class="val"><input type="checkbox" id="pgWaveAvg" checked></span></div>
+                <input type="range" id="pgOrientSlider" min="0" max="16" step="0.01" value="4" aria-label="取向样本数（对数滑动）">
+                <div class="pgSliderNote"><span>1</span><span>256</span><span>4k</span><span>64k</span></div>
+                <div class="orientSampleRow"><input type="number" id="pgOrientSamples" min="1" max="65536" step="1" value="16" aria-label="取向平均的样本数"><span class="hint">精确值</span></div>
+                <div class="row"><label for="pgWaveAvg">连续光谱平均</label><span class="val"><input type="checkbox" id="pgWaveAvg" checked></span></div>
                 <div class="row"><label for="pgSpecN">光谱采样数</label>
                   <select id="pgSpecN">
-                    <option value="9" selected>9 点（默认）</option>
+                    <option value="9" selected>9 点</option>
                     <option value="17">17 点</option>
                     <option value="33">33 点</option>
-                    <option value="65">65 点（精细）</option>
-                    <option value="129">129 点（更精细）</option>
+                    <option value="65">65 点</option>
+                    <option value="129">129 点</option>
                   </select>
                 </div>
-              <div class="note">连续可见谱 400–700 nm：按共享光源的色温和 Planck × CIE 可见亮度加权，每个波长独立用冰的 Sellmeier 折射率传播，再在强度层面非相干平均。列表模式只算非偏振强度；PGOM-lite 只读取列表的取向分布、权重和高径比 L/D。有 WebGPU 时，CPU Worker 做束迹并打包 beam，GPU 计算每个 trace 的远场并归约取向/波长/RGB；没有 WebGPU 或取消勾选时回退到 CPU Worker。取向样本上限 65536；未手改时，自动预算会随 D 线性提高。</div>
               </div>
               <div id="pgFixedBlock">
                 <div class="row"><label for="pgType">单晶形状</label>
@@ -497,14 +538,13 @@ body.pgomMode .pgShare{display:block}
                 <input type="range" id="pgPhi" min="0" max="360" step="1" value="62" aria-label="c 轴方位角">
                 <div class="row"><label for="pgRoll">绕 c 轴滚转 ψ</label><span class="val" id="pgVRoll">12°</span></div>
                 <input type="range" id="pgRoll" min="0" max="60" step="1" value="12" aria-label="绕 c 轴滚转">
-                <div class="note">此固定取向是 PGOM 自己的单晶假设，不修改上方冰晶列表；可独立选择六角棱柱或锥面。θ<sub>c</sub>、φ<sub>c</sub> 与滚转按世界竖直定义；入射方向由共享「光源」的太阳高度决定。θ<sub>c</sub>=0° 是 c 轴竖直（片状），θ<sub>c</sub>=90° 是 c 轴水平。六角对称每 60° 等效；折射率由同一条冰 Sellmeier 公式给出。</div>
               </div>
             </div>
           </details>
 
-          <details class="sub" id="pgomGridCfg">
+          <details class="groupBox" id="pgomGridCfg">
             <summary>② 角度网格、显示与投影</summary>
-            <div class="subBody">
+            <div class="groupBody">
               <div class="grid2">
                 <div><div class="mono2">θ min (°)</div><input type="number" id="pgThetaMin" value="0" min="0" max="180" step="1"></div>
                 <div><div class="mono2">θ max (°)</div><input type="number" id="pgThetaMax" value="180" min="0" max="180" step="1"></div>
@@ -512,108 +552,94 @@ body.pgomMode .pgShare{display:block}
                 <div><div class="mono2">φ max (°)</div><input type="number" id="pgPhiMax" value="180" min="-180" max="180" step="1"></div>
               </div>
               <div id="pgFixedResBlock">
-                <div class="row"><label for="pgWidth">横向角度采样</label>
+                <div class="row"><label for="pgWidth">角度采样</label>
                   <select id="pgWidth">
-                    <option value="240">240 像素（快速）</option>
-                    <option value="360">360 像素</option>
-                    <option value="480" selected>480 像素</option>
-                    <option value="720">720 像素（精细）</option>
-                    <option value="901">901 像素（Diamond Dust 网格）</option>
+                    <option value="240">240 px</option>
+                    <option value="360">360 px</option>
+                    <option value="480" selected>480 px</option>
+                    <option value="720">720 px</option>
+                    <option value="901">901 px</option>
                   </select>
                 </div>
               </div>
-              <div class="row" id="pgAvgResRow" hidden><label for="pgAvgWidth" id="pgAvgWidthLabel">平均图横向采样</label>
+              <div class="row" id="pgAvgResRow" hidden><label for="pgAvgWidth" id="pgAvgWidthLabel">平均图采样</label>
                 <select id="pgAvgWidth">
-                  <option value="120">120 像素（快速）</option>
-                  <option value="180" selected>180 像素（推荐）</option>
-                  <option value="240">240 像素</option>
-                  <option value="360">360 像素（精细）</option>
-                  <option value="480">480 像素（高精度）</option>
-                    <option value="720">720 像素（超高精度）</option>
-                    <option value="901">901 像素（Diamond Dust 网格）</option>
-                  <option value="960">960 像素（极致精度，耗时较长）</option>
+                  <option value="120">120 px</option>
+                  <option value="180" selected>180 px</option>
+                  <option value="240">240 px</option>
+                  <option value="360">360 px</option>
+                  <option value="480">480 px</option>
+                    <option value="720">720 px</option>
+                    <option value="901">901 px</option>
+                  <option value="960">960 px</option>
                 </select>
               </div>
               <div id="pgAvgViewBlock" hidden>
-                <div class="row"><label for="pgAvgView">平均结果显示</label>
+                <div class="row"><label for="pgAvgView">结果显示</label>
                   <select id="pgAvgView">
-                    <option value="data">散射数据（θ 图）</option>
-                    <option value="sky" selected>光谱投影图（相机）</option>
+                    <option value="data">散射数据</option>
+                    <option value="sky" selected>光谱投影</option>
                   </select>
                 </div>
                 <div id="pgSkyBlock">
-                  <div class="row"><label for="pgCameraOnly">仅采样相机画面内（更密）</label><span class="val"><input type="checkbox" id="pgCameraOnly" checked></span></div>
-                  <div class="note" id="pgCameraOnlyNote">默认开启。开启后直接用当前相机投影、FOV 和视角生成采样格点，不经过全天 θ–φ 网格；视野内更密，视野外保持黑色。FOV、投影或相机方向会烘焙进结果，改动后需要重新计算（曝光仍可即时重绘）。</div>
-                  <div class="row"><label for="pgProjection">PGOM 投影</label>
+                  <div class="row"><label for="pgCameraOnly">仅相机视野内</label><span class="val"><input type="checkbox" id="pgCameraOnly" checked></span></div>
+                  <div class="row"><label for="pgProjection">投影</label>
                     <select id="pgProjection">
                       <option value="equalArea" selected>等面积鱼眼</option>
                       <option value="equidistant">等距鱼眼</option>
                       <option value="rectilinear">直线透视</option>
                     </select>
                   </div>
-                  <div class="row"><label for="pgFov">PGOM 视场 FOV</label><span class="val" id="pgVFov">120°</span></div>
-                  <input type="range" id="pgFov" min="20" max="170" step="1" value="120" aria-label="光谱投影的视场角">
-                  <div class="row"><label for="pgSkyEV">光谱图曝光补偿</label><span class="val" id="pgVSkyEV">+0.00 EV</span></div>
+                  <div class="row"><label for="pgFov">视场 FOV</label><span class="val" id="pgVFov">120°</span></div>
+<input type="range" id="pgFov" min="3" max="170" step="1" value="120" aria-label="光谱投影的视场角" title="视场角（也可在画面上滚轮缩放）">
+                  <div class="row"><label for="pgSkyEV">曝光补偿</label><span class="val" id="pgVSkyEV">+0.00 EV</span></div>
                   <input type="range" id="pgSkyEV" min="-5" max="5" step="0.25" value="0" aria-label="光谱投影的曝光补偿">
-                  <div class="pgSubTitle">观测方向（拖动左侧画面转视角，双击回正）</div>
-                  <div class="row"><label for="pgCamAz">相机方位角</label><span class="val" id="pgVCamAz">0.0°</span></div>
-                  <input type="range" id="pgCamAz" min="-180" max="180" step="1" value="0" aria-label="相机方位角（与几何模式共享）">
-                  <div class="row"><label for="pgCamAlt">相机高度角</label><span class="val" id="pgVCamAlt">20.0°</span></div>
-                  <input type="range" id="pgCamAlt" min="-20" max="90" step="0.5" value="20" aria-label="相机高度角（与几何模式共享）">
-                  <div class="note">太阳高度在共享「光源」里调整，几何与 PGOM 共用；这里只保留 PGOM 天空相机需要的方位/高度。相机角度只重绘光谱投影；太阳高度会改变入射方向及取向相对世界竖直的方向，需要重新计算。这里的 PGOM 投影、视场和曝光只属于光谱图，控制几何相机的分辨率/投影设置已在物理模式隐藏。</div>
-                  <div class="note">PGOM 的 FOV 是画面直径张角；等面积/等距鱼眼适合大视场，直线透视适合较小视场。投影图在波长平均时按连续光谱样本的线性 RGB 权重着色，并使用 x/(1+x) + γ2.2 色调曲线；自动曝光锚定图内亮度的 95% 分位。投影图使用全天散射数据，因此 FOV、投影、曝光和相机方位/高度变化只重绘、不重算；太阳高度变化会重算物理。</div>
+                  <div class="pgSubTitle">观测方向（拖动左侧画面转视角、滚轮缩放 FOV，双击回正）</div>
+                  <div class="row"><label for="pgCamAz">相机方位角</label><span class="val camNum"><input type="number" id="pgVCamAz" min="-180" max="180" step="0.1" value="0" inputmode="decimal" aria-label="相机方位角（度，与几何模式共享）"><span class="unit">°</span></span></div>
+                  <input type="range" id="pgCamAz" min="-180" max="180" step="0.1" value="0" aria-label="相机方位角（与几何模式共享）">
+                  <div class="row"><label for="pgCamAlt">相机高度角</label><span class="val camNum"><input type="number" id="pgVCamAlt" min="-90" max="90" step="0.1" value="20" inputmode="decimal" aria-label="相机高度角（度，与几何模式共享）"><span class="unit">°</span></span></div>
+<input type="range" id="pgCamAlt" min="-90" max="90" step="0.1" value="20" aria-label="相机高度角（与几何模式共享）">
+                  <div class="row"><label for="pgSkyGridChk">天球方位/高度网格</label><span class="val"><input type="checkbox" id="pgSkyGridChk"></span></div>
                 </div>
               </div>
               <div id="pgFixedPhaseBlock">
                 <div class="row"><label for="pgQuantity">显示量</label>
                   <select id="pgQuantity">
-                    <option value="intensity">远场强度 |F|²</option>
-                    <option value="phaseAlpha">散射面内分量 E_α 相位</option>
+                    <option value="intensity">远场强度</option>
+                    <option value="phaseAlpha">E_α 相位</option>
                   </select>
                 </div>
                 <div class="row"><label for="pgPol">入射偏振</label>
                   <select id="pgPol">
-                    <option value="unpol">非偏振（两通道强度平均）</option>
-                    <option value="0">线偏振 0°</option>
-                    <option value="30">线偏振 30°</option>
-                    <option value="45">线偏振 45°</option>
-                    <option value="60">线偏振 60°</option>
-                    <option value="90">线偏振 90°</option>
-                    <option value="120">线偏振 120°</option>
-                    <option value="150">线偏振 150°</option>
+                    <option value="unpol">非偏振</option>
+                    <option value="0">0°</option>
+                    <option value="30">30°</option>
+                    <option value="45">45°</option>
+                    <option value="60">60°</option>
+                    <option value="90">90°</option>
+                    <option value="120">120°</option>
+                    <option value="150">150°</option>
                   </select>
                 </div>
               </div>
               <div id="pgDynBlock">
-                <div class="row"><label for="pgDyn">强度显示动态范围</label><span class="val" id="pgVDyn">60 dB</span></div>
+                <div class="row"><label for="pgDyn">动态范围</label><span class="val" id="pgVDyn">60 dB</span></div>
                 <input type="range" id="pgDyn" min="20" max="100" step="5" value="60" aria-label="对数强度色标动态范围">
               </div>
-              <div class="note">强度图的 θ 从入射方向起算，φ 是同一入射散射坐标系内的方位角（不随相机变化）；纵向采样数按窗口宽高比自动取整。强度图显示 10·log₁₀(I/I<sub>max</sub>)；固定取向可用相位图，取向平均模式只计算非偏振强度。取向平均时，每个取向样本先与各波长强度加权求和，再按权重归一；不把不同取向或波长的复振幅直接相加。窄屏下远场图保留可读字号，可横向/纵向滚动查看。</div>
             </div>
           </details>
 
-          <details class="sub" id="pgomTableExport">
+          <details class="groupBox" id="pgomTableExport">
             <summary>③ 散射表导出 · Diamond Dust</summary>
-            <div class="subBody">
-              <div class="note"><b>导出给 Diamond Dust：</b>使用当前已经算出的全天二维散射表，不重新采样、不重算；相机局部图、单点曲线或相位图不能直接导出。若当前不是全天表，可点「准备全天表并计算」。导出时会把 PGOM 的 φ=0 水平坐标旋转到 Diamond Dust 的 φ=0 投影天顶坐标，并写出全 φ（−180° 到 180°）的 uint16 对数 RGB；若结果是各向同性的一维 θ 曲线，则展开为全天 θ–φ 表。</div>
+            <div class="groupBody">
               <div class="btns near">
                 <button id="btnPgTablePrep" type="button" title="将取样设为沿用水晶列表、波长平均、全天光谱投影并开始计算">准备全天表并计算</button>
                 <button id="btnPgTableExport" type="button" title="把当前全天 PGOM 结果导出为 DDSCT/2 散射表">导出散射表</button>
               </div>
-              <div class="hint" id="pgTableState">尚未导出。全天表的分辨率由②的「平均图横向采样」决定；太阳高度/色温与冰晶列表来自共享输入。</div>
-              <div class="note"><b>协议：</b>DDSCT/2 与几何光学导出共用 PGF16v1 小端 uint16 log16 容器和同一套 <code>rgb_r / rgb_g / rgb_b / scalar</code> 数组、角度网格与坐标字段；另保留 PGOM 的取向样本数、波长数、后端和光谱等来源信息，方便在 Diamond Dust 中区分来源。导入时会折叠 φ、按亮度积分归一，并对三通道做灰度世界白平衡；旧 DDSCT/1（PGF32v1）仍可导入。</div>
+              <div class="hint" id="pgTableState">尚未导出。</div>
             </div>
           </details>
 
-          <details class="sub" id="pgomModel">
-            <summary>模型边界与验证</summary>
-            <div class="subBody">
-<div class="note"><b>已实现：</b>凸六角柱与锥面（侧面、上下斜面与端面）上的多边形宽光束；每个入射面均作 Fresnel 反射/折射，内部每遇到晶面就继续分束并递归到设定的最大反射次数。每束保留两个正交入射偏振通道的复三维电场、相位与 s/p 复系数；全反射相位也保留。</div>
-              <div class="note"><b>远场：</b>每一阶的晶面多边形解析积分后，按物理光学表面积分相干求和。计入入射场、外反射场、各阶内反射后出射场；恰好掠射的晶面按受照侧极限计入并会提示，稍微改变取向可避开这个方向奇异。不把各阶强度事后相加，不加圆孔 PSF。</div>
-              <div class="note"><b>取向与波长平均：</b>取向分布沿用上方冰晶列表的随机 / 高斯 / 拉普拉斯 / 固定天顶角与滚转定义，以及各颗冰晶的权重乘数；波长为 400–700 nm 连续可见谱按当前光源色温的 Planck × CIE 可见亮度加权，每个波长独立追踪。两者都在强度层面做非相干平均。光谱投影复用主页面太阳高度及相机方位/高度，按 FOV 与所选鱼眼/直线投影生成相机图；FOV、投影与曝光仍是 PGOM 自己的显示设置。它不是原页面那套含粒间多次散射的多晶相机视图。若二维取向分布的滚转分布关于 0/30° 对称且 φ 窗口覆盖全天，程序只计算 y≥0 的半个方位带，并按 y→−y（φ→π−φ）镜像重建另一半（状态栏标「φ镜像对称」）；这是对有限取向样本的对称化估计，不改变目标系综的对称性。</div>
-              <div class="note"><b>尚未实现：</b>吸收冰的复折射率、凹晶、粒间多次散射、任意金字塔/楔形晶形、T-matrix 数值对照。这是非吸收的受控 PGOM-lite，不是完整 PGOM，也不是实时高精度求解器；当 k₀L 或 x=πD/λ 较小时几何光学近场本身失真；取向样本有限时会有统计抽样误差。</div>
-            </div>
-          </details>
         </div>
       </details>
 
@@ -630,6 +656,8 @@ body.pgomMode .pgShare{display:block}
           </div>
         </div>
       </details>
+        </div>
+      </div>
     </div>
 
     <div id="actionBar">
@@ -705,7 +733,7 @@ function emit(slot,x,y,z,w){ if(slot<0 || slot>=MAX_EXITS) return; exD[slot*3]=x
 function fr(x){ return Math.fround(x); }
 
 let crystals=[], cryCum=[], cryTotal=1, curCryIdx=-1;
-let rollMode=0, rollMean=0, rollStd=0;
+let azMode=0, azMean=0, azStd=0, rollMode=0, rollMean=0, rollStd=0;
 let curGray=false, curGrayG=0;
 function useCrystal(ci){
   const q=crystals[ci]; if(!q) return;
@@ -714,6 +742,7 @@ function useCrystal(ci){
   zenMode=q.zenMode; zenMean=q.zenMean; zenStd=q.zenStd;
   curKinds=q.kinds && q.kinds.length ? q.kinds : fallbackKinds(fc);
   curPolyMode=q.polyMode|0; curPolyN=q.polyN; curPolyV=q.polyV; curPolyCdf=q.polyCdf;
+  azMode=q.azMode||0; azMean=q.azMean||0; azStd=q.azStd||0;
   rollMode=q.rollMode||0; rollMean=q.rollMean||0; rollStd=q.rollStd||0;
   curGray=!!q.gray; curGrayG=Number.isFinite(q.grayG)?q.grayG:0;
 }
@@ -730,6 +759,7 @@ function setup(c) {
     polyCdf: q.polyCdf && q.polyCdf.length ? new Float32Array(q.polyCdf) : null,
     A:q.A, h2:q.h2, zTop:q.zTop, zBot:q.zBot, aTop:q.aTop, aBot:q.aBot, S:q.S,
     zenMode:q.zenMode, zenMean:q.zenMean, zenStd:q.zenStd,
+    azMode:q.azMode||0, azMean:q.azMean||0, azStd:q.azStd||0,
     rollMode:q.rollMode||0, rollMean:q.rollMean||0, rollStd:q.rollStd||0,
     gray:q.gray===true, grayG:Number.isFinite(q.grayG)?q.grayG:0, weight:q.weight||1
   }));
@@ -788,7 +818,7 @@ function traceCrystal(dirx, diry, dirz, nrefr, outN) {
   const n = kTraceCrystal(dirx, diry, dirz, nrefr,
     S, A, h2, zTop, zBot, aTop, aBot, fc, hits + 1, K, wmin,
     zenMode, zenMean, zenStd, zenLaplaceScale,
-    rollMode, rollMean, rollStd, 1.0, 0.0, 0.0, 1.0, 1.0);
+    rollMode, rollMean, rollStd, azMode, azMean, azStd, 1.0, 0.0, 0.0, 1.0, 1.0);
   outN[0] = n;
   return n;
 }
@@ -1814,17 +1844,36 @@ function buildZenSampler(mode,meanDeg,stdDeg){
 }
 
 function sampleRollRad(mode,meanDeg,stdDeg,u1,u2){
-  mode=Math.max(0,Math.min(2,mode|0));
+  mode=Math.max(0,Math.min(3,mode|0));
   const period=Math.PI/3; // a regular hexagonal crystal is invariant under 60deg roll
   const wrap=r=>{ r%=period; if(r<0) r+=period; return r; };
   if(mode===0) return period*u1;
   const mu=(meanDeg||0)*DEG;
+  if(mode===3) return wrap(mu);
   if(mode===1){
     const sg=Math.max(Math.abs(stdDeg)*DEG,1e-9);
     const z=Math.sqrt(-2*Math.log(Math.max(u1,1e-12)))*Math.cos(TAU*u2);
     return wrap(mu+sg*z);
   }
   const b=Math.max(0.4636*Math.abs(stdDeg)*DEG,1e-9);
+  const q=clamp(u1,1e-12,1-1e-12)-0.5;
+  const sg=q>=0?1:-1;
+  return wrap(mu-b*sg*Math.log(1-Math.min(Math.abs(q)*2,0.999999999)));
+}
+
+function sampleAzRad(mode,meanDeg,stdDeg,u1,u2,laplaceScale){
+  mode=Math.max(0,Math.min(3,mode|0));
+  if(mode===0) return TAU*u1;
+  const wrap=r=>{ r%=TAU; if(r<0) r+=TAU; return r; };
+  const mu=(meanDeg||0)*DEG;
+  if(mode===1) return wrap(mu);
+  if(mode===2){
+    const sg=Math.max(Math.abs(stdDeg)*DEG,1e-9);
+    const z=Math.sqrt(-2*Math.log(Math.max(u1,1e-12)))*Math.cos(TAU*u2);
+    return wrap(mu+sg*z);
+  }
+  const scale=Number.isFinite(laplaceScale)?laplaceScale:1/Math.SQRT2;
+  const b=Math.max(scale*Math.abs(stdDeg)*DEG,1e-9);
   const q=clamp(u1,1e-12,1-1e-12)-0.5;
   const sg=q>=0?1:-1;
   return wrap(mu-b*sg*Math.log(1-Math.min(Math.abs(q)*2,0.999999999)));
@@ -1915,7 +1964,7 @@ function rankedStrata(n,base,offset){
 /**
  * Deterministic low-discrepancy orientation plan for the supplied crystal
  * orientation distributions.  Each component is sampled according to the same
- * zen/roll modes as the host page; the mixture weights are applied here.
+ * zen/az/roll modes as the host page; the mixture weights are applied here.
  */
 function buildOrientationPlan(params){
   params=params||{};
@@ -1932,6 +1981,9 @@ function buildOrientationPlan(params){
     zenMode:Number(c.zenMode)||0,
     zenMean:Number.isFinite(c.zenMean)?Number(c.zenMean):0,
     zenStd:Number.isFinite(c.zenStd)?Number(c.zenStd):0,
+    azMode:Number(c.azMode)||0,
+    azMean:Number.isFinite(c.azMean)?Number(c.azMean):0,
+    azStd:Number.isFinite(c.azStd)?Number(c.azStd):0,
     rollMode:Number(c.rollMode)||0,
     rollMean:Number.isFinite(c.rollMean)?Number(c.rollMean):0,
     rollStd:Number.isFinite(c.rollStd)?Number(c.rollStd):0,
@@ -1952,11 +2004,16 @@ function buildOrientationPlan(params){
     const su2=rankedStrata(n,3,base);
     const su3=rankedStrata(n,5,base);
     const su4=rankedStrata(n,7,base);
+    const su5=rankedStrata(n,11,base);
     for(let i=0;i<n;i++){
       const zU=(c.zenMode>=2)?trimQuantile(su1[i]):su1[i];
       const rU=(c.rollMode>=1)?trimQuantile(su3[i]):su3[i];
+      const aU=(c.azMode>=2)?trimQuantile(su2[i]):su2[i];
+      const phi=(c.azMode===0)
+        ? TAU*su2[i]
+        : sampleAzRad(c.azMode,c.azMean,c.azStd,aU,su5[i],1/Math.SQRT2);
       samples.push({
-        theta:zen(zU), phi:TAU*su2[i],
+        theta:zen(zU), phi,
         roll:sampleRollRad(c.rollMode,c.rollMean,c.rollStd,rU,su4[i]),
         weight:c.weight/sumW/n,
         aspect:c.aspect, D:c.D, type:c.type, upper:c.upper, lower:c.lower, wedge:c.wedge,
@@ -1990,19 +2047,21 @@ function normalizedSpectrum(params){
 
 function orientationIsotropic(params){
   const comps=(params&&params.orientations||[]).filter(c=>(Number(c.weight)||0)>0);
-  return comps.length>0 && comps.every(c=>(Number(c.zenMode)||0)===0 && (Number(c.rollMode)||0)===0);
+  return comps.length>0 && comps.every(c=>(Number(c.zenMode)||0)===0 && (Number(c.azMode)||0)===0 && (Number(c.rollMode)||0)===0);
 }
 // Reflection in the solar vertical plane maps core (theta, phi) to (theta,-phi).
 // Host roll angles are equivalent modulo 60 deg; the reflection sends r to
-// 120deg-r.  A uniform roll is invariant, as is a symmetric Gaussian/Laplace
-// roll distribution centred on a multiple of 30deg.  Zen distributions and
-// azimuth-uniform components are unaffected by the reflection.
+// 120deg-r.  A uniform roll is invariant, as are fixed and symmetric
+// Gaussian/Laplace roll distributions centred on a multiple of 30deg.  Zen
+// distributions and azimuth-uniform components are unaffected by the reflection.
 function orientationMirrorSymmetric(params){
   const comps=(params&&params.orientations||[]).filter(c=>(Number(c.weight)||0)>0);
   if(!comps.length) return false;
   return comps.every(c=>{
-    const mode=Math.max(0,Math.min(2,Math.floor(Number(c.rollMode)||0)));
+    if((Number(c.azMode)||0)!==0) return false;
+    const mode=Math.floor(Number(c.rollMode)||0);
     if(mode===0) return true;
+    if(mode!==1 && mode!==2 && mode!==3) return false;
     const mean=Number.isFinite(Number(c.rollMean))?Number(c.rollMean):0;
     const k=mean/30;
     return Math.abs(k-Math.round(k))<1e-9;
@@ -2033,7 +2092,7 @@ function cameraViewDirections(params){
   const W=Math.max(8,Math.floor(params.width||240));
   const H=W;
   const S=700, R=S/2-3, cx=S/2, cy=S/2;
-  const fov=Math.max(20,Math.min(170,Number.isFinite(params.fov)?Number(params.fov):120));
+  const fov=Math.max(3,Math.min(170,Number.isFinite(params.fov)?Number(params.fov):120));
   const thMax=fov*0.5*DEG, tanMax=Math.tan(thMax);
   const proj=params.projection||'equalArea';
   const sunAlt=Number.isFinite(Number(params.sunAltDeg))?Number(params.sunAltDeg):0;
@@ -2293,6 +2352,34 @@ function traceOrientationForGPU(params,onProgress,slice,precomputed){
     traceWeights:Float32Array.from(tw),traceCount,beamTotal,edgeTotal,stats};
 }
 
+// A GPU trace task may cover several orientations only when every requested
+// wavelength fits.  Each trace writes pixels*4 bytes, so high spectral counts
+// must be split independently of the orientation slices; otherwise one batch
+// can exceed the WebGPU storage-buffer limit and produce an all-zero frame.
+function planGpuTraceBatches(totalOrient,spectralCount,pixels,workerCount,budgetBytes){
+  totalOrient=Math.max(1,Math.floor(Number(totalOrient)||1));
+  spectralCount=Math.max(1,Math.floor(Number(spectralCount)||1));
+  pixels=Math.max(1,Math.floor(Number(pixels)||1));
+  workerCount=Math.max(1,Math.floor(Number(workerCount)||1));
+  const budget=Number.isFinite(Number(budgetBytes))&&Number(budgetBytes)>0
+    ? Number(budgetBytes)
+    : 16*1024*1024;
+  const traceBytes=pixels*4;
+  const maxTraces=Math.max(1,Math.min(256,Math.floor(budget/traceBytes)));
+  const spectralChunk=Math.min(spectralCount,maxTraces);
+  const maxOrient=Math.max(1,Math.floor(maxTraces/spectralChunk));
+  const orientChunk=Math.max(1,Math.min(maxOrient,Math.ceil(totalOrient/workerCount)));
+  const batches=[];
+  for(let a=0;a<totalOrient;a+=orientChunk){
+    const b=Math.min(totalOrient,a+orientChunk);
+    for(let s=0;s<spectralCount;s+=spectralChunk){
+      const e=Math.min(spectralCount,s+spectralChunk);
+      batches.push({slice:[a,b],spectrumSlice:[s,e],traceCount:(b-a)*(e-s)});
+    }
+  }
+  return {batches,traceBytes,maxTraces,spectralChunk,orientChunk,traceBudgetBytes:budget};
+}
+
 function mergeOrientationPartials(parts,params){
   if(!Array.isArray(parts)||!parts.length) throw new Error('缺少取向平均分块');
   const W=parts[0].width,H=parts[0].height;
@@ -2389,7 +2476,7 @@ const API={
   buildZenSampler,sampleRollRad,buildOrientationPlan,normalizedSpectrum,
   orientationIsotropic,orientationMirrorSymmetric,computeOrientationAverage,mergeOrientationPartials,
   packBeamsForGPU,GPU_HEADER_FLOATS,GPU_EDGE_FLOATS,
-  traceOrientationForGPU,cameraViewDirections,
+  traceOrientationForGPU,cameraViewDirections,planGpuTraceBatches,
 };
 if(typeof module!=='undefined' && module.exports) module.exports=API;
 root.PGOM=API;
@@ -2547,6 +2634,9 @@ uniform float uZenLaplaceScale;
 uniform int uRollMode;
 uniform float uRollMean;
 uniform float uRollStd;
+uniform int uAzMode;
+uniform float uAzMean;
+uniform float uAzStd;
 uniform float uA;
 uniform float uH2;
 uniform float uZTop;
@@ -2626,6 +2716,7 @@ void main(){
     uFaceCount, uMaxHits + 1, KEXITS, uWMin,
     uZenMode, uZenMean, uZenStd, uZenLaplaceScale,
     uRollMode, uRollMean, uRollStd,
+    uAzMode, uAzMean, uAzStd,
     1.0, 0.0, 0.0, 1.0, 1.0);
 ${eOut}
 }`; }
@@ -2836,7 +2927,7 @@ function locs(p, names){
   for(const n of names) o[n] = gl.getUniformLocation(p, n);
   return o;
 }
-const TU_NAMES = ['uSeed','uSunDir','uSunRad','uZenMode','uZenMean','uZenStd','uZenLaplaceScale','uRollMode','uRollMean','uRollStd','uA','uH2','uZTop','uZBot','uATop','uABot',
+const TU_NAMES = ['uSeed','uSunDir','uSunRad','uZenMode','uZenMean','uZenStd','uZenLaplaceScale','uRollMode','uRollMean','uRollStd','uAzMode','uAzMean','uAzStd','uA','uH2','uZTop','uZBot','uATop','uABot',
   'uPlane','uFaceArea','uFaceKind','uPolyMode','uPolyN','uPolyV','uPolyCdf','uS','uFaceCount','uMaxHits','uWMin','uBandTex','uNB'];
 
 function getTraceProgram(k){
@@ -2907,7 +2998,7 @@ const state = {
   crystals: [ Object.assign({id:1, name:'随机', weight:1, preset:'random'}, ORIENT_PRESETS.random) ],
   selCrystal: 0,
   type: 0, h1: 0.3, h3: 0.3, wedge: 28, wmin: 1e-4,
-  lens: 0, fov: 120, camAlt: 20, camAz: 0, exp: 0, batchLog2: 20, temp: 6500,
+  lens: 0, fov: 120, camAlt: 20, camAz: 0, skyGrid: false, exp: 0, batchLog2: 20, temp: 6500,
   running: false, samples: 0, seed: (Math.random()*1e9)|0, scaleTotal: 0, autoExp: true, autoEV: 18, ground: true,   // 初始值≈标定值，启动时不必从 16 爬上来
 };
 const A = Math.sqrt(3)/4; // 面距（与 C++ 的 face_distance=1 同单位）
@@ -3318,12 +3409,13 @@ class Scene3D {
   }
 }
 
-// 预览用的取向：拉普拉斯/固定天顶取均值角，均匀分布则按 0 摆放；roll 同理
+// 预览用的取向：非均匀分布取均值角，均匀分布则按 0 摆放；roll 同理
 function previewOrientation(){
   const c=curCrystal()||{};
   const zen=((c.zenMode|0)===0 ? 0 : (c.zenMean||0))*DEG;
+  const az=((c.azMode|0)===0 ? 0 : (c.azMean||0))*DEG;
   const roll=((c.rollMode|0)!==0 ? (c.rollMean||0) : 0)*DEG;
-  return {zen, roll};
+  return {zen, az, roll};
 }
 function rebuildGrayPreview(){
   prev.fit([0,0,0],0.82);
@@ -3358,8 +3450,12 @@ function rebuildPreviewGeometry(){
     for(const v of verts){ const r=Math.hypot(v[0],v[1],v[2]); if(r>R) R=r; }
     prev.fit([0,0,0], R*1.15);
   }
-  const {zen, roll}=previewOrientation();
-  const previewAxes=window.PGOM.orientationAxesRad(zen,0,roll);
+  const {zen, az, roll}=previewOrientation();
+  const previewAxes=window.PGOM.orientationAxesRad(zen,az,roll);
+  const cv=$('crystalPrev');
+  if(cv) cv.setAttribute('aria-label', window.__pgomActive
+    ? '物理光学列表选中冰晶的三维预览'
+    : '选中冰晶的三维预览');
   const bx=previewAxes[0], by=previewAxes[1], azv=previewAxes[2];
   const rot=(p)=>[bx[0]*p[0]+by[0]*p[1]+azv[0]*p[2],
                   bx[1]*p[0]+by[1]*p[1]+azv[1]*p[2],
@@ -3443,16 +3539,16 @@ function uniqueCrystalName(base, except){
   let i=2; while(used.has(base+' '+i)) i++;
   return base+' '+i;
 }
-function card(parent, title){
-  const d=document.createElement('div'); d.className='card';
-  if(title){ const h=document.createElement('div'); h.className='cardT'; h.textContent=title; d.append(h); }
+function staticGroup(parent, title){
+  const d=document.createElement('div'); d.className='groupBox';
+  if(title){ const h=document.createElement('div'); h.className='groupTitle'; h.textContent=title; d.append(h); }
   parent.append(d); return d;
 }
-// 卡片内的二级折叠（面距这类高级/少用块），与 divergent_halo 的 .sub 组件一致
-function subCard(parent, title){
-  const d=document.createElement('details'); d.className='sub';
+// 分组框内的二级折叠（面距这类高级/少用块），与静态分组共用 .groupBox 外壳
+function foldGroup(parent, title){
+  const d=document.createElement('details'); d.className='groupBox';
   const sm=document.createElement('summary'); sm.textContent=title;
-  const body=document.createElement('div'); body.className='subBody';
+  const body=document.createElement('div'); body.className='groupBody';
   d.append(sm, body); parent.append(d);
   return body;
 }
@@ -3492,11 +3588,12 @@ function renderCrystalList(){
     const nm=document.createElement('div'); nm.className='nm2'; nm.textContent=c.name; nm.title=c.name;
     const pct=Math.round(100*Math.max(0,c.weight||0)/tot);
     const zenKind = HaloCrystal.zenTagLabel(HaloCrystal.zenKindOf(c.zenMode, 'ice'));
+    const azKind = HaloCrystal.azTagLabel(HaloCrystal.azKindOf(c.azMode || 0, 'ice'));
     const gray=isGrayCrystal(c);
     const shapeKind=gray?(window.__pgomActive?'不规则（PGOM 忽略）':'不规则 · 灰体'):(window.__pgomActive?'PGOM 列表输入':(c.type?'锥面':'棱柱'));
     const tag=document.createElement('div'); tag.className='mono2'; tag.textContent=`${shapeKind} · ${pct}%`;
     tag.title=gray?`${shapeKind} · 灰体相位函数，仅几何光学 · ${pct}%`
-      :`${shapeKind} · ${zenKind}取向 · ${window.__pgomActive?'PGOM 取样权重':'光线占比'} ${pct}%`;
+      :`${shapeKind} · ${zenKind}天顶 / ${azKind}方位 · ${window.__pgomActive?'PGOM 取样权重':'光线占比'} ${pct}%`;
     row.append(w,nm,tag);
     row.addEventListener('click', ()=>{ state.selCrystal=i; buildCrystal(); renderCrystalList(); renderCrystalEditor(); updateSectionHints(); });
     box.appendChild(row);
@@ -3504,7 +3601,7 @@ function renderCrystalList(){
 }
 function renderCrystalEditor(){
   const box=$('crystalEditor'); if(!box) return;
-  const openSubs=[...box.querySelectorAll('details.sub[open]')].map(d=>d.querySelector(':scope > summary')?.textContent.trim()).filter(Boolean);
+  const openSubs=[...box.querySelectorAll('details.groupBox[open]')].map(d=>d.querySelector(':scope > summary')?.textContent.trim()).filter(Boolean);
   const focusFace=document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.faceIndex : undefined;
   box.innerHTML='';
   renderCrystalList();
@@ -3534,7 +3631,7 @@ function renderCrystalEditor(){
   preRow.append(pl,ps); if(c.type!==2) box.append(preRow);
 
   const shapeChanged = ()=>{ c.faceD=null; buildCrystal(); renderCrystalEditor(); };   // 改形状即放弃手动面距
-  const cShape=card(box,isGrayCrystal(c)?'灰体近似':(window.__pgomActive?'PGOM 形状与尺寸':'形状'));
+  const cShape=staticGroup(box,isGrayCrystal(c)?'灰体近似':(window.__pgomActive?'PGOM 形状与尺寸':'形状'));
   const tr=document.createElement('div'); tr.className='row';
   const tl=document.createElement('label'); tl.textContent='类型';
   const ts=document.createElement('select');
@@ -3570,19 +3667,17 @@ function renderCrystalEditor(){
     hInp.addEventListener('input',()=>hInp.setAttribute('aria-valuetext',(+c.height).toFixed(4)));
   }
   if(!isGrayCrystal(c)){
-    const dInp=crySlider(cShape,'外接圆直径 D（PGOM）','D',4,200,1,c,()=>{},v=>v.toFixed(0)+' µm');
+    const dMin=HaloCrystal.LIMITS.diameterMin, dMax=HaloCrystal.LIMITS.diameterMax;
+    const dInp=crySlider(cShape,'外接圆直径 D（PGOM）','D',dMin,dMax,1,c,()=>{},v=>v.toFixed(0)+' µm');
     dInp.id='cryD';
+    dInp.title='PGOM 外接圆直径范围 '+dMin+'–'+dMax+' µm';
     const dRow=dInp.previousElementSibling;
     if(dRow){ dRow.id='cryDRow'; dRow.classList.add('pgOnly'); }
     dInp.classList.add('pgOnly');
     const dNote=document.createElement('div'); dNote.className='hint pgOnly';
     dNote.id='cryDNote';
-    dNote.textContent='每颗冰晶独立的 D，只用于物理光学（PGOM）；几何光学不使用尺寸。';
+    dNote.textContent='D 仅用于 PGOM：固定取向取当前选中冰晶，列表平均逐颗取 D。';
     cShape.append(dNote);
-    const useList=$('pgOrient').value==='crystals';
-    if(dRow) dRow.hidden=!useList;
-    dInp.hidden=!useList;
-    dNote.hidden=!useList;
   }
   if(c.type===1){
     const upInp=crySlider(cShape,'上锥高比例','upper',0,1,0.01,c,()=>{ c.faceD=null; buildCrystal(); }, v=>v.toFixed(2));
@@ -3591,7 +3686,7 @@ function renderCrystalEditor(){
     upInp.id='cryUpper'; loInp.id='cryLower'; wInp.id='cryWedge';
   }
   if(!isGrayCrystal(c)){
-  const cOri=card(box,'取向');
+  const cOri=staticGroup(box,'取向');
   const zr=document.createElement('div'); zr.className='row';
   const zl=document.createElement('label'); zl.textContent='天顶分布';
   const zs=document.createElement('select');
@@ -3605,22 +3700,48 @@ function renderCrystalEditor(){
     crySlider(cOri,'天顶角均值','zenMean',0,180,1,c,()=>buildPreview(), v=>v.toFixed(0)+'°');
     if(c.zenMode>=2) cryLogSlider(cOri,'天顶角 σ（对数）','zenStd',0.01,HaloCrystal.zenStdUiMax(c.preset,c.zenStd),c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
   }
+  const ar=document.createElement('div'); ar.className='row';
+  const al=document.createElement('label'); al.textContent='方位分布';
+  const azs=document.createElement('select');
+  azs.innerHTML=HaloCrystal.azOptions('ice').map(o=>`<option value="${o.value}">${o.label}</option>`).join('');
+  c.azMode=Math.max(0,Math.min(3,Number(c.azMode)||0));
+  azs.value=String(c.azMode);
+  azs.id='cryAzMode'; al.htmlFor='cryAzMode'; azs.setAttribute('aria-label','方位分布');
+  azs.addEventListener('change', ()=>{
+    c.azMode=parseInt(azs.value);
+    if(!Number.isFinite(+c.azMean)) c.azMean=0;
+    if(c.azMode>=2 && !(c.azStd>0)) c.azStd=1;
+    buildCrystal(); renderCrystalEditor();
+  });
+  ar.append(al,azs); cOri.append(ar);
+  if(c.azMode!==0){
+    crySlider(cOri,'方位角均值','azMean',0,360,1,c,()=>buildPreview(), v=>v.toFixed(0)+'°');
+    if(c.azMode>=2) cryLogSlider(cOri,'方位角 σ（对数）','azStd',0.01,90,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
+  }
   const rr=document.createElement('div'); rr.className='row';
   const rl=document.createElement('label'); rl.textContent='滚转分布';
   const rs=document.createElement('select');
   rs.innerHTML=HaloCrystal.rollOptions('ice').map(o=>`<option value="${o.value}">${o.label}</option>`).join('');
   rs.value=String(c.rollMode||0);
   rs.id='cryRollMode'; rl.htmlFor='cryRollMode'; rs.setAttribute('aria-label','滚转分布');
-  rs.addEventListener('change', ()=>{ c.rollMode=parseInt(rs.value); if(c.rollMode && !(c.rollStd>0)) c.rollStd=1; buildCrystal(); renderCrystalEditor(); });
+  rs.addEventListener('change', ()=>{
+    c.rollMode=parseInt(rs.value);
+    if(!Number.isFinite(+c.rollMean)) c.rollMean=0;
+    const kind=HaloCrystal.rollKindOf(c.rollMode,'ice');
+    if((kind==='gaussian'||kind==='laplace') && !(c.rollStd>0)) c.rollStd=1;
+    buildCrystal(); renderCrystalEditor();
+  });
   rr.append(rl,rs); cOri.append(rr);
   if(c.rollMode!==0){
     crySlider(cOri,'滚转均值','rollMean',0,360,1,c,()=>buildPreview(), v=>v.toFixed(0)+'°');
-    cryLogSlider(cOri,'滚转 σ（对数）','rollStd',0.01,90,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
+    const kind=HaloCrystal.rollKindOf(c.rollMode,'ice');
+    if(kind==='gaussian'||kind==='laplace')
+      cryLogSlider(cOri,'滚转 σ（对数）','rollStd',0.01,90,c,()=>{}, v=>(Math.abs(v)>=0.1?v.toFixed(2):v.toFixed(3))+'°');
   }
   }
   // 可编辑的各侧面到晶体中心的距离（Lumice 的 face distance）：顶/底盖自动推导
   if(!isGrayCrystal(c)){
-    const cF=subCard(box,'面距离（到晶体中心）');
+  const cF=foldGroup(box,'面距离（到晶体中心）');
     cF.parentElement.classList.add('geoOnly');
     const d=crystalAt(state.selCrystal)||crystalAt(0);
     const n=d.faceCount;
@@ -3680,7 +3801,7 @@ function renderCrystalEditor(){
     buildCrystal(); renderCrystalEditor(); invalidate(0); updateSectionHints();
   });
   btns.append(add,del); box.append(btns);
-  for(const d of box.querySelectorAll('details.sub')){
+  for(const d of box.querySelectorAll('details.groupBox')){
     const title=d.querySelector(':scope > summary')?.textContent.trim();
     if(title && openSubs.includes(title)) d.open=true;
   }
@@ -3782,6 +3903,9 @@ function renderPass(n, seed, kx, histMode){
     gl.uniform1i(U.uRollMode, _cr.rollMode||0);
     gl.uniform1f(U.uRollMean, (_cr.rollMean||0)*DEG);
     gl.uniform1f(U.uRollStd, (_cr.rollStd||0)*DEG);
+    gl.uniform1i(U.uAzMode, HaloCrystal.canonicalAzMode(_cr.azMode||0, 'ice'));
+    gl.uniform1f(U.uAzMean, (_cr.azMean||0)*DEG);
+    gl.uniform1f(U.uAzStd, (_cr.azStd||0)*DEG);
     const g = curGeom;
     gl.uniform1f(U.uA, g ? g.A : A);
     gl.uniform1f(U.uH2, h2);
@@ -4040,7 +4164,7 @@ function loop(t){
   const fpsInst = 1000 / Math.max(t1 - perf.lastFrame, 0.1);
   perf.fps = perf.fps ? 0.85*perf.fps + 0.15*fpsInst : fpsInst;
   perf.lastFrame = t1;
-  $('stat').innerHTML = `采样 <b>${(state.samples/1e6).toFixed(1)}M</b>`
+  if(!window.__pgomActive) $('stat').innerHTML = `采样 <b>${(state.samples/1e6).toFixed(1)}M</b>`
     + ` · <b>${(cum/1e6).toFixed(1)}</b> Mray/s · ${perf.fps.toFixed(0)} fps`
     + (state.autoExp ? ` · EV ${state.autoEV.toFixed(1)}` : '');
 }
@@ -4069,7 +4193,7 @@ function updateSectionHints(){
 }
 // 长说明默认折叠；短提示和会动态更新的状态文字保持直接可见。
 function foldLongHelpText(){
-  const nodes=[...document.querySelectorAll('aside .note, aside .pgScope, aside .pgLead')];
+  const nodes=[...document.querySelectorAll('aside .note')];
   for(const el of nodes){
     if(el.closest('details.noteFold') || el.hidden) continue;
     const text=(el.textContent||'').replace(/\s+/g,' ').trim();
@@ -4077,8 +4201,6 @@ function foldLongHelpText(){
     let label='说明';
     const explicit=el.getAttribute('data-fold-label');
     if(explicit) label=explicit;
-    else if(el.classList.contains('pgScope')) label='物理光学模式说明';
-    else if(el.classList.contains('pgLead')) label='PGOM-lite 简介';
     else {
       const b=el.querySelector('b');
       const t=b?b.textContent.trim().replace(/[：:。]+$/,''):'';
@@ -4111,14 +4233,17 @@ function bindRange(id, key, fmt, after){
   const el = $(id), out = $('v'+id.slice(1));
   const apply = ()=>{
     state[key] = parseFloat(el.value);
-    if(out) out.textContent = fmt(state[key]);
+    if(out){
+      if(out.tagName==='INPUT') out.value = String(state[key]);
+      else out.textContent = fmt(state[key]);
+    }
     if(after) after();
     updateSectionHints();
   };
   el.addEventListener('input', apply);
   apply();
 }
-bindRange('sAlt','alt', v=>v.toFixed(1)+'°', ()=>{ state.camAlt = state.alt; $('sCamAlt').value = state.alt; $('vCamAlt').textContent = state.alt.toFixed(1)+'°'; });
+bindRange('sAlt','alt', v=>v.toFixed(1)+'°', ()=>{ state.camAlt = state.alt; $('sCamAlt').value = state.alt; $('vCamAlt').value = state.alt.toFixed(1); });
 bindRange('sDia','dia', v=>v.toFixed(1)+'°');
 bindRange('sTemp','temp', v=>v.toFixed(0)+' K', ()=>applySpectrum(state.temp));
 bindRange('sHits','hits', v=>v.toFixed(0));
@@ -4127,6 +4252,46 @@ bindRange('sCamAlt','camAlt', v=>v.toFixed(1)+'°');
 bindRange('sCamAz','camAz', v=>v.toFixed(1)+'°');
 bindRange('sExp','exp', v=>v.toFixed(1)+' EV');
 bindRange('sBatch','batchLog2', fmtBatch);
+// Camera angle numbers and sliders are two views of the same angle.  Text
+// commits on change/Enter; sliders remain live while dragging.
+function bindAngleNumber(inputId, sliderId, min, max){
+  const inp=$(inputId), sl=$(sliderId); if(!inp || !sl) return;
+  const commit=()=>{
+    let v=parseFloat(inp.value);
+    if(!Number.isFinite(v)) v=parseFloat(sl.value);
+    v=Math.max(min,Math.min(max,Math.round(v*10)/10));
+    inp.value=String(v);
+    sl.value=String(v);
+    sl.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  inp.addEventListener('change',commit);
+  inp.addEventListener('keydown',e=>{
+    if(e.key==='Enter'){ e.preventDefault(); commit(); inp.blur(); }
+  });
+}
+function mirrorSliderToNumber(sliderId,inputId){
+  const sl=$(sliderId), inp=$(inputId); if(!sl || !inp) return;
+  sl.addEventListener('input',()=>{ inp.value=String(Number(sl.value).toFixed(1)); });
+}
+bindAngleNumber('vCamAlt','sCamAlt',-90,90);
+bindAngleNumber('vCamAz','sCamAz',-180,180);
+bindAngleNumber('pgVCamAlt','pgCamAlt',-90,90);
+bindAngleNumber('pgVCamAz','pgCamAz',-180,180);
+mirrorSliderToNumber('pgCamAlt','pgVCamAlt');
+mirrorSliderToNumber('pgCamAz','pgVCamAz');
+
+// Optional celestial az/alt guide overlay. The checkbox pair is shared by the
+// geometry and PGOM camera views; no render/compute state depends on it.
+function syncSkyGuideControls(){
+  for(const id of ['skyGridChk','pgSkyGridChk']){
+    const el=$(id); if(el) el.checked=!!state.skyGrid;
+  }
+}
+for(const id of ['skyGridChk','pgSkyGridChk']){
+  const el=$(id); if(!el) continue;
+  el.addEventListener('change',()=>{ state.skyGrid=el.checked; syncSkyGuideControls(); drawSkyGuides(); });
+}
+syncSkyGuideControls();
 $('wminSel').addEventListener('change', e=>{ state.wmin = parseFloat(e.target.value); });
 $('lens').addEventListener('change', e=>{ state.lens = parseInt(e.target.value); });
 $('btnRun').addEventListener('click', ()=>{
@@ -4139,7 +4304,7 @@ $('btnRun').addEventListener('click', ()=>{
 $('btnClear').addEventListener('click', ()=>{
   if(cpuMode){ cpuReset(); syncRunUI(); return; }
   clearAccum(); renderToneOnly();
-  $('stat').textContent = state.running ? '已清空累积 · 继续累积中' : '已清空累积 · 等待开始';
+  if(!window.__pgomActive) $('stat').textContent = state.running ? '已清空累积 · 继续累积中' : '已清空累积 · 等待开始';
   syncRunUI();
 });
 $('btnShot').addEventListener('click', ()=>{
@@ -4297,6 +4462,7 @@ function cpuCfgFor(y0, y1, seed){
       kinds:Array.from(d.kinds), polyMode:d.polyMode||0,
       polyN:d.polyMode?Array.from(d.polyN):[], polyV:d.polyMode?Array.from(d.polyV):[], polyCdf:d.polyMode?Array.from(d.polyCdf):[],
       zenMode:HaloCrystal.canonicalZenMode(c.zenMode,'ice'), zenMean:c.zenMean*DEG, zenStd:c.zenStd*DEG,
+      azMode:HaloCrystal.canonicalAzMode(c.azMode||0,'ice'), azMean:(c.azMean||0)*DEG, azStd:(c.azStd||0)*DEG,
       rollMode:c.rollMode||0, rollMean:(c.rollMean||0)*DEG, rollStd:(c.rollStd||0)*DEG,
       gray:isGrayCrystal(c), grayG:grayGOf(c), weight:c.weight??1 };
   });
@@ -4351,7 +4517,7 @@ function cpuTone(){
     cum = (totalRays - hp.r0) / Math.max((now - hp.t0)/1000, 1e-6);
   }
   cpuState.rate = cum;
-  $('stat').innerHTML = `CPU · ${cpuState.workers.length} 线程 · 采样 <b>${(totalRays/1e6).toFixed(2)}M</b>`
+  if(!window.__pgomActive) $('stat').innerHTML = `CPU · ${cpuState.workers.length} 线程 · 采样 <b>${(totalRays/1e6).toFixed(2)}M</b>`
     + ` · <b>${(cum/1e6).toFixed(2)}</b> Mray/s · EV ${cpuState.ev.toFixed(1)}`;
 }
 
@@ -4417,7 +4583,7 @@ function enterCpuMode(msg){
   if(!CPU_N){ cpuCanvas.width = W; cpuCanvas.height = H; }
   canvas.style.display = 'none';
   cpuCanvas.style.display = 'block';
-  $('hud').textContent = '冰晶折射光线追踪 · CPU 回退' + (msg ? ' · ' + msg : '') + ' · 拖动转视角 / 双击回正';
+  $('hud').textContent = '冰晶折射光线追踪 · CPU 回退' + (msg ? ' · ' + msg : '') + ' · 拖动转视角 / 滚轮缩放 / 双击回正';
   cpuApply(true);
 }
 
@@ -4446,6 +4612,7 @@ function invalidate(delay){
 {
   const asideEl = document.querySelector('aside');
   const onEdit = e=>{
+    if(e && e.target && e.target.closest && e.target.closest('#skyGridChk,#pgSkyGridChk')) return;
     if(e && e.target && e.target.closest && e.target.closest('#secPgom')) return;
     if(window.__pgomActive){
       if(window.__pgomUi && typeof window.__pgomUi.onHostChanged==='function') window.__pgomUi.onHostChanged();
@@ -4456,8 +4623,36 @@ function invalidate(delay){
   asideEl.addEventListener('input', onEdit);
   asideEl.addEventListener('change', onEdit);
 }
-// 拖动画布转视角（与 divergent_halo 一致的交互：拖动中限速重启，松手立刻重绘）
-const DRAG_DEG_PER_PX = 0.35;
+// 拖动画布转视角：每像素转过的角度随当前画面 FOV 缩放，低 FOV 时更精细。
+function activeLookFov(){
+  if(window.__pgomActive){
+    const r=window.__pgomUi && window.__pgomUi.result;
+    if(r && r.view==='sky' && r.cameraSampled && Number.isFinite(r.fov)) return r.fov;
+    const v=parseFloat(($('pgFov')||{}).value);
+    return Number.isFinite(v)?v:120;
+  }
+  return Number.isFinite(state.fov)?state.fov:120;
+}
+// Wheel up narrows the field of view (zoom in); wheel down widens it.  Keep
+// at least a 1-degree change per event so integer-degree FOV readouts also
+// respond around the minimum field.
+const FOV_WHEEL_ZOOM_RATE=0.001;
+function nextFovForWheel(fov,deltaY,deltaMode,min,max){
+  const lo=Number.isFinite(min)?min:3, hi=Number.isFinite(max)?max:170;
+  const cur=Math.max(lo,Math.min(hi,Number.isFinite(fov)?fov:120));
+  if(!Number.isFinite(deltaY)||deltaY===0) return cur;
+  const unit=deltaMode===1?32:(deltaMode===2?800:1);
+  const target=cur*Math.exp(deltaY*unit*FOV_WHEEL_ZOOM_RATE);
+  const next=deltaY<0
+    ?Math.min(cur-1,Math.floor(target))
+    :Math.max(cur+1,Math.ceil(target));
+  return Math.max(lo,Math.min(hi,next));
+}
+function lookDragDegPerPx(cv){
+  const r=cv.getBoundingClientRect();
+  const side=Math.max(1,Math.min(r.width,r.height));
+  return activeLookFov()/side;
+}
 let drag=null, dragTimer=0;
 // 双击 / 相机面板按钮：回到太阳所在的默认视角
 function resetViewToSun(){
@@ -4505,13 +4700,15 @@ function resetViewToSun(){
     const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
     drag.x=e.clientX; drag.y=e.clientY;
     if(Math.abs(dx)+Math.abs(dy) > 0) drag.moved=true;
-    const alt = Math.max(-20, Math.min(90, state.camAlt + dy*DRAG_DEG_PER_PX));
-    const az  = ((state.camAz + dx*DRAG_DEG_PER_PX + 540) % 360) - 180;
+    const k=lookDragDegPerPx(cv);
+    const alt = Math.max(-90, Math.min(90, state.camAlt + dy*k));
+    const az  = ((state.camAz + dx*k + 540) % 360) - 180;
     state.camAlt = alt; state.camAz = az;
     // 同步侧栏控件
     const sa=$('sCamAlt'), va=$('vCamAlt'), sz=$('sCamAz'), vz=$('vCamAz');
-    if(sa){ sa.value=alt.toFixed(1); } if(va){ va.textContent=alt.toFixed(1)+'°'; }
-    if(sz){ sz.value=az.toFixed(0); }  if(vz){ vz.textContent=az.toFixed(0)+'°'; }
+    if(sa){ sa.value=alt.toFixed(1); } if(va){ va.value=alt.toFixed(1); }
+    if(sz){ sz.value=az.toFixed(1); }  if(vz){ vz.value=az.toFixed(1); }
+    scheduleSkyGuideDraw();
     updateSectionHints();
     if(window.__pgomActive && window.__pgomUi && typeof window.__pgomUi.onHostChanged==='function'){
       if(!dragTimer) dragTimer = setTimeout(()=>{ dragTimer=0; if(window.__pgomActive && window.__pgomUi) window.__pgomUi.onHostChanged(); }, 40);
@@ -4523,6 +4720,245 @@ function resetViewToSun(){
   });
  }
 })();
+
+let pgomFovWheelTimer=0;
+function geometryWheelFov(deltaY,deltaMode){
+  if(window.__pgomActive) return false;
+  const el=$('sFov'); if(!el) return false;
+  const next=nextFovForWheel(state.fov,deltaY,deltaMode,3,180);
+  if(next===state.fov) return true;
+  el.value=String(next);
+  // 与滑条输入走同一条 bindRange / aside 重绘路径。
+  el.dispatchEvent(new Event('input',{bubbles:true}));
+  return true;
+}
+function pgomWheelFov(deltaY,deltaMode){
+  if(!window.__pgomActive) return false;
+  const api=window.__pgomUi;
+  if(!api||!api.active||!api.result||api.result.view!=='sky') return false;
+  const el=$('pgFov'); if(!el||el.disabled) return false;
+  const current=parseFloat(el.value);
+  const next=nextFovForWheel(current,deltaY,deltaMode,3,170);
+  if(next===current) return true;
+  el.value=String(next);
+  el.dispatchEvent(new Event('input',{bubbles:true}));
+  el.dispatchEvent(new Event('change',{bubbles:true}));
+  // Camera-local sky maps bake FOV into the trace grid.  Recompute after the
+  // wheel burst settles, matching the existing drag-release behavior.
+  if(pgomFovWheelTimer) clearTimeout(pgomFovWheelTimer);
+  pgomFovWheelTimer=setTimeout(()=>{
+    pgomFovWheelTimer=0;
+    const live=window.__pgomUi;
+    if(!window.__pgomActive||!live||!live.active||live.computing) return;
+    const r=live.result;
+    if(r&&r.view==='sky'&&r.cameraSampled&&live.stale&&typeof live.onViewDragEnd==='function')
+      live.onViewDragEnd();
+  },180);
+  return true;
+}
+(function bindFovWheel(){
+  const pgLook=$('pgomView');
+  for(const cv of [canvas, cpuCanvas, pgLook].filter(Boolean)){
+    cv.addEventListener('wheel', e=>{
+      if(e.ctrlKey||e.metaKey||!e.deltaY) return;
+      const handled=cv===pgLook
+        ?pgomWheelFov(e.deltaY,e.deltaMode)
+        :geometryWheelFov(e.deltaY,e.deltaMode);
+      if(handled) e.preventDefault();
+    }, {passive:false});
+  }
+})();
+
+// ================= §8b 可选天球方位/高度辅助网格 =================
+// The grid is an independent 2D overlay: it never enters the WebGL/CPU image,
+// the PGOM canvas, or a saved PNG.  Its spacing follows the visible FOV so a
+// 3° field still gets a useful number of guide lines.
+const SKY_GUIDE_STEPS=[0.5,1,2,5,10,15,20,30,45,60,90];
+let skyGuideRaf=0;
+function skyGuideStep(fov){
+  const want=Math.max(0.1,Math.abs(Number(fov)||120)/6);
+  let best=SKY_GUIDE_STEPS[0];
+  for(const s of SKY_GUIDE_STEPS) if(Math.abs(s-want)<Math.abs(best-want)) best=s;
+  return best;
+}
+function skyGuideDirection(altDeg,azDeg){
+  const a=altDeg*DEG, z=azDeg*DEG, ca=Math.cos(a);
+  return [ca*Math.cos(z),ca*Math.sin(z),Math.sin(a)];
+}
+function skyGuideBasis(altDeg,azDeg){
+  const f=skyGuideDirection(altDeg,azDeg);
+  let r=[f[1],-f[0],0];
+  const rn=Math.hypot(r[0],r[1],r[2]);
+  if(rn<1e-8) r=[0,1,0]; else { r[0]/=rn; r[1]/=rn; }
+  const u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];
+  return {r,u,f};
+}
+function makeSkyGuideProjector(fov,lens,basis){
+  const half=Math.max(0.5,Math.abs(Number(fov)||120))*0.5*DEG;
+  const cosMax=Math.cos(half), oneMinus=Math.max(1-cosMax,1e-12), tanMax=Math.max(Math.tan(half),1e-6);
+  return dir=>{
+    const x=dir[0]*basis.r[0]+dir[1]*basis.r[1]+dir[2]*basis.r[2];
+    const y=dir[0]*basis.u[0]+dir[1]*basis.u[1]+dir[2]*basis.u[2];
+    const z=Math.max(-1,Math.min(1,dir[0]*basis.f[0]+dir[1]*basis.f[1]+dir[2]*basis.f[2]));
+    let rr;
+    if(lens===1){
+      const th=Math.acos(z); if(th>half) return null; rr=th/half;
+    }else if(lens===2){
+      if(z<=1e-9) return null;
+      rr=(Math.sqrt(Math.max(0,1-z*z))/z)/tanMax;
+    }else{
+      if(z<cosMax) return null;
+      rr=Math.sqrt(Math.max(0,1-z)/oneMinus);
+    }
+    if(!Number.isFinite(rr)||rr>1.000001) return null;
+    const xy=Math.hypot(x,y);
+    return xy<1e-10?{x:0,y:0}:{x:x/xy*rr,y:y/xy*rr};
+  };
+}
+function skyGuideView(){
+  if(window.__pgomActive){
+    if(window.__pgomStageMessage) return null;
+    const ui=window.__pgomUi, r=ui&&ui.result;
+    if(!r||r.view!=='sky') return null;
+    if(!Array.isArray(r.bands)&&!(Array.isArray(r.rgb)&&r.rgb.length===3)) return null;
+    const lensName=r.cameraSampled?r.projection:($('pgProjection')||{}).value;
+    const lens=lensName==='equidistant'?1:(lensName==='rectilinear'?2:0);
+    if(r.cameraSampled){
+      return {fov:r.fov,camAlt:r.camAlt,camAz:r.camAz,lens,radius:347/350};
+    }
+    return {fov:parseFloat($('pgFov').value)||120,camAlt:state.camAlt,camAz:state.camAz,lens,radius:347/350};
+  }
+  return {fov:state.fov,camAlt:state.camAlt,camAz:state.camAz,lens:state.lens,radius:1};
+}
+function scheduleSkyGuideDraw(){
+  if(skyGuideRaf) return;
+  skyGuideRaf=requestAnimationFrame(()=>{ skyGuideRaf=0; drawSkyGuides(); });
+}
+function drawSkyGuides(){
+  const cv=$('skyGuide'); if(!cv) return;
+  if(!state.skyGrid){ cv.style.display='none'; return; }
+  const view=skyGuideView();
+  if(!view){ cv.style.display='none'; return; }
+  const stage=$('stage'), rect=stage.getBoundingClientRect();
+  if(rect.width<8||rect.height<8){ cv.style.display='none'; return; }
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  const bw=Math.max(1,Math.round(rect.width*dpr)), bh=Math.max(1,Math.round(rect.height*dpr));
+  if(cv.width!==bw||cv.height!==bh){ cv.width=bw; cv.height=bh; }
+  cv.style.display='block';
+  const ctx=cv.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,rect.width,rect.height);
+  const side=Math.min(rect.width,rect.height);
+  const cx=rect.width/2, cy=rect.height/2, R=side*0.5*(view.radius||1);
+  const fov=Math.max(3,Math.min(180,Math.abs(Number(view.fov)||120)));
+  const camAlt=Math.max(-90,Math.min(90,Number(view.camAlt)||0));
+  const camAz=Number.isFinite(Number(view.camAz))?Number(view.camAz):0;
+  const step=skyGuideStep(fov);
+  const basis=skyGuideBasis(camAlt,camAz);
+  const project=makeSkyGuideProjector(fov,view.lens,basis);
+  const toScreen=dir=>{
+    const p=project(dir); if(!p) return null;
+    return {x:cx+p.x*R,y:cy-p.y*R};
+  };
+  const warm='rgba(255,198,128,.24)', warmMajor='rgba(255,198,128,.42)', warmText='rgba(255,219,174,.88)';
+  const cool='rgba(148,214,255,.22)', coolMajor='rgba(148,214,255,.40)', coolText='rgba(193,232,255,.88)';
+  const major=v=>Math.abs(v/30-Math.round(v/30))<1e-6;
+  const secStep=Math.max(0.25,Math.min(2,step/2));
+  const merStep=Math.max(0.25,Math.min(2,fov/90));
+  const margin=step*0.75;
+  const altLo=Math.max(-90,camAlt-fov*0.5-margin);
+  const altHi=Math.min(90,camAlt+fov*0.5+margin);
+  ctx.lineWidth=1;
+  ctx.lineJoin='round';
+  ctx.globalAlpha=1;
+
+  // Altitude circles.
+  const circleAlts=[];
+  let a0=Math.ceil(altLo/step-1e-9)*step;
+  for(let a=a0;a<=altHi+1e-7;a+=step){
+    if(Math.abs(a)>90-1e-7) continue;
+    circleAlts.push(a);
+    ctx.strokeStyle=major(a)?warmMajor:warm;
+    ctx.beginPath();
+    let pen=false;
+    for(let az=-180;az<=180+1e-7;az+=secStep){
+      const p=toScreen(skyGuideDirection(a,az));
+      if(!p){ pen=false; continue; }
+      if(pen) ctx.lineTo(p.x,p.y); else ctx.moveTo(p.x,p.y);
+      pen=true;
+    }
+    ctx.stroke();
+  }
+
+  // Azimuth meridians. Stop short of the poles so a 3° polar view does not
+  // pile hundreds of meridians onto the same pixel.
+  const merTotals=[];
+  const labelAlt=Math.max(-78,Math.min(78,camAlt));
+  const merLo=Math.max(-86,camAlt-fov*0.5-margin), merHi=Math.min(86,camAlt+fov*0.5+margin);
+  if(merHi>merLo){
+    for(let az=-180;az<180-1e-9;az+=step){
+      merTotals.push(az);
+      ctx.strokeStyle=major(az)?coolMajor:cool;
+      ctx.beginPath();
+      let pen=false;
+      for(let a=merLo;a<=merHi+1e-7;a+=merStep){
+        const p=toScreen(skyGuideDirection(a,az));
+        if(!p){ pen=false; continue; }
+        if(pen) ctx.lineTo(p.x,p.y); else ctx.moveTo(p.x,p.y);
+        pen=true;
+      }
+      ctx.stroke();
+    }
+  }
+
+  // Numeric labels, skipped when they would collide. The prefix keeps the
+  // two families distinguishable even over bright halos.
+  const boxes=[];
+  const labelBound=Math.max(0,side*0.5-38);
+  const fmt=v=>{
+    const s=Math.abs(v-Math.round(v))<1e-7?String(Math.round(v)):v.toFixed(1);
+    return s.replace('-','−')+'°';
+  };
+  const label=(text,x,y,color,align='left')=>{
+    if(!Number.isFinite(x)||!Number.isFinite(y)) return;
+    const w=ctx.measureText(text).width;
+    const left=align==='center'?x-w/2:x;
+    const box={x:left-2,y:y-7,w:w+4,h:14};
+    if(box.x<cx-labelBound-18||box.x+box.w>cx+labelBound+18||box.y<cy-R+2||box.y+box.h>cy+R-2) return;
+    for(const b of boxes){
+      if(box.x<b.x+b.w&&box.x+box.w>b.x&&box.y<b.y+b.h&&box.y+box.h>b.y) return;
+    }
+    boxes.push(box);
+    ctx.fillStyle='rgba(5,11,18,.62)'; ctx.fillRect(box.x,box.y,box.w,box.h);
+    ctx.fillStyle=color; ctx.fillText(text,left,y);
+  };
+  ctx.font='500 10px ui-monospace, SFMono-Regular, Consolas, monospace';
+  ctx.textAlign='left'; ctx.textBaseline='middle';
+  for(const a of circleAlts){
+    const p=toScreen(skyGuideDirection(a,camAz));
+    if(p) label('高 '+fmt(a),p.x+5,p.y,warmText);
+  }
+  if(merTotals.length && labelAlt>=merLo && labelAlt<=merHi){
+    for(const az of merTotals){
+      const p=toScreen(skyGuideDirection(labelAlt,az));
+      if(p) label('方 '+fmt(az),p.x,p.y-11,coolText,'center');
+    }
+  }
+  // Compact adaptive-spacing key in the upper-right corner.
+  ctx.textAlign='right'; ctx.textBaseline='top';
+  ctx.font='500 10px ui-monospace, SFMono-Regular, Consolas, monospace';
+  const key='天球网格 · 步长 '+fmt(step);
+  const kx=Math.min(rect.width-8,cx+R-6), ky=Math.max(6,cy-R+6);
+  const kw=ctx.measureText(key).width;
+  ctx.fillStyle='rgba(5,11,18,.62)'; ctx.fillRect(kx-kw-4,ky-3,kw+8,16);
+  ctx.fillStyle='rgba(203,223,240,.72)'; ctx.fillText(key,kx,ky);
+}
+window.addEventListener('resize',scheduleSkyGuideDraw);
+for(const id of ['sAlt','sFov','sCamAlt','sCamAz','lens']){
+  const el=$(id); if(!el) continue;
+  el.addEventListener('input',scheduleSkyGuideDraw);
+  el.addEventListener('change',scheduleSkyGuideDraw);
+}
 
 // ================= §9 调试与自动化（URL 参数 / 基准） =================
 // ?auto=1 自动开始；?rays=N 累计到 N 条光线后停止
@@ -4539,13 +4975,19 @@ if(qs.get('auto') === '1'){
 }
 
 // URL 参数覆盖（便于分享/复现）
+const urlRangeBounds={fov:[3,180],camAlt:[-90,90],alt:[-90,90]};
 for(const [k,f] of [['alt','alt'],['dia','dia'],['zen','zen'],['std','std'],['h','h'],['fov','fov'],['lens','lens'],['zm','zenMode'],['hits','hits'],['exp','exp'],['batch','batchLog2'],['type','type'],['h1','h1'],['h3','h3'],['wedge','wedge'],['camAz','camAz'],['camAlt','camAlt'],['wmin','wmin']]){
   if(qs.get(k) !== null && qs.get(k) !== ''){
     state[f] = parseFloat(qs.get(k));
+    if(urlRangeBounds[f]) state[f]=Math.max(urlRangeBounds[f][0],Math.min(urlRangeBounds[f][1],state[f]));
     const sid = {alt:'sAlt',dia:'sDia',zen:'sZen',std:'sStd',h:'sH',fov:'sFov',lens:'lens',zenMode:'zenMode',hits:'sHits',exp:'sExp',batchLog2:'sBatch',type:'cryType',h1:'sH1',h3:'sH3',wedge:'sWedge',prob:'sProb',layers:'sLayers',camAz:'sCamAz',camAlt:'sCamAlt',wmin:'wminSel'}[f];
     if(sid){ const el=$(sid); if(el){ if(el.tagName==='SELECT') el.value=String(state[f]); else el.value=state[f]; } }
     const vid = {alt:'vAlt',dia:'vDia',zen:'vZen',std:'vStd',h:'vH',fov:'vFov',hits:'vHits',exp:'vExp',batchLog2:'vBatch',h1:'vH1',h3:'vH3',wedge:'vWedge',prob:'vProb',layers:'vLayers',camAz:'vCamAz',camAlt:'vCamAlt'}[f];
-    if(vid && $(vid)){ $(vid).textContent = f==='batchLog2' ? ((1<<state.batchLog2)/1000).toFixed(0)+'k' : String(state[f]); }
+    if(vid && $(vid)){
+      const out=$(vid);
+      const txt=f==='batchLog2' ? ((1<<state.batchLog2)/1000).toFixed(0)+'k' : String(state[f]);
+      if(out.tagName==='INPUT') out.value=txt; else out.textContent=txt;
+    }
   }
 }
 
@@ -4577,7 +5019,7 @@ if(GL_OK && parseInt(qs.get('batches')||'0',10) > 0){
     const raysB = nb*(1<<state.batchLog2);
     if(state.autoExp) autoExpose();
     renderToneOnly();
-    $('stat').innerHTML = `bench ${(raysB/1e6).toFixed(1)}M rays / ${dtB.toFixed(2)}s = <b>${(raysB/Math.max(dtB,1e-6)/1e6).toFixed(2)} Mray/s</b>`;
+    if(!window.__pgomActive) $('stat').innerHTML = `bench ${(raysB/1e6).toFixed(1)}M rays / ${dtB.toFixed(2)}s = <b>${(raysB/Math.max(dtB,1e-6)/1e6).toFixed(2)} Mray/s</b>`;
     $('hud').textContent = 'BENCH ' + (raysB/Math.max(dtB,1e-6)/1e6).toFixed(2) + ' Mray/s  (' + dtB.toFixed(2) + 's, ' + (raysB/1e6).toFixed(1) + 'M rays)';
   }, 150);
 }
@@ -4954,8 +5396,8 @@ const ui = {
 window.__pgomActive = false;
 window.__pgomUi = ui;
 
-const rangeIds = ['pgD','pgAspect','pgUpper','pgLower','pgWedge','pgLambda','pgBounces','pgTheta','pgPhi','pgRoll','pgDyn'];
-const valueIds = ['pgVD','pgVAspect','pgVUpper','pgVLower','pgVWedge','pgVLambda','pgVBounces','pgVTheta','pgVPhi','pgVRoll','pgVDyn','pgVOrientSamples'];
+const rangeIds = ['pgAspect','pgUpper','pgLower','pgWedge','pgLambda','pgBounces','pgTheta','pgPhi','pgRoll','pgDyn'];
+const valueIds = ['pgVAspect','pgVUpper','pgVLower','pgVWedge','pgVLambda','pgVBounces','pgVTheta','pgVPhi','pgVRoll','pgVDyn','pgVOrientSamples'];
 const fieldIds = ['pgThetaMin','pgThetaMax','pgPhiMin','pgPhiMax','pgWidth','pgAvgWidth',
   'pgQuantity','pgPol','pgOrient','pgType','pgWaveAvg','pgSpecN','pgAvgView','pgCameraOnly'];
 
@@ -4988,17 +5430,34 @@ function snapshotCrystals(includeIrregular){
       lower:Number.isFinite(Number(c.lower))?Number(c.lower):0.3,
       wedge:Number.isFinite(Number(c.wedge))?Number(c.wedge):28,
       zenMode:Number(c.zenMode)||0, zenMean:Number(c.zenMean)||0, zenStd:Number(c.zenStd)||0,
+      azMode:Number(c.azMode)||0, azMean:Number(c.azMean)||0, azStd:Number(c.azStd)||0,
       rollMode:Number(c.rollMode)||0, rollMean:Number(c.rollMean)||0, rollStd:Number(c.rollStd)||0,
     });
   }
   return out;
 }
+// Fixed-orientation PGOM is independent of the list shape/orientation, but its
+// size comes from the selected population crystal.  If that crystal is grey
+// (which PGOM ignores), fall back to the largest usable population D.
+function fixedCrystalD(){
+  const cs=(typeof state!=='undefined' && state && Array.isArray(state.crystals)) ? state.crystals : [];
+  const sel=cs[state.selCrystal] || cs[0];
+  if(sel && Number(sel.type)!==2){
+    const d=Number(sel.D);
+    if(Number.isFinite(d) && d>0) return Math.max(HaloCrystal.LIMITS.diameterMin, Math.min(HaloCrystal.LIMITS.diameterMax, d));
+  }
+  const usable=snapshotCrystals();
+  if(usable.length){
+    const d=Math.max(...usable.map(c=>Number(c.D)>0?Number(c.D):24));
+    if(Number.isFinite(d) && d>0) return Math.max(HaloCrystal.LIMITS.diameterMin, Math.min(HaloCrystal.LIMITS.diameterMax, d));
+  }
+  return 24;
+}
 function crystalSummary(){
   const cs=snapshotCrystals();
   const skipped=ignoredIrregularCount();
-  if(!cs.length) return skipped?'当前列表：仅有不规则冰晶（PGOM 已忽略）':'当前列表：没有正权重的冰晶';
-  return '当前列表：'+cs.map(c=>c.name+'×'+String(Number(c.weight.toFixed(2)))).join(' · ')
-    +(skipped?' · 已忽略 '+skipped+' 个不规则冰晶':'');
+  if(!cs.length) return skipped?'列表：0 颗 · 灰体忽略':'列表：无可用冰晶';
+  return '列表：'+cs.length+' 颗'+(skipped?' · 灰体忽略 '+skipped:'');
 }
 function currentSpectrum(){
   const list = typeof state!=='undefined' && state && Array.isArray(state.crystals);
@@ -5047,7 +5506,7 @@ function currentSpectrum(){
 
 function syncCrystalSummary(){
   const cs=snapshotCrystals();
-  const iso=cs.length>0 && cs.every(c=>c.zenMode===0 && c.rollMode===0);
+  const iso=cs.length>0 && cs.every(c=>(c.zenMode===0||c.zenMode===undefined) && (c.azMode===0||c.azMode===undefined) && (c.rollMode===0||c.rollMode===undefined));
   const cameraOnly=!!(E('pgCameraOnly')&&E('pgCameraOnly').checked);
   let dText='';
   if(cs.length){
@@ -5056,7 +5515,7 @@ function syncCrystalSummary(){
     dText=' · D '+(Math.abs(hi-lo)<1e-9?lo.toFixed(1):lo.toFixed(1)+'–'+hi.toFixed(1))+' µm';
   }
   E('pgListSummary').textContent=crystalSummary()+dText+
-    (iso?(cameraOnly?' → 均匀随机（相机局部采样）':' → 均匀随机，自动用 θ 一维曲线'):'');
+    (iso?(cameraOnly?' · 相机局部':' · θ 曲线'):'');
   const temps = (typeof state!=='undefined' && state && Number.isFinite(state.temp)) ? state.temp.toFixed(0) : '—';
   E('pgWaveAvg').title='按当前光源色温 '+temps+' K 对连续可见谱作 Planck × CIE 可见亮度加权';
 }
@@ -5069,6 +5528,8 @@ function hostSignature(){
       const temp=(typeof state!=='undefined'&&state&&Number.isFinite(state.temp))?state.temp:'?';
       sig+='|'+temp;
     }
+  } else {
+    sig+='|D'+fixedCrystalD();
   }
   sig+='|sun'+(hostCameraAngles().sunAlt);
   return sig;
@@ -5100,8 +5561,8 @@ function syncHostCamControls(){
   const set=(id,val)=>{ const el=E(id); if(el) el.value=String(val); };
   set('pgCamAlt',c.camAlt); set('pgCamAz',c.camAz);
   const ta=E('pgVCamAlt'), tz=E('pgVCamAz');
-  if(ta) ta.textContent=c.camAlt.toFixed(1)+'°';
-  if(tz) tz.textContent=c.camAz.toFixed(1)+'°';
+  if(ta) ta.value=c.camAlt.toFixed(1);
+  if(tz) tz.value=c.camAz.toFixed(1);
 }
 function displayViewMode(){
   const list=E('pgOrient').value==='crystals';
@@ -5118,7 +5579,7 @@ function setLookable(on){
   const cv=E('pgomView');
   if(!cv) return;
   cv.classList.toggle('lookable',!!on);
-  cv.title=on?'拖动转视角，双击回正':'';
+  cv.title=on?'拖动转视角，滚轮缩放 FOV，双击回正':'';
 }
 function usingGpu(){
   const ck=E('pgGpu');
@@ -5130,8 +5591,8 @@ function syncWorkspaceUi(){
   if(mg){ mg.classList.toggle('active',!pgom); mg.setAttribute('aria-selected',String(!pgom)); }
   if(mp){ mp.classList.toggle('active',pgom); mp.setAttribute('aria-selected',String(pgom)); }
   if(tag) tag.textContent=pgom
-    ? '物理光学 · PGOM-lite · 非吸收凸六角冰晶 · 取向 / 波长平均'
-    : '平行日光 · 六角冰晶 · 折射 / 全反射 / 菲涅尔 · GPU 蒙特卡洛';
+    ? '六角冰晶 · 物理光学'
+    : '六角冰晶 · 几何光学';
   if(sourceTitle) sourceTitle.textContent=pgom?'光源（共享）':'太阳圆面与色温';
 }
 function syncDisplayControls(){
@@ -5148,7 +5609,7 @@ function syncDisplayControls(){
   E('pgDynBlock').hidden=sky;
   for(const id of ['pgThetaMin','pgThetaMax','pgPhiMin','pgPhiMax']) E(id).disabled=sky;
 }
-const ORIENT_MIN=4, ORIENT_MAX=65536;
+const ORIENT_MIN=1, ORIENT_MAX=65536;
 const ASPECT_MIN=0.02, ASPECT_MAX=20;
 function aspectFromSlider(raw){
   const t=Math.max(0,Math.min(1,+raw));
@@ -5172,15 +5633,8 @@ function setOrientSamplesValue(v){
 function syncModeControls(){
   const list=E('pgOrient').value==='crystals';
   const cs=list?snapshotCrystals():[];
-  const iso=list&&cs.length>0&&cs.every(c=>c.zenMode===0&&c.rollMode===0);
+  const iso=list&&cs.length>0&&cs.every(c=>(c.zenMode===0||c.zenMode===undefined) && (c.azMode===0||c.azMode===undefined) && (c.rollMode===0||c.rollMode===undefined));
   const cameraOnly=list&&E('pgWaveAvg').checked&&E('pgAvgView').value==='sky'&&E('pgCameraOnly').checked;
-  E('pgDRow').hidden=list;
-  E('pgD').hidden=list;
-  E('pgDHint').hidden=list;
-  E('pgDListNote').hidden=!list;
-  if(E('cryDRow')) E('cryDRow').hidden=!list;
-  if(E('cryD')) E('cryD').hidden=!list;
-  if(E('cryDNote')) E('cryDNote').hidden=!list;
   E('pgFixedBlock').hidden=list;
   E('pgPyramidBlock').hidden=list || E('pgType').value!=='1';
   E('pgListBlock').hidden=!list;
@@ -5194,7 +5648,8 @@ function syncModeControls(){
   // Before the user touches the sample-count slider, choose a sensible
   // orientation×wavelength trace budget.  WebGPU makes the far-field step
   // cheap, so the default gets much larger there; the CPU fallback keeps the
-  // previous conservative budget.  Both can be overridden up to 65536.  Larger
+  // previous conservative budget.  Manual overrides accept any integer from 1
+  // through 65536; automatic budgets keep their multiples-of-four floor.  Larger
   // crystals have finer phase structure, so the auto budget scales linearly
   // with D around the 24 µm default.
   const gpu=usingGpu();
@@ -5207,31 +5662,19 @@ function syncModeControls(){
       : ((iso&&!cameraOnly)
         ? (specN<=9?512:specN<=17?256:specN<=33?128:specN<=65?64:32)
         : (specN<=9?16:specN<=17?12:specN<=33?8:4));
-    const listD=cs.length?Math.max(...cs.map(c=>Number(c.D)>0?Number(c.D):24)):(+E('pgD').value||24);
-    const D=Math.max(4,Math.min(200,list?listD:(+E('pgD').value||24)));
+    const listD=cs.length?Math.max(...cs.map(c=>Number(c.D)>0?Number(c.D):24)):24;
+    const D=Math.max(HaloCrystal.LIMITS.diameterMin,Math.min(HaloCrystal.LIMITS.diameterMax,listD));
     const rec=Math.max(4,Math.min(65536,Math.round(base*Math.max(.5,D/24)/4)*4));
     setOrientSamplesValue(rec);
   }
   E('pgVOrientSamples').textContent=E('pgOrientSamples').value;
   syncOrientSliderFromNumber();
   E('pgLambda').disabled=list && E('pgWaveAvg').checked;
-  E('pgAvgWidthLabel').textContent=(iso&&!cameraOnly)?'θ 采样点':(cameraOnly?'相机图横向采样':'平均图横向采样');
-  E('pgOrientHint').textContent=list
-    ? (cameraOnly
-      ? '相机可见区域采样：直接按当前相机投影、FOV 和视角的 W×W 画面格点求平均，不再生成全天 θ–φ 图；视野内更密，视野外为黑。FOV、PGOM 投影和相机方向会烘焙进结果，修改后需要重算。即使取向是均匀随机，也不会走 θ 一维曲线；取向样本与光谱权重不变，样本上限 65536，自动预算随 D 线性提高。'
-      : (iso
-      ? (gpu
-        ? '当前列表全是均匀随机取向：平均场绕入射轴对称，只用 θ 一维曲线，不需要 φ 扫描。WebGPU 模式在 D≈24 µm 时默认约 1.6 万条取向×波长轨迹（33 个波长→512 个取向）；D 增大时自动预算线性提高，样本上限 65536。采样按分布分位分层，并利用六方晶绕 c 轴的 60° 对称性。'
-        : '当前列表全是均匀随机取向：平均场绕入射轴对称，只用 θ 一维曲线，不需要 φ 扫描。未手动改过样本数时，取向样本数会随光谱采样数自动调整，并随 D 线性提高；CPU 模式可手动上调到 65536，但会很慢。')
-      : (gpu
-        ? '取向平均：按上方「冰晶」列表逐颗采样取向和权重。WebGPU 模式在 D≈24 µm 时默认约 8000 条轨迹（33 个波长→256 个取向）；D 增大时自动预算线性提高，样本上限 65536。采样按分布分位分层、剔除极低密度尾部，roll 只覆盖六方晶 60° 基本域。'
-        : '取向平均：按上方「冰晶」列表逐颗采样取向和权重。柱状、片状、Parry、Lowitz 与自定义分布都生成二维图；未手动改样本数时采用 CPU 模式的较小预算（33 个波长→8 个取向），并随 D 线性提高，上限 65536，但 CPU 大预算会很慢。采样按分布分位分层，roll 利用六方晶 60° 对称性。')))
-    : '固定取向：使用本节独立的 θc / φc / ψ（不修改上方冰晶列表）。要按列表的预设或自定义分布求平均，请把「PGOM 取样方式」切到「沿用水晶列表」。';
+  E('pgAvgWidthLabel').textContent=(iso&&!cameraOnly)?'θ 采样点':(cameraOnly?'相机图采样':'平均图采样');
   syncDisplayControls();
 }
 
 function syncLabels(){
-  E('pgVD').textContent = (+E('pgD').value).toFixed(0)+' µm';
   const aspect=aspectFromSlider(E('pgAspect').value);
   E('pgVAspect').textContent = aspect.toFixed(4);
   E('pgAspect').setAttribute('aria-valuetext',aspect.toFixed(4));
@@ -5262,7 +5705,7 @@ function readParams(){
   const listCrystals=list?snapshotCrystals():[];
   const listD=listCrystals.length?Math.max(...listCrystals.map(c=>Number(c.D)>0?Number(c.D):24)):24;
   const p = {
-    D:list?listD:(+E('pgD').value),
+    D:list?listD:fixedCrystalD(),
     aspect:+(aspectFromSlider(E('pgAspect').value)).toFixed(4),
     type:list?0:(E('pgType').value==='1'?1:0),
     upper:+E('pgUpper').value,
@@ -5325,10 +5768,17 @@ function updateOpenLabel(){
 }
 
 function setStatus(html, plain){
-  const el=E('pgomStats');
+  const el=E('stat');
   if(plain) el.textContent=html; else el.innerHTML=html;
 }
-function showProgress(html){ setStatus(html); }
+function setProgress(html){
+  const panel=E('pgomStats');
+  if(panel){ if(html) panel.innerHTML=html; else panel.textContent=''; }
+  // The action bar is always visible; mirror the detailed percentage progress there.
+  const status=E('stat');
+  if(status){ if(html) status.innerHTML=html; else status.textContent=''; }
+}
+function showProgress(html){ setProgress(html); }
 function statusForResult(res){
   if(res.kind==='orientationAverage'||res.kind==='orientationAverage1D'){
     const s=res.stats;
@@ -5421,6 +5871,7 @@ function finishResult(id,r,p){
   ui.result=r; ui.computing=false; ui.stale=ui.changedDuringRun; ui.changedDuringRun=false;
   terminateWorker();
   renderResult(r);
+  setProgress('');
   setStatus(statusForResult(r)+(ui.stale?'<br><span class="pgWarn">计算期间参数已更改 · 请重新计算</span>':''));
   syncBar(); updateOpenLabel(); updateHint();
 }
@@ -5429,6 +5880,7 @@ function handleComputeError(id,title,msg){
   ui.computing=false; ui.error=String(msg||'unknown error');
   terminateWorker();
   drawMessage(title,ui.error);
+  setProgress('');
   setStatus(title+'：'+ui.error,true);
   syncBar(); updateOpenLabel(); updateHint();
 }
@@ -5495,15 +5947,11 @@ function startGpuAverageRun(p,id,plan,spec){
   const totalOrient=plan.samples.length;
   const g=gpuGridFor(p);
   const pixels=g.workPixels;
-  // Keep one per-trace image under roughly 16 MB; this bounds raw GPU memory
-  // even when the requested orientation sample count is 65536.
-  const maxBatchTraces=Math.max(1,Math.min(256,Math.floor((16*1024*1024)/(pixels*4))));
-  const nWanted=Math.max(1,Math.min(workerLimit(),totalOrient));
-  const maxBatchOrient=Math.max(1,Math.floor(maxBatchTraces/spec.length));
-  const chunk=Math.max(1,Math.min(maxBatchOrient,Math.ceil(totalOrient/nWanted)));
-  const batches=[];
-  for(let a=0;a<totalOrient;a+=chunk) batches.push({slice:[a,Math.min(totalOrient,a+chunk)]});
-  const nW=Math.min(workerLimit(),batches.length,totalOrient);
+  // Each task is an orientation slice × a spectral slice.  The core keeps each
+  // packed raw image under 16 MB; splitting only orientations would still
+  // overflow WebGPU's storage-buffer limit at high spectral counts.
+  const batches=P.planGpuTraceBatches(totalOrient,spec.length,pixels,workerLimit()).batches;
+  const nW=Math.min(workerLimit(),batches.length);
   const needRgb=!!(p.waveAvg && p.view==='sky' && spec.length>1);
   const acc=new Float32Array(pixels*4);
   const statsByTask=new Array(batches.length);
@@ -5566,9 +6014,13 @@ function startGpuAverageRun(p,id,plan,spec){
     if(nextTask>=batches.length){ progress[i]=0; return; }
     const t=nextTask++;
     assigned[i]=t;
-    const sl=batches[t].slice;
+    const task=batches[t], sl=task.slice;
     worker.postMessage({type:'gpuTrace',id,worker:i,params:p,slice:sl,
-      samples:plan.samples.slice(sl[0],sl[1]),planTotal:plan.samples.length,
+      samples:plan.samples.slice(sl[0],sl[1]),
+      // These are shares of the full normalized spectrum; do not renormalize
+      // them per batch, or the sum over spectral chunks would be biased.
+      spectrum:spec.slice(task.spectrumSlice[0],task.spectrumSlice[1]),
+      planTotal:plan.samples.length,
       planComponents:plan.components.length});
   }
   function enqueueBatch(i,worker,m){
@@ -5612,6 +6064,7 @@ function startGpuAverageRun(p,id,plan,spec){
 
 function startRun(){
   if(ui.computing) return;
+  setProgress('');
   if(E('pgOrient').value==='crystals' && !ui.samplesTouched) syncModeControls();
   const p=readParams();
   if(!validate(p)) return;
@@ -5728,6 +6181,7 @@ function cancelRun(userInitiated){
   ui.runSeq++;
   terminateWorker();
   ui.computing=false; ui.changedDuringRun=false; ui.stale=true;
+  setProgress('');
   if(userInitiated){
     setStatus(ui.result ? '已取消计算 · 图中仍是上一次结果<br><span class="pgWarn">参数已更改，请重新计算</span>'
       : '已取消计算',true);
@@ -5757,15 +6211,12 @@ function updateHint(){
   if(r && !ui.stale){
     if(r.kind==='orientationAverage'||r.kind==='orientationAverage1D'){
       const wc=r.stats.wavelengthCount;
-      E('hintPgom').textContent=(r.cameraSampled?'PGOM-lite · 相机局部采样 ':(r.view==='sky'?'PGOM-lite · 光谱投影 ':'PGOM-lite · 取向均 '))
-        +`${r.stats.orientationSamples} × ${wc>1?wc+'波长':pn+'nm'}`;
+      E('hintPgom').textContent=`${r.stats.orientationSamples} 取向 × ${wc>1?wc+' 波长':pn+' nm'}`;
     }else{
-      E('hintPgom').textContent=`PGOM-lite · ${(+E('pgD').value).toFixed(0)}µm · ${pn}nm · ${r.stats.totalBeams}束`;
+      E('hintPgom').textContent=`${r.D.toFixed(0)} µm · ${pn} nm`;
     }
   }else{
-    E('hintPgom').textContent=E('pgOrient').value==='crystals'
-      ? `PGOM-lite · ${E('pgWaveAvg').checked?'取向 + 连续光谱平均':'取向分布平均'}`
-      : `PGOM-lite · 固定取向 · n=${n.toFixed(3)}`;
+    E('hintPgom').textContent=E('pgOrient').value==='crystals'?'取向平均':'固定取向';
   }
 }
 
@@ -5773,6 +6224,10 @@ function normalizeActive(){
   if(!ui.active) return;
   // use the existing bottom action bar for the single primary action
   setTimeout(syncBar,0);
+}
+function refreshCrystalPreview(){
+  if(typeof buildPreview!=='function') return;
+  try{ buildPreview(); }catch(e){}
 }
 
 function enter(){
@@ -5785,6 +6240,7 @@ function enter(){
   E('secPgom').open=true;
   syncWorkspaceUi();
   if(typeof renderCrystalEditor==='function') renderCrystalEditor();
+  refreshCrystalPreview();
   const sideScroll=document.querySelector('.sideScroll'); if(sideScroll) sideScroll.scrollTop=0;
   E('hud').style.display='none';
   if(typeof state!=='undefined' && state.running){
@@ -5800,6 +6256,7 @@ function enter(){
   updateOpenLabel();
   if(!ui.result || ui.stale) startRun();
   syncBar(); updateHint();
+  if(typeof scheduleSkyGuideDraw==='function') scheduleSkyGuideDraw();
   setTimeout(normalizeActive,0);
 }
 
@@ -5807,13 +6264,15 @@ function exit(){
   if(!ui.active) return;
   if(ui.computing) cancelRun(false);
   ui.active=false; window.__pgomActive=false;
+  setProgress('');
   document.body.classList.remove('pgomMode');
   syncWorkspaceUi();
   if(typeof renderCrystalEditor==='function') renderCrystalEditor();
+  refreshCrystalPreview();
   const sideScroll=document.querySelector('.sideScroll'); if(sideScroll) sideScroll.scrollTop=0;
   E('pgomOpen').textContent='进入 PGOM 并计算';
   E('hud').style.display='';
-  E('hud').textContent='冰晶折射光线追踪 · '+(typeof cpuMode!=='undefined'&&cpuMode?'CPU 回退':'WebGL2')+' · 拖动转视角 / 双击回正';
+  E('hud').textContent='冰晶折射光线追踪 · '+(typeof cpuMode!=='undefined'&&cpuMode?'CPU 回退':'WebGL2')+' · 拖动转视角 / 滚轮缩放 / 双击回正';
   E('btnRun').title='开始或暂停逐帧累积';
   E('pbarWrap').setAttribute('aria-label','正在累积光线');
   E('pbarWrap').style.display='none';
@@ -5821,6 +6280,7 @@ function exit(){
   if(typeof syncRunUI==='function') syncRunUI();
   if(typeof updateSectionHints==='function') updateSectionHints();
   updateOpenLabel(); updateHint();
+  if(typeof scheduleSkyGuideDraw==='function') scheduleSkyGuideDraw();
 }
 
 function onPrimary(){
@@ -5882,6 +6342,8 @@ function drawMessage(title,lines){
   // Transient progress/error wording lives in the sidebar status, not on the
   // simulation canvas.  Until a result exists the stage is a plain dark field.
   ctx.fillStyle='#05080c'; ctx.fillRect(0,0,S,S);
+  window.__pgomStageMessage=true;
+  if(typeof drawSkyGuides==='function') drawSkyGuides();
 }
 
 function tickStep(span){
@@ -5906,7 +6368,7 @@ function renderSky(res,opt){
   const s=res.stats, cameraSampled=!!res.cameraSampled;
   const iso=!cameraSampled && res.kind==='orientationAverage1D';
   const proj=cameraSampled?(res.projection||'equalArea'):(opt.projection||'equalArea');
-  const fov=Math.max(20,Math.min(170,cameraSampled?(res.fov||120):(opt.fov||120)));
+  const fov=Math.max(3,Math.min(170,cameraSampled?(res.fov||120):(opt.fov||120)));
   const projName=proj==='equidistant'?'等距鱼眼':(proj==='rectilinear'?'直线透视':'等面积鱼眼');
   const hcam=hostCameraAngles();
   const camAlt=cameraSampled&&Number.isFinite(res.camAlt)?res.camAlt:(Number.isFinite(opt.camAlt)?opt.camAlt:hcam.camAlt);
@@ -6150,7 +6612,7 @@ function renderSkyPure(res,opt){
   const cameraSampled=!!res.cameraSampled;
   const iso=!cameraSampled && res.kind==='orientationAverage1D';
   const proj=cameraSampled?(res.projection||'equalArea'):(opt.projection||'equalArea');
-  const fov=Math.max(20,Math.min(170,cameraSampled?(res.fov||120):(opt.fov||120)));
+  const fov=Math.max(3,Math.min(170,cameraSampled?(res.fov||120):(opt.fov||120)));
   const rgbMaps=Array.isArray(res.rgb)&&res.rgb.length===3?res.rgb:null;
   const canColor=!!res.bands||!!rgbMaps;
   if(!canColor||!res.spectral||res.spectral.length<2){
@@ -6386,6 +6848,11 @@ function renderCurvePure(res){
 }
 
 function renderResult(res){
+  renderResultScene(res);
+  window.__pgomStageMessage=false;
+  if(typeof drawSkyGuides==='function') drawSkyGuides();
+}
+function renderResultScene(res){
   setLookable(res.view==='sky' && hasSpectralMap(res));
   if(res.view==='sky' && hasSpectralMap(res)){ renderSkyPure(res,displayViewMode()); return; }
   if(res.kind==='orientationAverage1D'){ renderCurvePure(res); return; }
@@ -6578,6 +7045,8 @@ function ddsctCrystals(){
       wedge:Number.isFinite(Number(c.wedge))?Number(c.wedge):28,
       zenMode:Number(c.zenMode)||0, zenMean:Number.isFinite(Number(c.zenMean))?Number(c.zenMean):0,
       zenStd:Number.isFinite(Number(c.zenStd))?Number(c.zenStd):0,
+      azMode:Number(c.azMode)||0, azMean:Number.isFinite(Number(c.azMean))?Number(c.azMean):0,
+      azStd:Number.isFinite(Number(c.azStd))?Number(c.azStd):0,
       rollMode:Number(c.rollMode)||0, rollMean:Number.isFinite(Number(c.rollMean))?Number(c.rollMean):0,
       rollStd:Number.isFinite(Number(c.rollStd))?Number(c.rollStd):0,
     };
@@ -6946,7 +7415,7 @@ function ddsctPgomRgb(res,N){
 }
 function pgomCanonicalScatter(res){
   if(!res) throw new Error('PGOM 尚无结果 · 先计算全天散射表');
-  if(res.cameraSampled) throw new Error('当前是相机局部采样，不是全天表 · 关闭「仅采样相机画面内」并重新计算');
+  if(res.cameraSampled) throw new Error('当前是相机局部采样，不是全天表 · 关闭「仅相机视野内」并重新计算');
   if(res.quantity && res.quantity!=='intensity') throw new Error('当前是相位/辅助量，不是强度 · 需要「远场强度」结果');
   const W=res.width|0,H=res.height|0,N=W*H;
   if(!(W>=8&&H>=1&&Number.isFinite(N))||N<8) throw new Error('PGOM 结果尺寸无效');
@@ -7125,7 +7594,7 @@ function preparePgomTableRun(){
   E('pgAvgView').value='sky';
   E('pgCameraOnly').checked=false;
   syncLabels(); syncDisplayControls();
-  E('pgTableState').textContent='已切换为「沿用水晶列表 / 波长平均 / 全天散射表」。正在计算…';
+  E('pgTableState').textContent='已切换为全天表，正在计算…';
   startRun();
 }
 
@@ -7265,7 +7734,7 @@ async function detectGpu(){
   if(!ck||!note) return;
   if(!window.__pgomGpu){
     ck.checked=false; ck.disabled=true;
-    note.textContent='当前浏览器没有 WebGPU，取向平均将使用 CPU。';
+    note.textContent='WebGPU 不可用 · 使用 CPU';
     return;
   }
   const res=await window.__pgomGpu.init();
@@ -7274,10 +7743,10 @@ async function detectGpu(){
     ck.disabled=false;
     if(!ui.gpuTouched) ck.checked=true;
     const dev=[res.info&&res.info.vendor,res.info&&res.info.architecture].filter(Boolean).join(' ');
-    note.textContent='WebGPU 可用'+(dev?'（'+dev+'）':'')+'：CPU Worker 负责束迹，GPU 负责每个 trace 的远场与加权归约。取消勾选可回退 CPU。';
+    note.textContent='WebGPU 可用'+(dev?' · '+dev:'');
   }else{
     ui.gpuSupported=false; ck.checked=false; ck.disabled=true;
-    note.textContent='WebGPU 不可用（'+(res.error||'初始化失败')+'）；取向平均将使用 CPU。';
+    note.textContent='WebGPU 不可用 · 使用 CPU';
   }
   // The automatic orientation budget depends on whether the GPU path is active.
   if(!ui.samplesTouched) syncModeControls();
@@ -7290,7 +7759,7 @@ detectGpu().catch(err=>{
   ui.gpuSupported=false;
   const ck=E('pgGpu'), note=E('pgGpuNote');
   if(ck){ ck.checked=false; ck.disabled=true; }
-  if(note) note.textContent='WebGPU 检测失败（'+String(err&&err.message||err)+'）；将使用 CPU。';
+  if(note) note.textContent='WebGPU 检测失败 · 使用 CPU';
 });
 if(new URLSearchParams(location.search).get('pgom')==='1'){
   setTimeout(()=>{ enter(); }, 30);

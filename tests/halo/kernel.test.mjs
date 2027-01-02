@@ -57,6 +57,7 @@ function runTrace(c, ray, opts = {}) {
     o.zenMode, o.zenMean * C.DEG, o.zenStd * C.DEG,
     opts.laplaceScale === undefined ? golden.laplaceScale : opts.laplaceScale,
     o.rollMode, o.rollMean * C.DEG, o.rollStd * C.DEG,
+    o.azMode || 0, (o.azMean || 0) * C.DEG, (o.azStd || 0) * C.DEG,
     cap.scale, cap.t, cap.soft, cap.softPow, cap.softAmp,
   ];
   return { n: sandbox.kTraceCrystal(...args), exits };
@@ -70,6 +71,86 @@ function maxExitDiff(a, b) {
   return worst;
 }
 
+function makeAzSampler(rnd) {
+  const sandbox = { rnd };
+  vm.createContext(sandbox);
+  vm.runInContext(K.traceJs, sandbox);
+  assert.equal(typeof sandbox.kSampleAz, 'function');
+  return sandbox.kSampleAz;
+}
+
+test('azimuth sampling covers fixed, uniform, Gaussian, and Laplace modes', () => {
+  const TAU = 2 * Math.PI;
+  let calls = 0;
+  let az = makeAzSampler(() => { calls++; return 0.125; });
+  assert.equal(az(0, 0, 0, Math.SQRT1_2), TAU * 0.125, 'uniform consumes one draw');
+  assert.equal(calls, 1);
+
+  calls = 0;
+  az = makeAzSampler(() => { calls++; return 0.75; });
+  assert.equal(az(1, 123 * C.DEG, 0, Math.SQRT1_2), 123 * C.DEG, 'fixed returns the mean');
+  assert.equal(calls, 0, 'fixed consumes no random numbers');
+
+  function stats(mode, scale, seed) {
+    const sample = makeAzSampler(mulberry32(seed));
+    const mean = Math.PI;
+    const std = 10 * C.DEG;
+    const N = 20000;
+    let sum = 0, sq = 0;
+    for (let i = 0; i < N; i++) {
+      const v = sample(mode, mean, std, scale);
+      sum += v; sq += v * v;
+    }
+    const m = sum / N;
+    return { mean: m, std: Math.sqrt(Math.max(0, sq / N - m * m)) };
+  }
+  const gauss = stats(2, Math.SQRT1_2, 0x12345);
+  assert.ok(Math.abs(gauss.mean - Math.PI) < 2e-3, 'Gaussian mean ' + gauss.mean);
+  assert.ok(Math.abs(gauss.std - 10 * C.DEG) < 0.5 * C.DEG, 'Gaussian sigma ' + gauss.std);
+  const laplace = stats(3, Math.SQRT1_2, 0x12345);
+  assert.ok(Math.abs(laplace.mean - Math.PI) < 3e-3, 'Laplace mean ' + laplace.mean);
+  assert.ok(Math.abs(laplace.std - 10 * C.DEG) < 0.8 * C.DEG, 'Laplace sigma ' + laplace.std);
+
+  const a = makeAzSampler(mulberry32(0x777));
+  const b = makeAzSampler(mulberry32(0x777));
+  let laplaceDiff = 0;
+  for (let i = 0; i < 200; i++) {
+    laplaceDiff = Math.max(laplaceDiff, Math.abs(
+      a(3, Math.PI, 10 * C.DEG, 0.4636) - b(3, Math.PI, 10 * C.DEG, Math.SQRT1_2)));
+  }
+  assert.ok(laplaceDiff > 1e-4, 'Laplace azimuth responds to the shared width scale');
+
+  const c = makeAzSampler(mulberry32(0x888));
+  const d = makeAzSampler(mulberry32(0x888));
+  for (let i = 0; i < 200; i++) {
+    assert.equal(c(2, Math.PI, 10 * C.DEG, 0.4636), d(2, Math.PI, 10 * C.DEG, Math.SQRT1_2),
+      'Gaussian azimuth ignores the Laplace width scale');
+  }
+});
+
+test('fixed roll is discrete and keeps the historical roll mode numbering', () => {
+  const TAU = 2 * Math.PI;
+  let calls = 0;
+  const sandbox = { rnd: () => { calls++; return 0.25; } };
+  vm.createContext(sandbox);
+  vm.runInContext(K.traceJs, sandbox);
+  const roll = sandbox.kSampleRoll;
+  assert.equal(typeof roll, 'function');
+
+  assert.equal(roll(3, 30 * C.DEG, 7 * C.DEG), 30 * C.DEG, 'fixed roll returns its mean');
+  assert.equal(calls, 0, 'fixed roll consumes no random numbers');
+
+  calls = 0;
+  assert.equal(roll(0, 0, 0), TAU * 0.25, 'mode 0 remains uniform roll');
+  assert.equal(calls, 1);
+  calls = 0;
+  roll(1, 0, 1 * C.DEG);
+  assert.equal(calls, 2, 'mode 1 remains Gaussian roll');
+  calls = 0;
+  roll(2, 0, 1 * C.DEG);
+  assert.equal(calls, 1, 'mode 2 remains Laplace roll');
+});
+
 test('kernel source and transpilers keep the restricted dialect', () => {
   assert.ok(!K.traceSrc.includes('`'), 'no template literal backticks in kernel source');
   assert.ok(!/\$\{/.test(K.traceSrc), 'no JS template interpolation in kernel source');
@@ -77,6 +158,7 @@ test('kernel source and transpilers keep the restricted dialect', () => {
   assert.ok(!/\bfunc\b|\bproc\b/.test(K.traceGlsl), 'GLSL output has no dialect keywords left');
   assert.match(K.traceGlsl, /float kTraceCrystal\(/, 'GLSL exports kTraceCrystal');
   assert.match(K.traceGlsl, /float kSampleRoll\(/);
+  assert.match(K.traceGlsl, /float kSampleAz\([^)]*float laplaceScale\)/);
   assert.match(K.traceGlsl, /float kSampleZenL\([^)]*float laplaceScale\)/);
   assert.doesNotThrow(() => new vm.Script(K.traceJs), 'transpiled JS parses');
   assert.match(K.traceJs, /atan2=Math\.atan2/);

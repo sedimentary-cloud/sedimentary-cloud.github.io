@@ -3,15 +3,17 @@
  * Single source for:
  *   - crystal/shape geometry from (type, L/D, upper/lower cone fractions, wedge, faceD)
  *   - editable lateral face distances, auto-derived top/bottom caps and polygon data
- *   - semantic zenith/roll distribution kinds and each page's numeric mode encoding
+ *   - semantic zenith/azimuth/roll distribution kinds and each page's numeric mode encoding
  *   - the shared orientation-preset table
  *
  * Page encodings differ for historical compatibility:
  *   ice:       zenith 0 uniform, 1 fixed, 2 laplace, 3 gaussian
  *   divergent: zenith 0 uniform, 1 fixed, 2 gaussian, 3 laplace
- * Roll uses 0 uniform, 1 gaussian, 2 laplace on both pages.  Consumers that
- * need a page-independent value (kernel/export) use the semantic kind or the
- * canonical encoding (uniform 0, fixed 1, gaussian 2, laplace 3).
+ * Zenith and azimuth use canonical numbering (uniform 0, fixed 1, gaussian 2,
+ * laplace 3).  Roll uses 0 uniform, 1 gaussian, 2 laplace, 3 fixed on both
+ * pages and in the kernel; fixed was appended to preserve old mode values.
+ * Consumers that need a page-independent value use the semantic kind or the
+ * matching canonical encoding.
  *
  * Geometry is unit-diameter: the regular hexagonal side-face distance is
  * A_REF = sqrt(3)/4, and `height` is L/D.  Top/bottom cap distances are never
@@ -26,31 +28,45 @@
 
   // ── Orientation-distribution metadata ────────────────────────────────────
   const ZEN_KINDS = ['uniform', 'fixed', 'gaussian', 'laplace'];
-  const ROLL_KINDS = ['uniform', 'gaussian', 'laplace'];
+  const AZ_KINDS = ['uniform', 'fixed', 'gaussian', 'laplace'];
+  const ROLL_KINDS = ['uniform', 'fixed', 'gaussian', 'laplace'];
   // Unified zenith-Laplace width: b = sigma / sqrt(2) (equal variance with the
   // Gaussian branch).  Both pages pass this into the shared trace kernel.
   const ZEN_LAPLACE_SCALE = Math.SQRT1_2;
   const CANONICAL_ZEN_MODE = { uniform: 0, fixed: 1, gaussian: 2, laplace: 3 };
-  const CANONICAL_ROLL_MODE = { uniform: 0, gaussian: 1, laplace: 2 };
+  const CANONICAL_AZ_MODE = { uniform: 0, fixed: 1, gaussian: 2, laplace: 3 };
+  // Roll's historical 0/1/2 numbering is kept; fixed is appended as 3 so old
+  // saved states and URLs retain gaussian=1 / laplace=2.
+  const CANONICAL_ROLL_MODE = { uniform: 0, gaussian: 1, laplace: 2, fixed: 3 };
   const PAGE_MODES = {
     ice: {
       zen: { uniform: 0, fixed: 1, laplace: 2, gaussian: 3 },
-      roll: { uniform: 0, gaussian: 1, laplace: 2 },
+      az: { uniform: 0, fixed: 1, gaussian: 2, laplace: 3 },
+      roll: { uniform: 0, fixed: 3, gaussian: 1, laplace: 2 },
       zenOrder: ['uniform', 'fixed', 'laplace', 'gaussian'],
-      rollOrder: ['uniform', 'gaussian', 'laplace'],
+      azOrder: ['uniform', 'fixed', 'gaussian', 'laplace'],
+      rollOrder: ['uniform', 'fixed', 'gaussian', 'laplace'],
     },
     divergent: {
       zen: { uniform: 0, fixed: 1, gaussian: 2, laplace: 3 },
-      roll: { uniform: 0, gaussian: 1, laplace: 2 },
+      az: { uniform: 0, fixed: 1, gaussian: 2, laplace: 3 },
+      roll: { uniform: 0, fixed: 3, gaussian: 1, laplace: 2 },
       zenOrder: ['uniform', 'fixed', 'gaussian', 'laplace'],
-      rollOrder: ['uniform', 'gaussian', 'laplace'],
+      azOrder: ['uniform', 'fixed', 'gaussian', 'laplace'],
+      rollOrder: ['uniform', 'fixed', 'gaussian', 'laplace'],
     },
   };
   const ZEN_LABEL = {
-    uniform: '球面均匀', fixed: '固定天顶', gaussian: '高斯天顶', laplace: '拉普拉斯天顶',
+    uniform: '均匀天顶', fixed: '固定天顶', gaussian: '高斯天顶', laplace: '拉普拉斯天顶',
   };
   const ZEN_TAG = { uniform: '随机', fixed: '固定', gaussian: '高斯', laplace: '拉普拉斯' };
-  const ROLL_LABEL = { uniform: '均匀 roll', gaussian: '高斯 roll', laplace: '拉普拉斯 roll' };
+  const AZ_LABEL = {
+    uniform: '均匀方位', fixed: '固定方位', gaussian: '高斯方位', laplace: '拉普拉斯方位',
+  };
+  const AZ_TAG = { uniform: '随机', fixed: '固定', gaussian: '高斯', laplace: '拉普拉斯' };
+  const ROLL_LABEL = {
+    uniform: '均匀 roll', fixed: '固定 roll', gaussian: '高斯 roll', laplace: '拉普拉斯 roll',
+  };
 
   function pageModes(profile) {
     const m = PAGE_MODES[profile];
@@ -70,6 +86,20 @@
   function canonicalZenMode(mode, profile) {
     const kind = zenKindOf(mode, profile);
     return kind == null ? 0 : CANONICAL_ZEN_MODE[kind];
+  }
+  function azModeOf(kind, profile) {
+    const v = pageModes(profile).az[kind];
+    if (v === undefined) throw new Error('HaloCrystal: unknown azimuth kind "' + kind + '"');
+    return v;
+  }
+  function azKindOf(mode, profile) {
+    const modes = pageModes(profile).az;
+    const n = Number(mode);
+    return AZ_KINDS.find(k => modes[k] === n) || null;
+  }
+  function canonicalAzMode(mode, profile) {
+    const kind = azKindOf(mode, profile);
+    return kind == null ? 0 : CANONICAL_AZ_MODE[kind];
   }
   function rollModeOf(kind, profile) {
     const v = pageModes(profile).roll[kind];
@@ -93,7 +123,12 @@
     const m = pageModes(profile);
     return m.rollOrder.map(kind => ({ value: m.roll[kind], kind, label: ROLL_LABEL[kind] }));
   }
+  function azOptions(profile) {
+    const m = pageModes(profile);
+    return m.azOrder.map(kind => ({ value: m.az[kind], kind, label: AZ_LABEL[kind] }));
+  }
   function zenTagLabel(kind) { return ZEN_TAG[kind] || '未知'; }
+  function azTagLabel(kind) { return AZ_TAG[kind] || '未知'; }
 
   // ── Shared orientation presets ───────────────────────────────────────────
   // Unified physical defaults: the four oriented presets use the Laplace
@@ -121,6 +156,7 @@
         label: p.label, short: p.short, type: p.type,
         height: p.height, upper: p.upper, lower: p.lower, wedge: p.wedge,
         zenMode: zenModeOf(p.zenKind, profile), zenMean: p.zenMean, zenStd: p.zenStd,
+        azMode: azModeOf('uniform', profile), azMean: 0, azStd: 0,
         rollMode: rollModeOf(p.rollKind, profile), rollMean: p.rollMean, rollStd: p.rollStd,
         faceD: null,
       };
@@ -362,16 +398,18 @@
   // ── Shared editing limits and slider mappings ────────────────────────────
   // Both pages use the same L/D range and the same logarithmic slider mapping.
   const LIMITS = {
-    heightMin: 0.01, heightMax: 20,
+    heightMin: 0.001, heightMax: 20,
     upperMin: 0, upperMax: 1,
     lowerMin: 0, lowerMax: 1,
     wedgeMin: 0.1, wedgeMax: 89.9,
     zenMeanMin: 0, zenMeanMax: 180,
     zenStdMin: 0, zenStdMax: 90,
+    azMeanMin: 0, azMeanMax: 360,
+    azStdMin: 0, azStdMax: 90,
     rollMeanMin: 0, rollMeanMax: 360,
     rollStdMin: 0, rollStdMax: 90,
     grayGMin: 0, grayGMax: 0.95,
-    diameterMin: 4, diameterMax: 200, diameterDefault: 24,
+    diameterMin: 1, diameterMax: 200, diameterDefault: 24,
     maxCrystals: 512,
   };
 
@@ -486,15 +524,20 @@
     }
     const zenKind = zenKindOf(c.zenMode === undefined ? 0 : c.zenMode, profile);
     if (!zenKind) throw new Error(who + '：天顶分布模式 ' + c.zenMode + ' 无效');
+    const azKind = azKindOf(c.azMode === undefined || c.azMode === null ? 0 : c.azMode, profile);
+    if (!azKind) throw new Error(who + '：方位分布模式 ' + c.azMode + ' 无效');
     const rollKind = rollKindOf(c.rollMode === undefined || c.rollMode === null ? 0 : c.rollMode, profile);
     if (!rollKind) throw new Error(who + '：滚转分布模式 ' + c.rollMode + ' 无效');
     out.zenDist = zenKind;
     out.zenMean = c.zenMean === undefined || c.zenMean === null ? 0 : Number(c.zenMean);
     out.zenStd = c.zenStd === undefined || c.zenStd === null ? 0 : Number(c.zenStd);
+    out.azDist = azKind;
+    out.azMean = c.azMean === undefined || c.azMean === null ? 0 : Number(c.azMean);
+    out.azStd = c.azStd === undefined || c.azStd === null ? 0 : Number(c.azStd);
     out.rollDist = rollKind;
     out.rollMean = c.rollMean === undefined || c.rollMean === null ? 0 : Number(c.rollMean);
     out.rollStd = c.rollStd === undefined || c.rollStd === null ? 0 : Number(c.rollStd);
-    for (const k of ['zenMean', 'zenStd', 'rollMean', 'rollStd']) {
+    for (const k of ['zenMean', 'zenStd', 'azMean', 'azStd', 'rollMean', 'rollStd']) {
       if (!Number.isFinite(out[k])) throw new Error(who + '：' + k + ' 不是有限数字');
     }
 
@@ -589,9 +632,16 @@
       if (ROLL_KINDS.indexOf(raw.rollDist) < 0) {
         throw new Error(who + '：rollDist 必须是 ' + ROLL_KINDS.join(' / ') + ' 之一');
       }
+      const rawAzDist = raw.azDist === undefined ? 'uniform' : raw.azDist;
+      if (AZ_KINDS.indexOf(rawAzDist) < 0) {
+        throw new Error(who + '：azDist 必须是 ' + AZ_KINDS.join(' / ') + ' 之一');
+      }
       c.zenMode = zenModeOf(raw.zenDist, profile);
       c.zenMean = readRange(raw, 'zenMean', LIMITS.zenMeanMin, LIMITS.zenMeanMax, who);
       c.zenStd = readRange(raw, 'zenStd', LIMITS.zenStdMin, LIMITS.zenStdMax, who);
+      c.azMode = azModeOf(rawAzDist, profile);
+      c.azMean = raw.azMean === undefined ? 0 : readRange(raw, 'azMean', LIMITS.azMeanMin, LIMITS.azMeanMax, who);
+      c.azStd = raw.azStd === undefined ? 0 : readRange(raw, 'azStd', LIMITS.azStdMin, LIMITS.azStdMax, who);
       c.rollMode = rollModeOf(raw.rollDist, profile);
       c.rollMean = readRange(raw, 'rollMean', LIMITS.rollMeanMin, LIMITS.rollMeanMax, who);
       c.rollStd = readRange(raw, 'rollStd', LIMITS.rollStdMin, LIMITS.rollStdMax, who);
@@ -661,12 +711,13 @@
   const API = {
     DEG, A_REF, TAN30,
     ZEN_LAPLACE_SCALE,
-    ZEN_KINDS, ROLL_KINDS, CANONICAL_ZEN_MODE, CANONICAL_ROLL_MODE,
-    PAGE_MODES, ZEN_LABEL, ZEN_TAG, ROLL_LABEL, PRESET_SPECS, PRESET_KEYS,
+    ZEN_KINDS, AZ_KINDS, ROLL_KINDS, CANONICAL_ZEN_MODE, CANONICAL_AZ_MODE, CANONICAL_ROLL_MODE,
+    PAGE_MODES, ZEN_LABEL, ZEN_TAG, AZ_LABEL, AZ_TAG, ROLL_LABEL, PRESET_SPECS, PRESET_KEYS,
     LIMITS, CRYSTAL_FORMAT, CRYSTAL_VERSION,
     zenModeOf, zenKindOf, canonicalZenMode,
+    azModeOf, azKindOf, canonicalAzMode,
     rollModeOf, rollKindOf, canonicalRollMode,
-    zenOptions, rollOptions, zenTagLabel, presets,
+    zenOptions, azOptions, rollOptions, zenTagLabel, azTagLabel, presets,
     heightToT, tToHeight, zenStdUiMax,
     polyFaceArea, polyFromPlanes, deriveFaceCaps, buildCrystalData,
     exportCrystalSettings, importCrystalSettings,

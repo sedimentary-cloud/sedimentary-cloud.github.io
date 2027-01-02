@@ -73,14 +73,16 @@ function addFaceD(base, sideScale, coneScale) {
 function buildFixture() {
   const c0 = addFaceD(Object.assign(presetFields('ice', 'column'), {
     name: '自定义棱柱', weight: 1.5, preset: 'custom', D: 42,
-    height: 0.25, zenMode: 2, zenMean: 85, zenStd: 70, rollMode: 1, rollMean: 10, rollStd: 20,
+    height: 0.25, zenMode: 2, zenMean: 85, zenStd: 70,
+    azMode: 1, azMean: 137, azStd: 0, rollMode: 1, rollMean: 10, rollStd: 20,
   }), 1.1, 1);
   const c1 = addFaceD(Object.assign(presetFields('ice', 'column'), {
     name: '高锥', weight: 0.75, preset: 'custom', D: 150,
     type: 1, height: 20, upper: 0.3, lower: 0.25, wedge: 30,
-    zenMode: 3, zenMean: 45, zenStd: 90, rollMode: 2, rollMean: 123, rollStd: 30,
+    zenMode: 3, zenMean: 45, zenStd: 90,
+    azMode: 3, azMean: 315, azStd: 12, rollMode: 2, rollMean: 123, rollStd: 30,
   }), 1.05, 1.02);
-  const c2 = Object.assign(presetFields('ice', 'random'), { name: '随机', weight: 0.25, preset: 'random', D: 4 });
+  const c2 = Object.assign(presetFields('ice', 'random'), { name: '随机', weight: 0.25, preset: 'random', D: 1 });
   const c3 = { name: '灰体', weight: 2, type: 2, grayG: 0.42, preset: 'random' };
   return C.exportCrystalSettings([c0, c1, c2, c3], 'ice');
 }
@@ -98,12 +100,32 @@ test('public API and page-specific orientation encodings', () => {
   assert.equal(C.canonicalZenMode(2, 'ice'), 3);
   assert.equal(C.canonicalZenMode(3, 'ice'), 2);
   assert.equal(C.canonicalZenMode(3, 'divergent'), 3);
+  for (const profile of ['ice', 'divergent']) {
+    assert.equal(C.azModeOf('laplace', profile), 3);
+    assert.equal(C.azModeOf('gaussian', profile), 2);
+    assert.equal(C.azKindOf(3, profile), 'laplace');
+    assert.equal(C.canonicalAzMode(2, profile), 2);
+    assert.deepEqual(C.azOptions(profile).map(o => o.kind), ['uniform', 'fixed', 'gaussian', 'laplace']);
+    assert.deepEqual(C.azOptions(profile).map(o => o.label),
+      ['均匀方位', '固定方位', '高斯方位', '拉普拉斯方位']);
+  }
   assert.equal(C.rollModeOf('gaussian', 'ice'), 1);
   assert.equal(C.rollModeOf('gaussian', 'divergent'), 1);
   assert.equal(C.rollModeOf('laplace', 'divergent'), 2);
+  for (const profile of ['ice', 'divergent']) {
+    assert.equal(C.rollModeOf('fixed', profile), 3);
+    assert.equal(C.rollKindOf(3, profile), 'fixed');
+    assert.equal(C.canonicalRollMode(1, profile), 1, 'existing Gaussian mode numbering is unchanged');
+    assert.equal(C.canonicalRollMode(2, profile), 2, 'existing Laplace mode numbering is unchanged');
+    assert.equal(C.canonicalRollMode(3, profile), 3);
+    assert.deepEqual(C.rollOptions(profile).map(o => o.kind), ['uniform', 'fixed', 'gaussian', 'laplace']);
+    assert.deepEqual(C.rollOptions(profile).map(o => o.label),
+      ['均匀 roll', '固定 roll', '高斯 roll', '拉普拉斯 roll']);
+  }
   assert.deepEqual(C.zenOptions('ice').map(o => o.kind), ['uniform', 'fixed', 'laplace', 'gaussian']);
   assert.deepEqual(C.zenOptions('divergent').map(o => o.kind), ['uniform', 'fixed', 'gaussian', 'laplace']);
   assert.throws(() => C.zenModeOf('unknown', 'ice'));
+  assert.throws(() => C.azModeOf('unknown', 'ice'));
   assert.throws(() => C.presets('unknown'));
 });
 
@@ -115,6 +137,9 @@ test('oriented presets default to Laplace on both pages', () => {
       assert.equal(ps[key].faceD, null);
     }
     assert.equal(C.zenKindOf(ps.random.zenMode, profile), 'uniform');
+    assert.ok(C.PRESET_KEYS.every(key => ps[key].azMode === 0), profile + ' presets keep uniform azimuth');
+    assert.ok(C.PRESET_KEYS.every(key => ps[key].azMean === 0 && ps[key].azStd === 0),
+      profile + ' presets keep zero azimuth mean/spread');
     assert.equal(ps.column.rollMode, 0);
     assert.equal(ps.plate.rollMode, 0);
     assert.equal(ps.parry.rollMode, 1);
@@ -128,7 +153,8 @@ test('oriented presets default to Laplace on both pages', () => {
   const a = C.presets('ice'), b = C.presets('divergent');
   for (const key of C.PRESET_KEYS) {
     assert.equal(C.zenKindOf(a[key].zenMode, 'ice'), C.zenKindOf(b[key].zenMode, 'divergent'));
-    for (const f of ['type', 'height', 'upper', 'lower', 'wedge', 'zenMean', 'zenStd', 'rollMode', 'rollMean', 'rollStd']) {
+    for (const f of ['type', 'height', 'upper', 'lower', 'wedge', 'zenMean', 'zenStd',
+      'azMode', 'azMean', 'azStd', 'rollMode', 'rollMean', 'rollStd']) {
       assert.equal(a[key][f], b[key][f], key + '.' + f);
     }
   }
@@ -167,22 +193,78 @@ test('manual faceD ignores cap entries and only needs lateral distances', () => 
 });
 
 test('height and sigma slider mappings are shared and cover imported values', () => {
-  assert.equal(C.tToHeight(0), 0.01);
+  assert.equal(C.tToHeight(0), 0.001);
   assert.equal(C.tToHeight(1), 20);
-  assert.equal(C.heightToT(0.01), 0);
+  assert.equal(C.heightToT(0.001), 0);
   assert.equal(C.heightToT(20), 1);
-  for (const h of [0.01, 0.1, 0.2, 0.5, 1, 1.2, 2.5, 20]) {
+  for (const h of [0.001, 0.01, 0.1, 0.2, 0.5, 1, 1.2, 2.5, 20]) {
     assert.equal(C.tToHeight(C.heightToT(h)), h, 'round-trip height ' + h);
   }
-  assert.equal(C.tToHeight(-5), 0.01);
+  assert.equal(C.tToHeight(-5), 0.001);
   assert.equal(C.tToHeight(5), 20);
   assert.equal(C.heightToT(0), 0);
+  assert.equal(C.heightToT(0.0009), 0);
   assert.equal(C.heightToT(1e9), 1);
   assert.equal(C.zenStdUiMax('column', 10), 40);
   assert.equal(C.zenStdUiMax('lowitz', 10), 90);
   assert.equal(C.zenStdUiMax('column', 70), 70);
   assert.equal(C.zenStdUiMax('column', 120), 90);
   assert.equal(C.zenStdUiMax('custom', 90), 90);
+});
+
+test('L/D 0.001 round-trips and builds finite thin prism and pyramid geometry', () => {
+  assert.equal(C.LIMITS.heightMin, 0.001);
+  const extreme = Object.assign(presetFields('ice', 'plate'), {
+    name: '千分之一', preset: 'custom', D: 24, height: 0.001,
+  });
+  const file = C.exportCrystalSettings([extreme], 'ice');
+  assert.equal(file.crystals[0].height, 0.001);
+  for (const profile of ['ice', 'divergent']) {
+    const back = C.importCrystalSettings(file, profile).crystals[0];
+    assert.equal(back.height, 0.001);
+    assert.equal(C.exportCrystalSettings([back], profile).crystals[0].height, 0.001);
+  }
+  for (const type of [0, 1]) {
+    const d = C.buildCrystalData({ type, height: 0.001, upper: 0.3, lower: 0.3, wedge: 28 });
+    assert.equal(d.faceCount, type === 1 ? 20 : 8);
+    assert.equal(d.h2, 0.001);
+    assert.ok(d.S > 0 && Number.isFinite(d.S), 'surface area stays positive and finite');
+    for (let i = 0; i < d.faceCount; i++) {
+      assert.ok(d.areas[i] > 0 && Number.isFinite(d.areas[i]), 'face area ' + i);
+    }
+    for (let i = 0; i < d.faceCount * 4; i++) {
+      assert.ok(Number.isFinite(d.planes[i]), 'plane component ' + i);
+    }
+  }
+});
+
+test('PGOM diameter accepts 1 µm and keeps the 200 µm upper bound', () => {
+  assert.equal(C.LIMITS.diameterMin, 1);
+  assert.equal(C.LIMITS.diameterMax, 200);
+  assert.equal(C.LIMITS.diameterDefault, 24);
+  const base = Object.assign(presetFields('ice', 'plate'), {
+    name: '一微米', preset: 'custom', D: 1,
+  });
+  const file = C.exportCrystalSettings([base], 'ice');
+  assert.equal(file.crystals[0].diameterUm, 1);
+  const back = C.importCrystalSettings(file, 'ice').crystals[0];
+  assert.equal(back.D, 1);
+  assert.deepEqual(C.exportCrystalSettings([back], 'ice'), file);
+
+  const max = Object.assign({}, base, { name: '两百微米', D: 200 });
+  const maxFile = C.exportCrystalSettings([max], 'ice');
+  assert.equal(maxFile.crystals[0].diameterUm, 200);
+  assert.equal(C.importCrystalSettings(maxFile, 'ice').crystals[0].D, 200);
+  const tooLowFile = cloneFixture();
+  tooLowFile.crystals[0].diameterUm = 0.99;
+  assert.throws(() => C.importCrystalSettings(tooLowFile, 'ice'), /diameterUm.*范围/);
+  const tooHighFile = cloneFixture();
+  tooHighFile.crystals[0].diameterUm = 201;
+  assert.throws(() => C.importCrystalSettings(tooHighFile, 'ice'), /diameterUm.*范围/);
+
+  const invalidLive = Object.assign({}, base, { name: '旧下限之外', D: 0.5 });
+  assert.equal(C.exportCrystalSettings([invalidLive], 'ice').crystals[0].diameterUm, 24,
+    'an invalid live diameter still exports as the default instead of writing a broken file');
 });
 
 test('ice export is semantic and round-trips exactly through the file format', () => {
@@ -197,12 +279,18 @@ test('ice export is semantic and round-trips exactly through the file format', (
   assert.equal(fixture.crystals[0].zenDist, 'laplace');
   assert.equal(fixture.crystals[1].zenDist, 'gaussian');
   assert.equal(fixture.crystals[1].zenStd, 90);
+  assert.deepEqual(fixture.crystals.map(c => c.azDist), ['fixed', 'laplace', 'uniform', undefined]);
+  assert.equal(fixture.crystals[0].azMean, 137);
+  assert.equal(fixture.crystals[0].azStd, 0);
+  assert.equal(fixture.crystals[1].azMean, 315);
+  assert.equal(fixture.crystals[1].azStd, 12);
   assert.equal(fixture.crystals[1].height, 20);
   assert.equal(fixture.crystals[0].diameterUm, 42);
   assert.equal(fixture.crystals[1].diameterUm, 150);
   assert.equal(fixture.crystals[3].type, 'gray');
   assert.deepEqual(Object.keys(fixture.crystals[3]).sort(), ['grayG', 'name', 'type', 'weight']);
-  assert.ok(!('zenMode' in fixture.crystals[0]) && !('rollMode' in fixture.crystals[0]), 'no page numeric modes in the file');
+  assert.ok(!('zenMode' in fixture.crystals[0]) && !('azMode' in fixture.crystals[0]) && !('rollMode' in fixture.crystals[0]),
+    'no page numeric modes in the file');
   assert.equal(fixture.crystals[0].preset, 'custom');
   assert.equal(fixture.crystals[2].preset, 'random');
 
@@ -210,8 +298,11 @@ test('ice export is semantic and round-trips exactly through the file format', (
   assert.equal(back.skippedGray, 0);
   assert.equal(back.crystals.length, 4);
   assert.deepEqual(back.crystals.map(c => c.zenMode), [2, 3, 0, 0]);
+  assert.deepEqual(back.crystals.map(c => c.azMode), [1, 3, 0, 0]);
   assert.deepEqual(back.crystals.map(c => c.rollMode), [1, 2, 0, 0]);
-  assert.deepEqual(back.crystals.map(c => c.D), [42, 150, 4, 24]);
+  assert.deepEqual(back.crystals.map(c => c.azMean), [137, 315, 0, 0]);
+  assert.deepEqual(back.crystals.map(c => c.azStd), [0, 12, 0, 0]);
+  assert.deepEqual(back.crystals.map(c => c.D), [42, 150, 1, 24]);
   assert.equal(back.crystals[3].grayG, 0.42);
   assert.equal(back.crystals[3].name, '灰体');
   assert.ok(C.buildCrystalData(back.crystals[0]).faceDApplied);
@@ -224,6 +315,7 @@ test('cross-page import remaps modes, skips gray, and is lossless for representa
   assert.equal(toDiv.skippedGray, 1);
   assert.equal(toDiv.crystals.length, 3);
   assert.deepEqual(toDiv.crystals.map(c => c.zenMode), [3, 2, 0]);
+  assert.deepEqual(toDiv.crystals.map(c => c.azMode), [1, 3, 0]);
   assert.deepEqual(toDiv.crystals.map(c => c.rollMode), [1, 2, 0]);
   assert.deepEqual(toDiv.crystals.map(c => c.name), ['自定义棱柱', '高锥', '随机']);
   assert.ok(toDiv.crystals.every(c => !('D' in c)), 'divergent crystals have no PGOM diameter');
@@ -234,6 +326,9 @@ test('cross-page import remaps modes, skips gray, and is lossless for representa
   assert.equal(divExport.source, 'divergent_halo.html');
   assert.ok(divExport.crystals.every(c => !('diameterUm' in c)));
   assert.deepEqual(divExport.crystals.map(c => c.zenDist), ['laplace', 'gaussian', 'uniform']);
+  assert.deepEqual(divExport.crystals.map(c => c.azDist), ['fixed', 'laplace', 'uniform']);
+  assert.equal(divExport.crystals[0].azMean, 137);
+  assert.equal(divExport.crystals[1].azStd, 12);
   assert.deepEqual(divExport.crystals[0].lateralFaceDistances, fixture.crystals[0].lateralFaceDistances);
   assert.deepEqual(divExport.crystals[1].lateralFaceDistances, fixture.crystals[1].lateralFaceDistances);
 
@@ -242,10 +337,56 @@ test('cross-page import remaps modes, skips gray, and is lossless for representa
   assert.equal(backIce.crystals.length, 3);
   assert.ok(backIce.crystals.every(c => c.D === 24), 'missing D defaults to 24 on ice');
   assert.deepEqual(backIce.crystals.map(c => C.zenKindOf(c.zenMode, 'ice')), ['laplace', 'gaussian', 'uniform']);
+  assert.deepEqual(backIce.crystals.map(c => C.azKindOf(c.azMode, 'ice')), ['fixed', 'laplace', 'uniform']);
   assert.equal(backIce.crystals[0].faceD.length, 8);
   assert.equal(backIce.crystals[1].faceD.length, 20);
   assert.equal(backIce.crystals[0].preset, 'custom');
   assert.equal(backIce.crystals[2].preset, 'random');
+});
+
+test('older files and live states without azimuth default to uniform azimuth', () => {
+  const oldFile = cloneFixture();
+  for (const c of oldFile.crystals) {
+    if (c.type === 'gray') continue;
+    delete c.azDist; delete c.azMean; delete c.azStd;
+  }
+  const imported = C.importCrystalSettings(oldFile, 'ice');
+  assert.equal(imported.skippedGray, 0);
+  assert.deepEqual(imported.crystals.slice(0, 3).map(c => [c.azMode, c.azMean, c.azStd]),
+    [[0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+  assert.equal(imported.crystals[3].azMode, 0);
+  assert.deepEqual(C.exportCrystalSettings(imported.crystals, 'ice').crystals
+    .slice(0, 3).map(c => [c.azDist, c.azMean, c.azStd]),
+  [['uniform', 0, 0], ['uniform', 0, 0], ['uniform', 0, 0]]);
+
+  const partial = cloneFixture();
+  delete partial.crystals[0].azMean;
+  delete partial.crystals[0].azStd;
+  const partialImport = C.importCrystalSettings(partial, 'ice');
+  assert.deepEqual([partialImport.crystals[0].azMode, partialImport.crystals[0].azMean,
+    partialImport.crystals[0].azStd], [1, 0, 0]);
+
+  const live = Object.assign(presetFields('ice', 'plate'), { name: '旧状态', preset: 'custom', D: 24 });
+  delete live.azMode; delete live.azMean; delete live.azStd;
+  const out = C.exportCrystalSettings([live], 'ice').crystals[0];
+  assert.deepEqual([out.azDist, out.azMean, out.azStd], ['uniform', 0, 0]);
+});
+
+test('fixed roll round-trips across pages and keeps hidden spread values', () => {
+  const fixed = Object.assign(presetFields('ice', 'column'), {
+    name: '固定滚转', preset: 'custom', D: 24, rollMode: 3, rollMean: 30, rollStd: 7,
+  });
+  const file = C.exportCrystalSettings([fixed], 'ice');
+  assert.equal(file.crystals[0].rollDist, 'fixed');
+  assert.equal(file.crystals[0].rollMean, 30);
+  assert.equal(file.crystals[0].rollStd, 7);
+  assert.ok(!('rollMode' in file.crystals[0]), 'fixed roll is exported as a semantic kind');
+  for (const profile of ['ice', 'divergent']) {
+    const back = C.importCrystalSettings(file, profile).crystals[0];
+    assert.deepEqual([back.rollMode, back.rollMean, back.rollStd], [3, 30, 7]);
+    const again = C.exportCrystalSettings([back], profile).crystals[0];
+    assert.deepEqual([again.rollDist, again.rollMean, again.rollStd], ['fixed', 30, 7]);
+  }
 });
 
 test('stale or invalid live faceD is exported as automatic face distances', () => {
@@ -260,10 +401,14 @@ test('stale or invalid live faceD is exported as automatic face distances', () =
 });
 
 test('export rejects an invalid live state instead of writing a broken file', () => {
-  const badHeight = Object.assign(presetFields('ice', 'column'), { name: '坏高度', preset: 'custom', D: 24, height: 0.001 });
+  const badHeight = Object.assign(presetFields('ice', 'column'), { name: '坏高度', preset: 'custom', D: 24, height: 0.0009 });
   assert.throws(() => C.exportCrystalSettings([badHeight], 'ice'), /height 超出允许范围/);
   const badWeight = Object.assign(presetFields('ice', 'column'), { name: '坏权重', preset: 'custom', D: 24, weight: -1 });
   assert.throws(() => C.exportCrystalSettings([badWeight], 'ice'), /权重/);
+  const badAz = Object.assign(presetFields('ice', 'column'), { name: '坏方位', preset: 'custom', D: 24, azMode: 9 });
+  assert.throws(() => C.exportCrystalSettings([badAz], 'ice'), /方位分布模式/);
+  const badRoll = Object.assign(presetFields('ice', 'column'), { name: '坏滚转', preset: 'custom', D: 24, rollMode: 9 });
+  assert.throws(() => C.exportCrystalSettings([badRoll], 'ice'), /滚转分布模式/);
   assert.throws(() => C.exportCrystalSettings([], 'ice'), /没有可导出/);
   assert.throws(() => C.exportCrystalSettings([], 'unknown'), /没有可导出/);
 });
@@ -277,13 +422,17 @@ test('import rejects malformed files with a crystal-indexed reason', () => {
     [d => { d.crystals = {}; }, /crystals 数组/, 'ice'],
     [d => { d.crystals[0].type = 'triangle'; }, /未知类型/, 'ice'],
     [d => { d.crystals[0].height = 100; }, /height.*范围/, 'ice'],
-    [d => { d.crystals[0].height = 0.001; }, /height.*范围/, 'ice'],
+    [d => { d.crystals[0].height = 0.0009; }, /height.*范围/, 'ice'],
     [d => { d.crystals[0].zenStd = 91; }, /zenStd.*范围/, 'ice'],
     [d => { d.crystals[0].zenMean = 181; }, /zenMean.*范围/, 'ice'],
+    [d => { d.crystals[0].azStd = 91; }, /azStd.*范围/, 'ice'],
+    [d => { d.crystals[0].azMean = 361; }, /azMean.*范围/, 'ice'],
+    [d => { d.crystals[0].azMean = -1; }, /azMean.*范围/, 'ice'],
     [d => { d.crystals[0].rollMean = 361; }, /rollMean.*范围/, 'ice'],
     [d => { d.crystals[0].rollStd = 91; }, /rollStd.*范围/, 'ice'],
     [d => { d.crystals[0].wedge = 90; }, /wedge.*范围/, 'ice'],
     [d => { d.crystals[0].zenDist = 'weird'; }, /zenDist/, 'ice'],
+    [d => { d.crystals[0].azDist = 'weird'; }, /azDist/, 'ice'],
     [d => { d.crystals[0].rollDist = 'weird'; }, /rollDist/, 'ice'],
     [d => { d.crystals[0].lateralFaceDistances = d.crystals[0].lateralFaceDistances.slice(0, 5); }, /6 个侧面距离/, 'ice'],
     [d => { d.crystals[0].lateralFaceDistances[0] = -1; }, /大于 0\.001/, 'ice'],
