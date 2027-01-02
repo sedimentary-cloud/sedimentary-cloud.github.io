@@ -29,4 +29,8 @@ Thumbs.db
 /*.md
 !/README.md
 
+# Python 构建脚本缓存
+__pycache__/
+*.py[cod]
+
 *.pbf
